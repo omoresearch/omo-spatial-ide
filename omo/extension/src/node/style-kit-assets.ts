@@ -54,10 +54,30 @@ export function mountStyleKits(app: Application, root: string | undefined): void
         if (!dir) { response.status(404).type('text/plain').send('style kit not installed'); return; }
         express.static(dir, { dotfiles: 'deny', index: false, fallthrough: false, maxAge: '1h', immutable: false })(request, response, next);
     };
+    // World Director: GET /omo-kits/worlds.json lists the installed world packs (id, prompt, walkable m2); the packs
+    // themselves are served by the generic route below (/omo-kits/worlds/<id>/<file>, same static rules).
+    app.get('/omo-kits/worlds.json', (_request: Request, response: Response) => { response.type('application/json').send(JSON.stringify(listWorldPacks(root))); });
     // room modules: /omo-kits/modules/<id>/<file> (registered first: the generic route below never serves 'modules').
     app.use('/omo-kits/modules/:module', (request: Request, response: Response, next: NextFunction) => serve(kitDir(root, 'modules', String(request.params.module)), request, response, next));
     app.use('/omo-kits/:kit', (request: Request, response: Response, next: NextFunction) => {
         const kit = String(request.params.kit);
         serve(kit === 'modules' ? undefined : kitDir(root, kit), request, response, next);
     });
+}
+
+/** World Director — installed world packs under `root/worlds/<id>/pack.json` (exact ids only; unreadable packs are skipped). */
+export function listWorldPacks(root: string | undefined): Array<{ id: string; prompt: string; walkable?: number }> {
+    if (!root) return [];
+    const dir = path.join(root, 'worlds');
+    let names: string[] = [];
+    try { names = fs.readdirSync(dir); } catch { return []; }
+    const out: Array<{ id: string; prompt: string; walkable?: number }> = [];
+    for (const id of names.sort()) {
+        if (!KIT_RE.test(id)) continue;
+        try {
+            const p = JSON.parse(fs.readFileSync(path.join(dir, id, 'pack.json'), 'utf8')) as { prompt?: unknown; walkable_m2?: unknown };
+            out.push({ id, prompt: typeof p.prompt === 'string' ? p.prompt.slice(0, 120) : id, ...(typeof p.walkable_m2 === 'number' ? { walkable: p.walkable_m2 } : {}) });
+        } catch { /* not a pack */ }
+    }
+    return out;
 }

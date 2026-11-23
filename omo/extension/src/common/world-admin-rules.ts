@@ -175,6 +175,7 @@ export function describeOp(world: WorldSpec, op: WorldOp): string {
         }
         case 'reshape': return `Resize room ${name(op.id)} to ${round(op.width)} × ${round(op.depth)} m${op.doors ? doorText(op.doors) : ''}`; // w3:admin
         case 'name': return `Rename the world to “${op.name}”`;
+        case 'site': return op.site.kit?.startsWith('wd-') ? `Draw the generated world “${op.site.kit.slice(3)}”` : `Site: ${[op.site.kit && `kit ${op.site.kit}`, op.site.time, op.site.weather, op.site.vista].filter(Boolean).join(', ') || 'no change'}`; // World Director
     }
     return 'Unknown change';
 }
@@ -1518,6 +1519,7 @@ export function planDataWorld(world: WorldSpec, target: WorldSpec, prompt: strin
     const ops: WorldOp[] = [];
     if (world.name !== target.name) ops.push({ op: 'name', name: target.name });
     ops.push({ op: 'shell', shell: { theme: target.shell.theme, width: target.shell.width, depth: target.shell.depth, open: !!target.shell.open } });
+    if (target.site && JSON.stringify(target.site) !== JSON.stringify(world.site)) ops.push({ op: 'site', site: { ...target.site } }); // World Director: a pack world keeps its site (the baked pack draws)
     // Mirrors go first (removing a desk would take its mirrors with it), then everything else.
     const order = [...world.entities.filter(e => e.kind === 'mirror'), ...world.entities.filter(e => e.kind !== 'mirror')];
     for (const e of order) ops.push({ op: 'remove', id: e.id });

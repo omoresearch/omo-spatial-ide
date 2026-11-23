@@ -107,6 +107,8 @@ import { OmoPagesService } from '../common/omo-pages-protocol'; // promise-agent
 import { pageStateFrom, PAGE_REFRESH_MS } from '../common/omo-pages'; // promise-agent
 import { RuntimeSnapshot, ReturnRecord, returnRecord, sinceYouLeft } from '../common/omo-agent'; // promise-agent
 import { mergeStatus } from '../common/agent-status-signals'; // promise-agent
+import { worldFromPack } from '../common/world-pack'; // World Director
+import type { WorldPack } from '../common/world-pack'; // World Director
 // --- end w2:onboard ---
 
 export const TERMINAL_STATION_ID = 'terminal-1';
@@ -497,7 +499,21 @@ export class OmoWorldWidget extends ReactWidget {
     private paletteOpen = false;
     private sheet?: SheetSection;
     private refocusWorld(): void { this.focusMode.controls?.element.focus({ preventScroll: true }); }
-    private openPalette = (): void => { if (!this.room || this.configuring) return; this.worldScene?.releaseTyping(); this.paletteOpen = true; this.update(); };
+    private openPalette = (): void => { if (!this.room || this.configuring) return; this.worldScene?.releaseTyping(); this.paletteOpen = true; this.update(); void this.refreshWorldPacks(); };
+    /** World Director — installed generated worlds (GET /omo-kits/worlds.json), listed in the palette as 'Open generated world: …'. */
+    private worldPacks: Array<{ id: string; prompt: string; walkable?: number }> = [];
+    private refreshWorldPacks = async (): Promise<void> => {
+        try { const r = await fetch('/omo-kits/worlds.json'); if (!r.ok) return; const list = await r.json() as typeof this.worldPacks; if (JSON.stringify(list) !== JSON.stringify(this.worldPacks)) { this.worldPacks = list; this.update(); } } catch { /* no kits route */ }
+    };
+    /** World Director — replace this world with a generated world pack: one proposal (Apply keeps it, Ctrl+Z undoes it). */
+    private openWorldPack = async (id: string): Promise<void> => {
+        this.closePalette();
+        try {
+            const r = await fetch(`/omo-kits/worlds/${encodeURIComponent(id)}/pack.json`); if (!r.ok) throw new Error(`That generated world is not installed (${r.status}).`);
+            const pack = await r.json() as WorldPack;
+            this.proposeNewWorld(worldFromPack(pack), `the generated world “${pack.prompt.slice(0, 60)}”`, `Generated world “${pack.prompt.slice(0, 60)}” (${Math.round(pack.walkable_m2 ?? 0)} m² walkable)`);
+        } catch (error) { this.error = error instanceof Error ? error.message : 'That generated world could not be opened.'; this.update(); }
+    };
     private closePalette = (): void => { this.paletteOpen = false; this.update(); if (!this.sheet) this.refocusWorld(); };
     private openSheet = (section: SheetSection = 'share'): void => { this.worldScene?.releaseTyping(); this.paletteOpen = false; this.sheet = section; this.update(); };
     private closeSheet = (): void => { this.sheet = undefined; this.update(); this.refocusWorld(); };
@@ -644,7 +660,8 @@ export class OmoWorldWidget extends ReactWidget {
         { const edit = this.canEditWorld(), why = edit ? undefined : 'Your role cannot change this world'; // promise:share (L7)
             out.push({ id: 'world-share', group: 'World', label: 'Share this world', hint: 'Download a .omo-world.json file', icon: 'users', run: this.shareThisWorld },
                 { id: 'world-open', group: 'World', label: 'Open a world file', hint: why ?? 'Import as a new world (Apply keeps it)', icon: 'window', disabled: !edit, run: this.openWorldFilePicker },
-                { id: 'world-from-data', group: 'World', label: 'Build a world from data', hint: why ?? 'CSV file or repo folder', icon: 'plus', disabled: !edit, run: this.openDataDialog }); }
+                { id: 'world-from-data', group: 'World', label: 'Build a world from data', hint: why ?? 'CSV file or repo folder', icon: 'plus', disabled: !edit, run: this.openDataDialog });
+            for (const p of this.worldPacks) out.push({ id: `world-pack-${p.id}`, group: 'World', label: `Open generated world: ${p.prompt.slice(0, 48)}`, hint: why ?? `${p.walkable ? `${Math.round(p.walkable)} m² walkable, ` : ''}baked on this PC (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => { void this.openWorldPack(p.id); } }); /* World Director */ }
         { const w = this.currentWorldStore()?.world; // HQ floors: seed the HQ floors; 'Go to <room>' for each floor
             if (w) out.push({ id: 'hq-floors', group: 'World', label: 'Make HQ floors', hint: 'Library, Lounge and Studio, each its own floor above the city', icon: 'plus', disabled: !this.canEditWorld() || !hqFloorOps(w).length, run: this.makeHqFloors });
             railEntries(w ?? { entities: [], name: '' }).forEach((e, i) => out.push({ id: `go-floor-${e.id}`, group: 'Rooms', label: `Go to ${e.label}`, keys: i <= 9 ? `Ctrl+${i}` : undefined, icon: 'walk', run: () => this.worldScene?.goFloor(e.id) }));
