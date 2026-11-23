@@ -17,6 +17,7 @@
 import type { DecorEntity, RoomEntity, StationEntity, WorldEntity, WorldSpec } from './world-model';
 import { defaultStation, validateWorld, WORLD_VERSION } from './world-model';
 import { isPublicText } from './world-share';
+import { GRID_PITCH, MODULE_DEPTH, MODULE_WIDTH, MODULES, gridPathZ, groundFor, moduleGrid, pickModule, roomRect, toWorld } from './room-modules';
 
 export const DATA_MAX_ROOMS = 12;
 export const DATA_BOARDS_PER_ROOM = 4;
@@ -213,43 +214,43 @@ export async function planFromRepo(reader: FolderReader, repoName: string): Prom
 
 // ------------------------------------------------------------------------------------------- plan -> world
 
-const ROOM_W = 11, ROOM_D = 7, GAP_X = 4, GAP_Z = 5, PLAZA = 34, EDGE = 4;
-
 /**
- * Lay a plan out as an open world: rooms in rows of up to 4 at the north end (doors facing the plaza),
- * boards along each room's back wall, one desk on the plaza so the world still has a place to work,
- * and a wide plaza to the south. Throws when the result is not a valid world (it always should be).
+ * Lay a plan out as an open world: every room is a room module (library / lounge / studio, picked from its name and
+ * board lines) on the tidy module grid (moduleGrid: doors facing the central path), boards on the module's board
+ * anchors, one desk at the west end of the path so the world still has a place to work. The open ground is the rooms'
+ * bounding box plus margin (groundFor). Throws when the result is not a valid world (it always should be).
  */
 export function worldFromPlan(plan: DataPlan, options: { theme?: WorldSpec['shell']['theme']; maxEntities?: number } = {}): WorldSpec {
     const rooms = plan.rooms.slice(0, DATA_MAX_ROOMS);
     if (!rooms.length) throw new Error('There is nothing to build: no groups were found.');
-    const cols = Math.min(4, rooms.length), rowsN = Math.ceil(rooms.length / cols);
-    const gridW = cols * ROOM_W + (cols - 1) * GAP_X, gridD = rowsN * ROOM_D + (rowsN - 1) * GAP_Z;
-    const width = Math.max(40, Math.ceil(gridW + 2 * EDGE)), depth = Math.ceil(gridD + EDGE + PLAZA);
-    const top = -depth / 2 + EDGE;
+    const slots = moduleGrid(rooms.length);
     const budget = Math.max(rooms.length + 1, options.maxEntities ?? DATA_MAX_ENTITIES) - rooms.length - 1;
     const perRoom = Math.max(0, Math.min(DATA_BOARDS_PER_ROOM, Math.floor(budget / rooms.length)));
     const taken = new Set<string>(['terminal']);
     const entities: WorldEntity[] = [];
+    const rects: Array<ReturnType<typeof roomRect>> = [];
     rooms.forEach((room, i) => {
-        const col = i % cols, row = Math.floor(i / cols);
-        const inRow = Math.min(cols, rooms.length - row * cols);
-        const rowW = inRow * ROOM_W + (inRow - 1) * GAP_X;
-        const x = Math.round((-rowW / 2 + ROOM_W / 2 + col * (ROOM_W + GAP_X)) * 100) / 100;
-        const z = Math.round((top + ROOM_D / 2 + row * (ROOM_D + GAP_Z)) * 100) / 100;
+        const slot = slots[i];
+        const at = { x: slot.x, z: slot.z, rotation: slot.rotation };
+        const module = pickModule(room.name.split(' · ')[0], room.boards);
         const id = uniqueId(`data-${slug(room.name.split(' · ')[0]) || 'room'}`, taken);
-        const r: RoomEntity = { id, kind: 'room', label: oneLine(room.name) || 'Room', transform: { x, z, rotation: 0 }, width: ROOM_W, depth: ROOM_D, doors: ['front'] };
+        const r: RoomEntity = { id, kind: 'room', label: oneLine(room.name) || 'Room', transform: at, width: MODULE_WIDTH, depth: MODULE_DEPTH, doors: ['front'], module };
         entities.push(r);
-        const boards = room.boards.slice(0, perRoom);
+        rects.push(roomRect(at));
+        const anchors = MODULES[module].boards;
+        const boards = room.boards.slice(0, Math.min(perRoom, anchors.length));
         boards.forEach((text, b) => {
-            const span = 2.4, bx = x + (b - (boards.length - 1) / 2) * span;
-            const board: DecorEntity = { id: uniqueId(`${id}-board-${b + 1}`, taken), kind: 'decor', decor: 'whiteboard', label: oneLine(text) || 'Note', transform: { x: Math.round(bx * 100) / 100, z: Math.round((z - ROOM_D / 2 + 0.75) * 100) / 100, rotation: 0 } };
+            const board: DecorEntity = { id: uniqueId(`${id}-board-${b + 1}`, taken), kind: 'decor', decor: 'whiteboard', label: oneLine(text) || 'Note', transform: toWorld(at, anchors[b]) };
             entities.push(board);
         });
     });
-    const desk: StationEntity = { id: 'terminal', kind: 'station', label: 'Desk one', transform: { x: 0, z: Math.round((depth / 2 - PLAZA / 2) * 100) / 100, rotation: 0 }, station: defaultStation('Desk one') };
+    // The desk: on the path centre line, one pitch past the west end of the longest row.
+    const westX = Math.min(...slots.map(s => s.x)) - GRID_PITCH, pathZ = gridPathZ(rooms.length);
+    const desk: StationEntity = { id: 'terminal', kind: 'station', label: 'Desk one', transform: { x: westX, z: pathZ, rotation: 0 }, station: defaultStation('Desk one') };
     entities.push(desk);
-    const world: WorldSpec = { version: WORLD_VERSION, name: oneLine(plan.name, 120) || 'Data world', shell: { theme: options.theme ?? 'station', width, depth, open: true }, entities, revision: 0 };
+    rects.push({ minX: westX - 1, maxX: westX + 1, minZ: pathZ - 1, maxZ: pathZ + 1 });
+    const ground = groundFor(rects);
+    const world: WorldSpec = { version: WORLD_VERSION, name: oneLine(plan.name, 120) || 'Data world', shell: { theme: options.theme ?? 'station', width: ground.width, depth: ground.depth, open: true }, entities, revision: 0 };
     const checked = validateWorld(world);
     if (!checked.ok) throw new Error(`The data world is not valid: ${checked.error}`);
     return checked.world;

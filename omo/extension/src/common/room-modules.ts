@@ -189,4 +189,11 @@ export function toWorld(at: Transform, local: Transform): Transform {
     return { x: r3(at.x + local.x * c + local.z * s), z: r3(at.z - local.x * s + local.z * c), rotation: r3(rot) };
 }
 
+/** World-space footprint of a `width` x `depth` room at `at` (rotation in 90° steps). */
+export function roomRect(at: Transform, width = MODULE_WIDTH, depth = MODULE_DEPTH): { minX: number; maxX: number; minZ: number; maxZ: number } {
+    const quarter = Math.abs(Math.round(at.rotation / (Math.PI / 2))) % 2 === 1;
+    const hx = (quarter ? depth : width) / 2, hz = (quarter ? width : depth) / 2;
+    return { minX: r3(at.x - hx), maxX: r3(at.x + hx), minZ: r3(at.z - hz), maxZ: r3(at.z + hz) };
+}
+
 function r3(v: number): number { const r = Math.round(v * 1000) / 1000; return r === 0 ? 0 : r; }
