@@ -47,6 +47,12 @@ export const INK = {
     shadow: 'rgba(0, 0, 0, 0.18)'
 } as const;
 
+/** The room rail's DOM glass (HQ floors, world-scene-floors.ts FloorRail): dark glass, one warm accent. */
+export const RAIL_INK = {
+    glass: 'rgba(16,17,22,0.62)', edge: 'rgba(255,255,255,0.08)', shadow: '0 8px 30px rgba(0,0,0,0.35)', text: '#e9e6e1', sub: '#a8adb8',
+    current: 'rgba(255,255,255,0.14)', icon: 'rgba(255,255,255,0.07)', iconCurrent: 'rgba(232,201,150,0.28)'
+} as const;
+
 /** The type every sign, board and plate uses (the penthouse's): a humanist sans for text, a serif for titles. */
 export const LOOK_TYPE = {
     sans: '"Inter", "Helvetica Neue", "Segoe UI", Arial, sans-serif',

@@ -11,6 +11,7 @@ import { floorArrival, HQ_ID, railEntries } from '../common/hq-floors';
 import type { RailEntry } from '../common/hq-floors';
 import type { PlayerPose } from '../common/player-state';
 import type { WorldMover } from './world-scene-collision';
+import { RAIL_INK } from './world-look';
 
 /** The floor room the point stands in (with a 1 m margin round its walls), or undefined = the HQ. */
 export function floorAt(world: Pick<WorldSpec, 'entities'>, p: { x: number; z: number }): RoomEntity | undefined {
@@ -67,8 +68,8 @@ export class FloorRail {
         this.el.className = 'omo-floor-rail'; this.el.dataset.testid = 'floor-rail'; this.el.setAttribute('aria-label', 'Rooms');
         this.el.style.cssText = [
             'position:absolute', 'left:10px', 'top:64px', 'z-index:30', 'display:none', 'flex-direction:column', 'gap:6px', 'padding:8px',
-            'width:56px', 'overflow:hidden', 'border-radius:16px', 'background:rgba(16,17,22,0.62)', 'backdrop-filter:blur(14px)',
-            'border:1px solid rgba(255,255,255,0.08)', 'box-shadow:0 8px 30px rgba(0,0,0,0.35)', 'transition:width 160ms ease', 'font:500 13px/1.2 Inter,system-ui,sans-serif', 'color:#e9e6e1'
+            'width:56px', 'overflow:hidden', 'border-radius:16px', `background:${RAIL_INK.glass}`, 'backdrop-filter:blur(14px)',
+            `border:1px solid ${RAIL_INK.edge}`, `box-shadow:${RAIL_INK.shadow}`, 'transition:width 160ms ease', 'font:500 13px/1.2 Inter,system-ui,sans-serif', `color:${RAIL_INK.text}`
         ].join(';');
         this.el.addEventListener('mouseenter', () => { this.el.style.width = '240px'; });
         this.el.addEventListener('mouseleave', () => { this.el.style.width = '56px'; });
@@ -82,15 +83,15 @@ export class FloorRail {
             const b = document.createElement('button');
             b.type = 'button'; b.dataset.testid = 'floor-rail-item'; b.dataset.floor = e.id; b.dataset.current = String(e.id === current);
             b.title = `${e.label}${i < 9 ? `  (Ctrl+${i + 1})` : ''}`;
-            b.style.cssText = `display:flex;align-items:center;gap:12px;width:224px;padding:6px;border:0;border-radius:11px;cursor:pointer;text-align:left;color:inherit;background:${e.id === current ? 'rgba(255,255,255,0.14)' : 'transparent'}`;
+            b.style.cssText = `display:flex;align-items:center;gap:12px;width:224px;padding:6px;border:0;border-radius:11px;cursor:pointer;text-align:left;color:inherit;background:${e.id === current ? RAIL_INK.current : 'transparent'}`;
             const icon = document.createElement('span');
             icon.textContent = ICON[e.icon] ?? '◻';
-            icon.style.cssText = `flex:0 0 28px;height:28px;display:grid;place-items:center;border-radius:9px;font-size:15px;background:${e.id === current ? 'rgba(232,201,150,0.28)' : 'rgba(255,255,255,0.07)'}`;
+            icon.style.cssText = `flex:0 0 28px;height:28px;display:grid;place-items:center;border-radius:9px;font-size:15px;background:${e.id === current ? RAIL_INK.iconCurrent : RAIL_INK.icon}`;
             const text = document.createElement('span');
             text.style.cssText = 'display:flex;flex-direction:column;white-space:nowrap';
             const name = document.createElement('span'); name.textContent = e.label;
             const sub = document.createElement('span'); sub.textContent = e.desks ? `${e.desks} desk${e.desks === 1 ? '' : 's'} · live` : e.icon === 'hq' ? 'Penthouse' : 'Room';
-            sub.style.cssText = 'font-size:11px;color:#a8adb8';
+            sub.style.cssText = `font-size:11px;color:${RAIL_INK.sub}`;
             text.append(name, sub); b.append(icon, text);
             b.addEventListener('click', ev => { ev.stopPropagation(); this.go(e.id); });
             return b;

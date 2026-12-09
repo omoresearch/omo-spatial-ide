@@ -122,11 +122,18 @@ function loungeZone(): Cluster {
     ] };
 }
 /** Plants in an odd-numbered group at varied heights: tall at the back, medium beside it, low in front. */
-function plantGroup(rnd: () => number, n: 3 | 5, name = 'plants'): Cluster {
-    const P: Array<[string, number]> = [['pachira_aquatica_01', 0.95], ['potted_plant_01', 1.2], [rnd() < 0.5 ? 'potted_plant_02' : 'calathea_orbifolia_01', rnd() < 0.5 ? 1.5 : 1.9], ['calathea_orbifolia_01', 1.6], ['potted_plant_02', 1.3]];
+function plantGroup(rnd: () => number, n: 3 | 5, name = 'plants', tall?: string): Cluster {
+    // space:arrange — `tall` fixes the tall back plant's kind (the lounge promises a calathea), else it is drawn at random.
+    const back = tall ?? (rnd() < 0.5 ? 'potted_plant_02' : 'calathea_orbifolia_01'), backScale = rnd() < 0.5 ? 1.5 : 1.9;
+    const P: Array<[string, number]> = [['pachira_aquatica_01', 0.95], ['potted_plant_01', 1.2], [back, backScale], ['calathea_orbifolia_01', 1.6], ['potted_plant_02', 1.3]];
     const at: Array<[number, number]> = [[-0.22, 0.45], [0.34, 0.36], [0.08, 0.9], [-0.72, 0.92], [0.82, 0.86]];
     const pieces: CPiece[] = P.slice(0, n).map(([id, s], i) => { const [w, d] = sz(id, s); return { key: `plant-${i}`, plan: kit(id, s), x: at[i][0], z: at[i][1], rotY: 0.6 + i * 1.3, size: [Math.max(w, 0.45) * 0.75, Math.max(d, 0.45) * 0.75] as [number, number] }; });
-    return { name, where: 'corner', tall: true, w: n === 5 ? 2.2 : 1.35, d: 1.3, pieces };
+    // space:arrange — the group's footprint covers every plant's collider (a fixed 2.2 m let the outer plant of a
+    // 5-group poke through the wall). Pieces turn with rotY, so take the box that holds them at any angle.
+    const reach = (p: CPiece): number => Math.hypot(p.size![0], p.size![1]) / 2;
+    const w = Math.max(n === 5 ? 2.2 : 1.35, 2 * Math.max(...pieces.map(p => Math.abs(p.x) + reach(p))));
+    const d = Math.max(1.3, Math.max(...pieces.map(p => p.z + reach(p))));
+    return { name, where: 'corner', tall: true, w, d, pieces };
 }
 function consoleZone(name = 'console', under?: Cluster['under']): Cluster {
     const s = 0.7, [w, d] = sz('modern_wooden_cabinet', s), top = SIZE.modern_wooden_cabinet[1] * s;
@@ -151,7 +158,7 @@ function presetClusters(preset: DressPreset, rnd: () => number, screen?: Cluster
         case 'library': return [...media, shelfRun(2), readingNook(), plantGroup(rnd, 3), pictureCluster('nook'), tableZone(2)];
         case 'observatory': return [...media, readingNook('ottoman'), plantGroup(rnd, 3), pictureCluster('nook'), consoleZone()];
         case 'dining': return [...media, tableZone(4), consoleZone(), pictureCluster('console'), plantGroup(rnd, 3)];
-        case 'lounge': return [...media, loungeZone(), plantGroup(rnd, 3), pictureCluster('lounge')];
+        case 'lounge': return [...media, loungeZone(), plantGroup(rnd, 3, 'plants', 'calathea_orbifolia_01'), pictureCluster('lounge')];
         case 'work': return [...media, consoleZone(), plantGroup(rnd, 3), pictureCluster('console')];
         case 'garden': return [benchZone(), plantGroup(rnd, 5), plantGroup(rnd, 3, 'plants-b'), pictureCluster('bench')];
         default: return [...media, readingNook(), consoleZone(), pictureCluster('console'), plantGroup(rnd, 3)];
