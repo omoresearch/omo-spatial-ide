@@ -184,7 +184,9 @@ function layoutArea(f: Frame, ctx: Ctx, movable: readonly WorldEntity[], opts: L
     const maxCols = Math.max(0, Math.floor((usable + ctx.wk + extra - (opts.aisle ?? 0)) / pitchX + 1e-9));
     if (desks.length) {
         const cols = Math.min(opts.cols ?? deskColumns(desks.length), maxCols);
-        let queue: WorldEntity[] = [...desks];
+        // Desks keep their order: back row first, then left to right as the user sees them from the spawn (frame-local).
+        const local = (e: WorldEntity): { lx: number; lz: number } => { const dx = e.transform.x - f.cx, dz = e.transform.z - f.cz, c = Math.cos(f.rot), sn = Math.sin(f.rot); return { lx: c * dx - sn * dz, lz: sn * dx + c * dz }; };
+        let queue: WorldEntity[] = [...desks].sort((a, b) => { const la = local(a), lb = local(b); return Math.abs(la.lz - lb.lz) > 1.5 ? la.lz - lb.lz : la.lx - lb.lx; });
         for (let row = 0; queue.length && cols > 0 && row < 60; row++) {
             const z = front0 + DESK.front + row * pitchZ;
             if (z + DESK.back > f.L.maxZ) break;
@@ -392,13 +394,26 @@ function arrangeShell(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk
 
 /** The world with `moves` applied and the shell resized (no validation: only for scoring). */
 function movedWorld(world: WorldSpec, shell: WorldShell, moves: ReadonlyMap<string, Transform>, reshapes?: ReadonlyMap<string, { width: number; depth: number; doors?: WallSide[] }>): WorldSpec {
+    const grown = !world.shell.open && (shell.width !== world.shell.width || shell.depth !== world.shell.depth);
     return {
         ...world, shell: { ...world.shell, width: shell.width, depth: shell.depth },
         entities: world.entities.map(e => {
-            const t = moves.get(e.id), shape = e.kind === 'room' ? reshapes?.get(e.id) : undefined;
+            const t = moves.get(e.id) ?? (grown ? onGrownWall(e, world.shell, shell) : undefined), shape = e.kind === 'room' ? reshapes?.get(e.id) : undefined;
             return t || shape ? { ...e, ...(shape ?? {}), transform: t ? { ...t } : e.transform } as WorldEntity : e;
         })
     };
+}
+/**
+ * A thing hung on an outer wall (a window, or a screen that did not move) stays on that wall when the floor grows:
+ * the same distance from the wall line, moved out with it. Things not within 0.6 m of a wall stay where they are.
+ */
+function onGrownWall(e: WorldEntity, from: WorldShell, to: WorldShell): Transform | undefined {
+    if (e.kind === 'room' || e.kind === 'station') return undefined;
+    const t = e.transform, hw = from.width / 2, hd = from.depth / 2, near = 0.6;
+    let x = t.x, z = t.z;
+    if (Math.abs(t.x + hw) < near) x = r3(t.x - (to.width - from.width) / 2); else if (Math.abs(t.x - hw) < near) x = r3(t.x + (to.width - from.width) / 2);
+    if (Math.abs(t.z + hd) < near) z = r3(t.z - (to.depth - from.depth) / 2); else if (Math.abs(t.z - hd) < near) z = r3(t.z + (to.depth - from.depth) / 2);
+    return x !== t.x || z !== t.z ? { ...t, x, z } : undefined;
 }
 
 /** A style-kit world: the shell and the kit anchors stay; other things stay put when they keep the rules, else go to the free spot that walks best. */

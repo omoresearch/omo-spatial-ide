@@ -584,6 +584,14 @@ export class OmoWorldWidget extends ReactWidget {
         this.update();
     }
     // --- end promise:share ---
+    /** space:arrange B — the palette's Auto-arrange: one applied change; build mode opens so Undo and the result are in reach. */
+    private autoArrangeRoom(): void {
+        if (!this.canEditWorld()) { this.error = 'Your role in this room cannot change the world.'; this.update(); return; }
+        if (!this.buildMode.active) this.buildMode.enter();
+        const r = this.buildMode.autoArrange();
+        if (r.ok) { this.error = ''; this.feedback = r.message; } else this.error = r.message;
+        this.update();
+    }
     private paletteCommands(): PaletteCommand[] {
         const out: PaletteCommand[] = [];
         const joined = this.presenceState.phase === 'joined';
@@ -615,6 +623,7 @@ export class OmoWorldWidget extends ReactWidget {
                 run: () => { if (voiceOn) this.voiceHub?.voice?.toggleMuted(); else void this.voiceHub?.voice?.enable(); } },
             { id: 'voice-settings', group: 'Voice', label: 'Voice and speech settings', hint: 'Speech download, voice check, read aloud', icon: 'volume', run: () => this.openSheet('voice') },
             { id: 'build', group: 'Room', label: this.buildMode.active ? 'Leave build mode' : 'Build mode', keys: 'B', icon: 'plus', run: () => { this.closeWorkspacePanels(); this.buildMode.toggle(); } },
+            { id: 'auto-arrange', group: 'Room', label: 'Auto-arrange room', hint: 'Clear walkways and tidy desk rows. Ctrl+Z puts it back', keys: 'Shift+A', icon: 'refresh', disabled: !this.currentWorldStore() || !this.canEditWorld(), run: () => this.autoArrangeRoom() }, /* space:arrange B */
             { id: 'admin', group: 'Room', label: 'World admin', keys: 'H', icon: 'pencil', disabled: !this.admin, run: () => this.admin?.toggle() },
             { id: 'full-screen-terminal', group: 'Desks', label: 'Full-screen terminal', keys: 'F', hint: 'The nearest desk, full window', icon: 'maximize', disabled: !this.room || this.configuring, run: () => this.focusMode.fullScreenActive() }, // world-ui r4/4: was a chip in the view
             { id: 'customise', group: 'Room', label: 'Customise room', hint: 'Theme, layout, kit, name, presets', icon: 'pencil', run: () => this.configure() },

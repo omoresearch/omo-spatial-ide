@@ -74,6 +74,8 @@ export function BuildPanel(props: { build: BuildMode; admin?: AdminController; a
             <ToolButton glyph="undo" label={store.proposal ? 'Undo step' : store.undoLabel ? `Undo “${store.undoLabel}”` : 'Undo'} keyHint="Ctrl+Z" iconOnly disabled={!store.proposal && !store.canUndo} onClick={() => build.undo()} />
             <ToolButton glyph="redo" label={store.redoLabel ? `Redo “${store.redoLabel}”` : 'Redo'} keyHint="Ctrl+Shift+Z" iconOnly disabled={!!store.proposal || !store.canRedo} onClick={() => build.redo()} />
             <span className="omo-build-sep" />
+            <button type="button" className="omo-build-tool" data-testid="build-auto-arrange" title="Auto-arrange: clear walkways, tidy desk rows (Shift+A). One Undo puts it back." disabled={!!store.proposal} onMouseDown={e => e.preventDefault()} onClick={() => build.autoArrange()}><BuildGlyph name="sparkle" size={16} /><span>Auto-arrange</span></button>{/* space:arrange B */}
+            <span className="omo-build-sep" />
             <button type="button" className="omo-build-exit" data-testid="build-exit" onClick={() => build.exit()} title="Leave build mode (B)"><Icon name="x" size={14} /> Done</button>
         </div>
         {/* builder-ui — one World Builder panel in the right column: Talk / Add / Rooms / Inspect, with the proposal tray at its foot. */}
@@ -128,6 +130,7 @@ function Inspector(props: { build: BuildMode; entity: WorldEntity }): React.Reac
         <div className="omo-build-actions">
             <button type="button" disabled={locked} onClick={() => build.startMove()}><BuildGlyph name="move" size={14} /> Move</button>
             <button type="button" disabled={locked} onClick={() => build.rotate(1)}><BuildGlyph name="rotate" size={14} /> Turn</button>
+            {e.kind !== 'room' && <button type="button" data-testid="build-pin-toggle" aria-pressed={build.isPinned(e.id)} title="Auto-arrange leaves pinned things where they are" onClick={() => build.setPinned(e.id, !build.isPinned(e.id))}>{build.isPinned(e.id) ? 'Unpin' : 'Pin'}</button>}{/* space:arrange B */}
         </div>
         {(e.kind === 'monitor-wall' || e.kind === 'web-wall') && <div className="omo-build-size">
             <NumberField label="Width" testid="build-width" value={e.width} min={e.kind === 'web-wall' ? 0.8 : 0.6} max={8} step={0.1} onCommit={n => build.resize(e.id, { width: n, height: e.height, elevation: e.elevation })} />
