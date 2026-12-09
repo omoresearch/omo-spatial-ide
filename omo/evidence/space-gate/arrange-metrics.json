@@ -1,0 +1,84 @@
+{
+ "before": {
+  "world": "Cluttered station",
+  "floor": 133,
+  "walkable": 0.796,
+  "reachable": 0.796,
+  "routes": [
+   {
+    "target": "terminal",
+    "reached": true,
+    "stuck": 1,
+    "detour": 1,
+    "walkway": 2
+   },
+   {
+    "target": "terminal-2",
+    "reached": true,
+    "stuck": 0,
+    "detour": 1.08,
+    "walkway": 2.21
+   },
+   {
+    "target": "science",
+    "reached": true,
+    "stuck": 0,
+    "detour": 1.03,
+    "walkway": 3.12
+   },
+   {
+    "target": "viewscreen",
+    "reached": true,
+    "stuck": 22,
+    "detour": 1.94,
+    "walkway": 1
+   }
+  ],
+  "stuckTotal": 23,
+  "unreached": 0,
+  "narrowest": 1,
+  "roomy": 0.605,
+  "freedom": 0.453
+ },
+ "after": {
+  "world": "Cluttered station",
+  "floor": 174,
+  "walkable": 0.876,
+  "reachable": 0.876,
+  "routes": [
+   {
+    "target": "terminal",
+    "reached": true,
+    "stuck": 0,
+    "detour": 1,
+    "walkway": 3.5
+   },
+   {
+    "target": "terminal-2",
+    "reached": true,
+    "stuck": 0,
+    "detour": 1.13,
+    "walkway": 3.5
+   },
+   {
+    "target": "science",
+    "reached": true,
+    "stuck": 0,
+    "detour": 1.1,
+    "walkway": 3.5
+   },
+   {
+    "target": "viewscreen",
+    "reached": true,
+    "stuck": 1,
+    "detour": 1.17,
+    "walkway": 1.5
+   }
+  ],
+  "stuckTotal": 1,
+  "unreached": 0,
+  "narrowest": 1.5,
+  "roomy": 0.707,
+  "freedom": 0.871
+ }
+}
