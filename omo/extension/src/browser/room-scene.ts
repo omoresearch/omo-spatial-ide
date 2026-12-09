@@ -35,7 +35,17 @@ import { BEAM_CHEST_HEIGHT, POINT_MAX_REACH, pointerBeams, sharedPoint } from '.
 import type { SharedPoint } from '../common/shared-pointer';
 import { PRESENCE_COLOUR_HEX } from '../common/presence-protocol'; // promise:share
 import { SkylineKitLoader, buildKitStation } from './world-scene-skyline-baked'; // sky:merge M1
-import { activeKit, decorPropFor, kitDeskIndex } from '../common/world-style-kits'; // sky:merge M1
+import { activeKit, decorPropFor, kitDeskIndex, styleKit } from '../common/world-style-kits'; // sky:merge M1
+import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
+import { dressingBlocks, dressRoom, roomDressing } from './world-scene-dressing'; // beauty r2 (5): set-dressed rooms
+import { isKnownModule, ModuleRoomLoader, moduleBlocks } from './world-scene-module-room'; // room modules
+import { fitLargeFloor, moduleRoomFootprints } from './world-scene-floor-hall'; /* space:rooms C */
+import { MODULES, pickModule } from '../common/room-modules'; // room modules
+import { arrivalPose, fadeGlide, floorAt, floorMover, FloorRail, floorVisibility, railEntries } from './world-scene-floors'; // HQ floors
+import { floorRooms } from '../common/world-model'; // HQ floors
+import { HQ_ID } from '../common/hq-floors'; // HQ floors
+import { LIGHT_RIG } from './world-look'; // beauty:foundation
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'; // beauty:foundation
 import type { StyleKit } from '../common/world-style-kits'; // sky:merge M1
 export type { CodeReviewFrame } from '../common/code-review-preview';
 
@@ -55,6 +65,19 @@ function safeTruecolor(value: RuntimeColorMetadata | undefined): RuntimeColorMet
  * cursor (the last 22 when there is no cursor). A frame that already fits is returned as is.
  * Malformed metadata is dropped, never trusted: the monitor only crops, it never crashes.
  */
+/**
+ * room modules — the module a room shows: its own `module`, or (test/preview hook, localStorage 'omo.modules.force' = '1')
+ * one picked from its label words so worlds made before the planner wrote modules can be previewed.
+ */
+export function roomModule(room: RoomEntity): string | undefined {
+    if (isKnownModule(room.module)) return room.module;
+    let force = false; try { force = globalThis.localStorage?.getItem('omo.modules.force') === '1'; } catch { /* no storage */ }
+    return force ? pickModule(room.label ?? room.id, [], false) : undefined;
+}
+/** room modules — world-space colliders of every module room's baked furniture (from the module table in common/room-modules.ts). */
+function moduleRoomBlocks(world: WorldSpec): ReturnType<typeof moduleBlocks> {
+    return world.entities.flatMap(e => { if (e.kind !== 'room') return []; const id = roomModule(e); return isKnownModule(id) ? moduleRoomFootprints(e, MODULES[id]) : []; }); /* space:rooms C: large floors put the module at the back of a hall */
+}
 export function monitorWindow(frame: MonitorFrame): MonitorFrame {
     const lines = Array.isArray(frame.lines) ? frame.lines : [];
     const wide = (row: unknown): boolean => typeof row === 'string' ? Array.from(row).length > MONITOR_COLS : Array.isArray(row) && row.length > MONITOR_COLS;
@@ -269,6 +292,14 @@ export class RoomScene {
     private neutralSky?: THREE.CanvasTexture;
     /** sky:merge M1 — the baked style-kit shell: loader per kit, its loaded shell, and kits whose assets are missing. */
     private kitLoaders = new Map<string, SkylineKitLoader>();
+    private moduleLoader?: ModuleRoomLoader; // room modules — the baked library/lounge/studio rooms
+    private moduleErrors: string[] = [];
+    private rail?: FloorRail; // HQ floors — the left room rail
+    private floorId = HQ_ID; // HQ floors — where the camera is
+    /** beauty:foundation — loads CC0 kit props for decor in EVERY world (not only kit worlds); never builds a shell. */
+    private propLoader?: SkylineKitLoader;
+    /** beauty:foundation — the one light rig's environment probe (reflections on brass, glass, oak) for non-kit worlds. */
+    private lookEnv?: THREE.Texture;
     private kitShells = new Map<string, { root: THREE.Group; env: THREE.Texture }>();
     private kitMissing = new Set<string>();
     /** Overview camera distance scale for shells larger than the v1 12 x 10 room. */
@@ -324,19 +355,20 @@ export class RoomScene {
         // The room is static: draw the shadow map once, and again only when something that casts moves.
         this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = true;
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.25;
+        this.renderer.toneMapping = LIGHT_RIG.toneMapping; // beauty r3 (1): AgX everywhere at runtime (the baked kit keeps its tuned ACES)
+        this.renderer.toneMappingExposure = LIGHT_RIG.exposure; // beauty:foundation — one exposure
         const canvas = this.renderer.domElement;
         canvas.dataset.testid = 'omo-world-canvas';
         (canvas as HTMLCanvasElement & { omoThinMeshes?: () => ThinMesh[] }).omoThinMeshes = () => this.thinMeshes(); // promise:onboarding test hook
-        Object.assign(canvas, { omoSignRects: () => this.signRects(), omoBoardText: () => this.boardText(), omoStandAt: (p: PlayerPose) => this.standAt(p) }); // promise:onboarding (4)(6) test hooks
+        Object.assign(canvas, { omoLookAudit: () => this.lookAudit() }); // beauty:foundation test hook
+        Object.assign(canvas, { omoSignRects: () => this.signRects(), omoBoardText: () => this.boardText(), omoStandAt: (p: PlayerPose) => this.standAt(p), omoSubjectView: (k: 'signs' | 'boards') => this.subjectView(k) }); // promise:onboarding (4)(6) test hooks
         canvas.setAttribute('aria-label', 'Interactive 3D room. Drag or use arrow keys to orbit. Scroll to zoom. Select a workstation to work.');
         canvas.tabIndex = 0;
         this.host.appendChild(canvas);
         const hemi = new THREE.HemisphereLight(colors.hemiSky, 0x283136, 2.3); this.scene.add(hemi);
         const sun = new THREE.DirectionalLight(colors.sun, 4);
         sun.position.set(-5, 12, 8); sun.castShadow = true;
-        sun.shadow.mapSize.set(2048, 2048);
+        sun.shadow.mapSize.set(4096, 4096); // beauty r3 (1): crisper soft furniture shadows (the map is redrawn only on change)
         Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 40 });
         sun.shadow.bias = -0.001; sun.shadow.normalBias = 0.025;
         this.scene.add(sun);
@@ -540,7 +572,8 @@ export class RoomScene {
             const standing = entity.kind !== 'station' && entity.kind !== 'decor' && !nearWall(world.shell, entity.transform.x, entity.transform.z, 0.8);
             const onKit = !!kitShell && this.onKitAnchor(kit!, entity); // sky:merge M1 — kit desks draw only the live screen
             const lines = entity.kind === 'decor' && entity.id.startsWith('sign-') ? topicBoardLines(world, entity.id) : undefined; // promise:onboarding (4)
-            const key = JSON.stringify([{ ...entity, transform: undefined }, world.shell.theme, standing, onKit, kitShell && entity.kind === 'decor' ? kit!.id : '', lines]);
+            const dress = entity.kind === 'room' ? roomDressing(entity, world).pieces.map(p => [p.key, p.x, p.z, p.rotY]) : undefined; // beauty r2 (5): contents move -> re-dress
+            const key = JSON.stringify([{ ...entity, transform: undefined }, world.shell.theme, standing, onKit, kitShell && entity.kind === 'decor' ? kit!.id : '', lines, dress]);
             const item = this.entities.get(entity.id);
             if (item && item.key === key) {
                 if (JSON.stringify(item.entity.transform) !== JSON.stringify(entity.transform)) { placeRoot(item.built.root, entity); refreeze(item.built.root); }
@@ -549,7 +582,7 @@ export class RoomScene {
             }
             if (item) { this.worldRoot.remove(item.built.root); disposeTree(item.built.root); this.screens.delete(entity.id); this.lamps.delete(entity.id); }
             const built = this.buildEntity(entity, jungle, standing, onKit ? kit : undefined, kitShell ? kit : undefined, lines);
-            if (world.shell.theme === 'skyline' && !onKit) restyleForSkyline(built.root); // sky:render
+            if (world.shell.theme === 'skyline' && !onKit && !(entity.kind === 'station' && floorAt(world, entity.transform))) restyleForSkyline(built.root); // sky:render (HQ floors: module desks keep the kit screen)
             this.worldRoot.add(built.root); freezeTree(built.root);
             this.entities.set(entity.id, { entity, key, built, label: item?.label });
             if (built.screen) { built.screen.userData.screenOf = entity.id; built.screen.userData.screenKind = entity.kind; this.screens.set(entity.id, built.screen); }
@@ -566,11 +599,12 @@ export class RoomScene {
         // Walking: footprint collision, bounds and reset spot of this world.
         if (this.walker) {
             const firstOpen = world.shell.open && (!previous || !previous.shell.open || this.homeKey !== world.name); // w3:look (6): a newly loaded open world starts in its plaza
-            this.walker.mover = worldMover(world, kitShell ? kit!.blocks.map((b, i) => ({ id: `kit-${i}`, x: b.x, z: b.z, rotation: 0, rect: { left: -b.hx, right: b.hx, front: -b.hz, back: b.hz } })) : []); // sky:merge M1 — baked furniture collides
+            this.walker.mover = worldMover(world, [...(kitShell ? kit!.blocks.map((b, i) => ({ id: `kit-${i}`, x: b.x, z: b.z, rotation: 0, rect: { left: -b.hx, right: b.hx, front: -b.hz, back: b.hz } })) : []), ...dressingBlocks({ ...world, entities: world.entities.filter(e => !(e.kind === 'room' && roomModule(e))) }), ...moduleRoomBlocks(world)]); // sky:merge M1 — baked furniture collides; room modules: the module's baked furniture
             this.walker.eye = kitShell ? kit!.render.eye : undefined; // world-ui r4/2: the kit's eye height
             this.walker.home = kitShell ? { x: kit!.spawn.x, z: kit!.spawn.z, yaw: kit!.spawn.yaw, pitch: kit!.spawn.pitch ?? 0 } : worldHome(world.shell, world.entities);
             const firstKit = !!kitShell && this.homeKey !== `kit:${world.name}`; // world-ui (2): a kit world starts at the kit's desk view once
             if (firstOpen || firstKit) { this.homeKey = firstKit ? `kit:${world.name}` : world.name; this.walker.pose = { ...this.walker.home }; this.walker.reset(); }
+            if (floorRooms(world).length) { const base = this.walker.mover, home = this.walker.home; const floorBase = worldMover({ ...world, shell: { ...world.shell, open: true, width: 1000, depth: 1000 } }, [...dressingBlocks({ ...world, entities: world.entities.filter(e => !(e.kind === 'room' && roomModule(e))) }), ...moduleRoomBlocks(world)]); this.walker.mover = floorMover(world, base, floorBase, () => ({ ...home }), () => queueMicrotask(() => this.floorChanged())); } // HQ floors
         }
         this.roomScale = worldScale(world.shell);
         this.shadowKey = ''; this.applyScaleView(); // w3:render — fog, clip planes and the sun's shadow box for this world size
@@ -581,6 +615,9 @@ export class RoomScene {
         canvas.dataset.worldStations = JSON.stringify(stations.map(e => e.id));
         canvas.dataset.worldShell = JSON.stringify({ width: world.shell.width, depth: world.shell.depth, open: !!world.shell.open }); // w3:test
         canvas.dataset.worldRooms = JSON.stringify(world.entities.filter(e => e.kind === 'room').map(e => e.id)); // w3:test
+        this.publishModules(); // room modules test hook
+        if (this.renderer) { this.rail ??= new FloorRail(this.host, id => this.goFloor(id)); } // HQ floors
+        queueMicrotask(() => this.floorChanged()); // HQ floors: rail, visibility, city centre
         canvas.dataset.styleKit = kit ? (kitShell ? kit.id : this.kitMissing.has(kit.id) ? 'missing' : 'loading') : ''; // sky:merge M1 — test hook
         canvas.dataset.kitStations = JSON.stringify(kitShell ? stations.filter(e => this.onKitAnchor(kit!, e)).map(e => e.id) : []);
         canvas.dataset.deskPositions = JSON.stringify(Object.fromEntries(stations.map(e => [e.id, { x: e.transform.x, z: e.transform.z }])));
@@ -637,6 +674,9 @@ export class RoomScene {
         this.worldRoot.traverseVisible(node => {
             const mesh = node as THREE.Mesh & { isLine?: boolean };
             if (!mesh.isMesh && !mesh.isLine) return;
+            // beauty r3 (0): flat floor decals (contact shadows, lamp light pools) lie in the floor plane — from above they
+            // read as soft areas, never as lines (their only thin side is the vertical one).
+            if (mesh.userData.decal) return;
             box.setFromObject(mesh); if (box.isEmpty()) return;
             box.getSize(size);
             const dims = [size.x, size.y, size.z].sort((a, b) => a - b);
@@ -648,6 +688,38 @@ export class RoomScene {
             out.push({ owner, room, name: mesh.name, part: mesh.userData.part, line: !!mesh.isLine, size: [size.x, size.y, size.z].map(v => +v.toFixed(3)), at: [+cx.toFixed(2), +((box.min.y + box.max.y) / 2).toFixed(2), +cz.toFixed(2)] });
         });
         return out;
+    }
+    /**
+     * beauty:foundation — test hook: every visible mesh/line of the world (shell, paths, entities) whose material is not
+     * from world-look (userData.look), and each decor entity's state: real kit props, an approved fallback, or a stand-in.
+     */
+    lookAudit(): { meshes: number; offLook: Array<{ owner: string; name: string; type: string }>; looks: Record<string, number>; decor: Array<{ id: string; kind: string; plan?: string[]; props: string[]; state: 'kit' | 'fallback' | 'standin' }>; rooms: Array<{ id: string; label: string; preset?: string; planned: number; kinds: string[]; props: number }> } {
+        const offLook: Array<{ owner: string; name: string; type: string }> = [], looks: Record<string, number> = {};
+        let meshes = 0;
+        this.worldRoot.traverseVisible(node => {
+            const mesh = node as THREE.Mesh & { isLine?: boolean };
+            if (!mesh.isMesh && !mesh.isLine) return;
+            let o: THREE.Object3D | null = mesh, owner = '', foreign = false;
+            while (o && o !== this.worldRoot) { if (!owner) owner = typeof o.userData.entity === 'string' ? o.userData.entity : /^(omo-|w3-)/.test(o.name) ? o.name : ''; if (o.userData.magicOverlay || o.userData.shapeOrig || /^omo-(build-layer|shape|agent|avatar|beam)/.test(o.name)) foreign = true; o = o.parent; }
+            if (foreign) return;
+            meshes++;
+            for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.Material[]) {
+                const tag = m?.userData?.look as string | undefined;
+                if (tag) looks[tag] = (looks[tag] ?? 0) + 1;
+                else offLook.push({ owner, name: mesh.name, type: m?.type ?? 'none' });
+            }
+        });
+        const decor = [...this.entities.values()].filter(i => i.entity.kind === 'decor').map(i => {
+            const props: string[] = []; i.built.root.traverse(n => { if (typeof n.userData.kitProp === 'string') props.push(n.userData.kitProp); });
+            const plan = i.built.root.userData.kitPlan as string[] | undefined, kind = (i.entity as { decor: string }).decor;
+            const state: 'kit' | 'fallback' | 'standin' = plan ? (props.length ? 'kit' : 'standin') : 'fallback';
+            return { id: i.entity.id, kind, plan, props: [...new Set(props)], state };
+        });
+        const rooms = [...this.entities.values()].filter(i => i.entity.kind === 'room').map(i => {
+            const props: string[] = []; (i.built.root.userData.dressing as THREE.Object3D | undefined)?.traverse(n => { if (typeof n.userData.kitProp === 'string') props.push(n.userData.kitProp); });
+            return { id: i.entity.id, label: i.entity.label ?? '', preset: i.built.root.userData.dressPreset as string | undefined, planned: (i.built.root.userData.dressPlanned as number) ?? 0, kinds: [...new Set(props)], props: props.length };
+        });
+        return { meshes, offLook, looks, decor, rooms };
     }
     /** Screen rect (canvas CSS px) of a world-space box's corners; undefined when any corner is behind the camera. */
     private screenRect(obj: THREE.Object3D, hx: number, hy: number, hz: number): { left: number; top: number; right: number; bottom: number } | undefined {
@@ -688,6 +760,41 @@ export class RoomScene {
         }
         return out;
     }
+    /**
+     * beauty round 2 — test hook: is the shot's subject on screen? For every room sign ('signs') or board ('boards'): its
+     * screen rect (canvas CSS px), whether the rect overlaps the viewport, and whether a big opaque mesh sits between the
+     * camera and its centre (occluded). A desk monitor filling the frame makes every board occluded.
+     */
+    subjectView(kind: 'signs' | 'boards'): Array<{ id: string; rect?: { left: number; top: number; right: number; bottom: number }; onScreen: boolean; occluded: boolean; hit?: string; distance: number }> {
+        const w = this.host.clientWidth, h = this.host.clientHeight, out: ReturnType<RoomScene['subjectView']> = [];
+        const subjects: Array<{ id: string; mesh: THREE.Mesh; owner: THREE.Object3D; hx: number; hy: number }> = [];
+        for (const [id, item] of this.entities) item.built.root.traverse(n => {
+            const m = n as THREE.Mesh; if (!m.isMesh || !m.visible) return;
+            if (kind === 'signs' && n.userData.part === 'room-sign') { const [sw, sh] = n.userData.size as [number, number]; subjects.push({ id, mesh: m, owner: item.built.root, hx: sw / 2, hy: sh / 2 }); }
+            if (kind === 'boards' && (typeof n.userData.note === 'string' || n.userData.part === 'topic-board')) { const g = (m.geometry as THREE.PlaneGeometry).parameters ?? { width: 1.76, height: 1 }; subjects.push({ id, mesh: m, owner: item.built.root, hx: (g.width ?? 1.76) / 2, hy: (g.height ?? 1) / 2 }); }
+        });
+        const ray = new THREE.Raycaster(), c = new THREE.Vector3(), dir = new THREE.Vector3();
+        const shown = (o: THREE.Object3D): boolean => { for (let n: THREE.Object3D | null = o; n; n = n.parent) if (!n.visible) return false; return true; };
+        const within = (o: THREE.Object3D, owner: THREE.Object3D): boolean => { for (let n: THREE.Object3D | null = o; n; n = n.parent) if (n === owner) return true; return false; };
+        this.worldRoot.updateMatrixWorld(true);
+        for (const s of subjects) {
+            const rect = this.screenRect(s.mesh, s.hx, s.hy, 0.01);
+            const onScreen = !!rect && rect.right > 0 && rect.left < w && rect.bottom > 0 && rect.top < h;
+            s.mesh.getWorldPosition(c); dir.copy(c).sub(this.camera.position); const distance = dir.length(); dir.normalize();
+            ray.set(this.camera.position, dir); ray.near = 0.05; ray.far = distance - 0.3;
+            let occluded = false, hit: string | undefined;
+            for (const x of ray.intersectObjects(this.worldRoot.children, true)) {
+                const m = x.object as THREE.Mesh; if (!m.isMesh || !shown(m) || m === s.mesh || (kind === 'boards' && within(m, s.owner))) continue;
+                const mats = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.Material[];
+                if (mats.every(mt => !mt || !mt.visible || (mt.transparent && mt.opacity < 0.5) || mt.blending === THREE.AdditiveBlending)) continue;
+                const size = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
+                if (Math.max(size.x, size.y, size.z) < 0.5) continue;
+                occluded = true; hit = m.name || (m.material as THREE.Material)?.name || m.parent?.name || m.type; break;
+            }
+            out.push({ id: s.id, rect, onScreen, occluded, hit, distance: +distance.toFixed(2) });
+        }
+        return out;
+    }
     /** Test hook: stand the walker at a pose (walk mode) and draw it at once. */
     standAt(pose: PlayerPose): void {
         if (!this.walker) return;
@@ -699,13 +806,22 @@ export class RoomScene {
     private applySkyline(on: boolean): void {
         if (on && !this.skyFx && this.renderer) {
             this.skyFx = new SkylineFx(this.renderer, this.scene, this.camera);
-            this.renderer.toneMappingExposure = 1.0;
-        } else if (!on && this.skyFx) { this.skyFx.dispose(); this.skyFx = undefined; this.renderer.toneMappingExposure = 1.25; }
+            this.renderer.toneMappingExposure = LIGHT_RIG.skyline.exposure;
+        } else if (!on && this.skyFx) { this.skyFx.dispose(); this.skyFx = undefined; this.renderer.toneMappingExposure = LIGHT_RIG.exposure; }
+        // beauty:foundation — the one light rig (world-look LIGHT_RIG): every non-kit world gets the same probe, key, fill and exposure.
+        if (!on) this.useLookEnvironment();
+        const L = LIGHT_RIG;
         if (on && this.lights) {
-            this.lights.hemi.color.setHex(SKYLINE_COLORS.hemiSky); this.lights.hemi.groundColor.setHex(0x2a2020); this.lights.hemi.intensity = 1.5;
-            this.lights.sun.color.setHex(SKYLINE_COLORS.sun); this.lights.sun.intensity = 2.2;
-            this.lights.accent.color.setHex(SKYLINE_COLORS.accent); this.lights.accent.intensity = 18; this.lights.accent.position.y = 3.4;
-        } else if (this.lights && this.lights.hemi.intensity !== 2.3) { this.lights.hemi.intensity = 2.3; this.lights.hemi.groundColor.setHex(0x283136); this.lights.sun.intensity = 4; this.lights.accent.intensity = 25; this.lights.accent.position.y = 4; }
+            this.lights.hemi.color.setHex(L.skyline.hemiSky); this.lights.hemi.groundColor.setHex(L.skyline.hemiGround); this.lights.hemi.intensity = L.skyline.hemi;
+            this.lights.sun.color.setHex(L.skyline.key); this.lights.sun.intensity = L.skyline.keyIntensity;
+            this.lights.accent.color.setHex(L.skyline.fill); this.lights.accent.intensity = L.skyline.fillIntensity; this.lights.accent.position.y = 3.4;
+        } else if (this.lights && this.lights.hemi.intensity !== L.hemi.intensity) { this.lights.hemi.intensity = L.hemi.intensity; this.lights.hemi.groundColor.setHex(L.hemi.ground); this.lights.sun.intensity = L.key.intensity; this.lights.accent.intensity = L.fill.intensity; this.lights.accent.position.y = 4; }
+    }
+    /** beauty:foundation — a neutral room probe so PBR look materials (brass, glass, oak) reflect in every world. */
+    private useLookEnvironment(): void {
+        if (!this.renderer) return;
+        if (!this.lookEnv) { const pmrem = new THREE.PMREMGenerator(this.renderer), room = new RoomEnvironment(); this.lookEnv = pmrem.fromScene(room, 0.04).texture; room.dispose(); pmrem.dispose(); }
+        this.scene.environment = this.lookEnv; (this.scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = LIGHT_RIG.env;
     }
     private applyTheme(jungle: boolean): void {
         const colors = shellColors(jungle);
@@ -717,7 +833,8 @@ export class RoomScene {
     private applyKitView(): void {
         if (!this.renderer || !this.world) return;
         const kit = activeKit(this.world), shell = kit ? this.kitShells.get(kit.id) : undefined, overview = this.navigation !== 'walk' && !this.solidView;
-        this.renderer.localClippingEnabled = !!shell;
+        this.renderer.localClippingEnabled = !!shell || !!this.moduleLoader?.used;
+        if (this.moduleLoader) { this.moduleLoader.cut.constant = overview ? KIT_CUT : 1e4; this.moduleLoader.wallCut.constant = overview ? KIT_WALL_CUT : 1e4; } // room modules: the same dollhouse cut
         const cut = shell?.root.userData.cutPlane as THREE.Plane | undefined;
         if (cut) { const c = overview ? KIT_CUT : 1e4; if (cut.constant !== c) { cut.constant = c; this.renderer.shadowMap.needsUpdate = true; } }
         const wallCut = shell?.root.userData.wallCutPlane as THREE.Plane | undefined; // world-ui r4 fix 1: dollhouse walls
@@ -728,7 +845,10 @@ export class RoomScene {
         shell?.root.userData.setOverview?.(overview); // world-ui r4/5: city backdrop below the floor only, highlights compressed
         if (this.skyFx) {
             this.skyFx.setBloom(kit ? (overview ? kit.render.overviewBloom : kit.render.bloom) : { strength: 0.3, radius: 0.4, threshold: 1.8 });
-            this.renderer.toneMappingExposure = kit && shell ? kit.render.exposure : 1.0;
+            this.renderer.toneMappingExposure = kit && shell ? kit.render.exposure : LIGHT_RIG.skyline.exposure;
+            this.renderer.toneMapping = kit && shell ? THREE.ACESFilmicToneMapping : LIGHT_RIG.toneMapping;
+            this.skyFx.setAO(!(kit && shell)); // beauty r3 (1): screen-space AO for runtime worlds; the baked kit has its own AO
+            this.renderer.domElement.dataset.ao = this.skyFx.aoOn ? 'gtao' : 'baked';
         }
         this.invalidate();
     }
@@ -753,6 +873,12 @@ export class RoomScene {
         }
         return undefined;
     }
+    /** beauty:foundation — the CC0 prop loader (the skyline kit's catalogue), shared by all worlds; undefined without kits/. */
+    private propsLoader(): SkylineKitLoader | undefined {
+        if (!this.renderer) return undefined;
+        const kit = styleKit('skyline-penthouse'); if (!kit || this.kitMissing.has(kit.id)) return undefined;
+        return this.propLoader ??= this.kitLoaders.get(kit.id) ?? new SkylineKitLoader(this.renderer, kit);
+    }
     /** sky:merge M1 — a station on a kit desk anchor (the baked desk + monitor body are in the shell). */
     private onKitAnchor(kit: StyleKit, entity: WorldEntity): boolean {
         return entity.kind === 'station' && kitDeskIndex(kit, entity.transform) >= 0;
@@ -764,7 +890,9 @@ export class RoomScene {
                 if (!surface) { surface = this.terminalSurface(); this.terminalSurfaces.set(entity.id, surface); }
                 const card = { name: (entity.label ?? entity.station.name).slice(0, 26), tabs: entity.station.tabs.map(t => t.name).join(' · ').slice(0, 40), start: (entity.station.tabs[0]?.name ?? 'Shell').slice(0, 24) }; /* world-ui (g) */ const renamed = !!surface.card && (surface.card.name !== card.name || surface.card.tabs !== card.tabs || surface.card.start !== card.start);
                 if (surface.card?.name !== card.name || surface.card?.tabs !== card.tabs || surface.card?.start !== card.start) { surface.card = card; surface.layout = undefined; }
-                const built = deskKit ? buildKitStation(entity, deskKit, surface.texture) : buildStation(entity, jungle, surface.texture); // sky:merge M1
+                const floor = this.world ? floorAt(this.world, entity.transform) : undefined; // HQ floors: a studio desk is the baked bench seat; draw only its live screen
+                const moduleDesk = floor && roomModule(floor) === 'studio' ? { deskScreen: { y: 1.1, z: -0.236, width: 0.69, height: 0.4 } } : undefined;
+                const built = deskKit ? buildKitStation(entity, deskKit, surface.texture) : moduleDesk ? buildKitStation(entity, moduleDesk, surface.texture) : buildStation(entity, jungle, surface.texture); // sky:merge M1
                 // world-ui r4/3: a renamed desk (the starter world replacing the default one) repaints its card at once: one name, from the world model.
                 if (renamed) surface.frame = undefined;
                 if (!surface.frame) { this.terminalFrames[entity.id] ??= { lines: [] }; queueMicrotask(() => { if (!this.disposed && this.terminalSurfaces.get(entity.id) === surface) this.setTerminalFrame(this.terminalFrames[entity.id] ?? { lines: [] }, entity.id as TerminalWorkstation); }); }
@@ -776,17 +904,53 @@ export class RoomScene {
             case 'monitor-wall': return buildMonitorWall(entity, this.linkedSurface(entity.id).texture, standing);
             case 'decor': {
                 const built = buildDecorEntity(entity, jungle, boardLines);
-                // sky:merge M1 — in a kit world a decor entity is drawn with its CC0 catalogue model once it loads.
-                const prop = worldKit && !/^(note|sign)-/.test(entity.id) ? decorPropFor(worldKit, entity) : undefined, loader = worldKit && this.kitLoaders.get(worldKit.id);
-                if (prop && loader) loader.prop(prop.id).then(model => {
+                // beauty:foundation — in EVERY world a decor kind is drawn with real CC0 kit furniture once it loads (the
+                // look-material stand-in shows meanwhile). sky:merge M1 — a kit world's own catalogue choice still wins.
+                const kitChoice = worldKit && !/^(note|sign)-/.test(entity.id) ? decorPropFor(worldKit, entity)?.id : undefined;
+                const plan = decorKitPlan(entity.decor, entity.id, entity.prop ?? kitChoice), loader = plan && this.propsLoader();
+                built.root.userData.kitPlan = plan?.map(p => p.id);
+                if (plan && loader) Promise.all(plan.map(p => loader.prop(p.id))).then(models => {
                     if (this.disposed || this.entities.get(entity.id)?.built !== built) return;
-                    for (const child of [...built.root.children]) { built.root.remove(child); disposeTree(child); }
-                    model.traverse(n => { n.userData.entity = entity.id; });
-                    built.root.add(model); built.root.userData.prop = prop.id; refreezeNode(built.root); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
+                    const target = built.root.getObjectByName('omo-decor-look') ?? built.root;
+                    fitKitDecor(target, plan, models);
+                    built.root.traverse(n => { n.userData.entity = entity.id; });
+                    built.root.userData.prop = plan[0].id; refreezeNode(built.root); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
                 }, () => undefined);
                 return built;
             }
-            case 'room': { const built = buildRoom(entity, jungle); setRoomCutaway(built.root, this.navigation !== 'walk', false); return built; } // w3:render — real rooms (world-scene-rooms.ts)
+            case 'room': {
+                const built = buildRoom(entity, jungle); setRoomCutaway(built.root, this.navigation !== 'walk', false); // w3:render — real rooms (world-scene-rooms.ts)
+                // room modules — a room naming a known module shows the baked module; the code-built room is the loading fallback.
+                const moduleId = roomModule(entity);
+                if (isKnownModule(moduleId) && this.renderer) {
+                    const ml = this.moduleLoader ??= new ModuleRoomLoader(this.renderer);
+                    built.root.userData.moduleWanted = moduleId; queueMicrotask(() => this.publishModules());
+                    ml.room(moduleId).then(({ root }) => {
+                        if (this.disposed || this.entities.get(entity.id)?.built !== built) return;
+                        const sign = built.root.userData.roomSign as THREE.Object3D | undefined;
+                        for (const c of [...built.root.children]) if (c !== sign) c.visible = false; // the code-built shell stays as the fallback only
+                        root.traverse(n => { n.userData.entity = entity.id; });
+                        if (entity.floor) root.traverse(n => { if (n.userData.part === 'module-ext') n.visible = false; }); // HQ floors: never seen from outside; its back face would cover the glass
+                        built.root.add(root); fitLargeFloor(built.root, root, entity); /* space:rooms C */ built.root.userData.moduleReady = moduleId; this.publishModules();
+                        refreezeNode(built.root); this.applyKitView(); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
+                    }, error => { this.moduleErrors.push(`${moduleId}: ${error instanceof Error ? error.message : String(error)}`.slice(0, 200)); this.publishModules(); console.warn(`[omo] room module ${moduleId} not loaded, using the built room:`, error instanceof Error ? error.message : error); });
+                    return built;
+                }
+                // beauty r2 (5): every room is set-dressed from the CC0 kit by its deterministic preset (async, like decor).
+                const loader = this.propsLoader(), dressing = this.world ? roomDressing(entity, this.world) : undefined;
+                built.root.userData.dressPreset = dressing?.preset; built.root.userData.dressPlanned = dressing?.pieces.length ?? 0;
+                if (loader && dressing?.pieces.length) {
+                    const alive = (): boolean => !this.disposed && this.entities.get(entity.id)?.built === built;
+                    dressRoom(built.root, dressing, loader, jungle, alive).then(n => {
+                        if (!alive()) return;
+                        built.root.userData.dressProps = n;
+                        const cut = this.navigation !== 'walk';
+                        built.root.traverse(o => { if (o.userData.part === 'wall-art') o.visible = !cut; });
+                        refreezeNode(built.root); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
+                    }, () => undefined);
+                }
+                return built;
+            }
         }
     }
     private linkedSurface(id: string): ScreenSurface {
@@ -1022,6 +1186,7 @@ export class RoomScene {
     }
     /** After the player walked >= 1 m: move the sun's shadow box and repaint parked screens that are near again. No work (or allocation) in between. */
     private walked(pose: PlayerPose): void {
+        this.floorChanged(pose); // HQ floors
         if (Math.hypot(pose.x - this.parkCheck.x, pose.z - this.parkCheck.z) < 1) return;
         this.parkCheck.x = pose.x; this.parkCheck.z = pose.z;
         this.followSun();
@@ -1030,6 +1195,40 @@ export class RoomScene {
         for (const [id, surface] of this.linkedSurfaces) if (surface.parked && !this.farScreen(id, surface)) { surface.parked = false; linked = true; }
         if (linked) this.paintLinked();
         this.publishParked();
+    }
+    /** HQ floors — glide to the HQ (penthouse) or a floor: fade, stand at its door facing the glass, walk mode. */
+    goFloor(id: string): void {
+        const world = this.world; if (!world || !this.walker) return;
+        const hq = this.walker.home ?? PLAYER_HOME;
+        fadeGlide(this.host, () => {
+            if (this.navigation !== 'walk') (this.host.ownerDocument.querySelector('[data-testid="walk-mode"]') as HTMLElement | null)?.click();
+            if (this.navigation !== 'walk') this.setNavigation('walk');
+            this.standAt(arrivalPose(world, id, hq)); this.floorChanged();
+        });
+    }
+    /** HQ floors — which floor the camera is on; show only it (or the HQ), re-centre the city, repaint the rail. */
+    private floorChanged(pose?: PlayerPose): void {
+        const world = this.world; if (!world) return;
+        const floors = floorRooms(world);
+        const p = pose ?? (this.navigation === 'walk' && this.walker ? this.walker.pose : { x: this.camera.position.x, z: this.camera.position.z });
+        const here = floors.length ? floorAt(world, p) : undefined, id = here?.id ?? HQ_ID;
+        this.rail?.render(railEntries(world), id);
+        if (!floors.length) { this.floorId = HQ_ID; return; }
+        const roots = new Map([...this.entities].map(([k, v]) => [k, v.built.root] as const));
+        floorVisibility(world, here, roots);
+        for (const [k, v] of this.entities) if (v.label) v.label.style.visibility = roots.get(k)?.visible === false ? 'hidden' : '';
+        const kit = activeKit(world), shell = kit ? this.kitShells.get(kit.id) : undefined;
+        if (shell) {
+            const baked = shell.root.getObjectByName('omo-kit-baked'); if (baked) baked.visible = !here;
+            shell.root.userData.setPanoShift?.(here ? here.transform.x : 0, here ? here.transform.z : 0);
+        }
+        if (id !== this.floorId) { this.floorId = id; this.setData('floor', id); this.renderer.shadowMap.needsUpdate = true; }
+        this.invalidate();
+    }
+    /** room modules test hook: rooms that want a module and rooms whose module is on screen. */
+    private publishModules(): void {
+        const rooms = [...this.entities.values()].filter(i => i.entity.kind === 'room');
+        this.setData('moduleRooms', JSON.stringify({ rooms: rooms.length, wanted: rooms.filter(i => i.built.root.userData.moduleWanted).length, ready: rooms.filter(i => i.built.root.userData.moduleReady).map(i => `${i.entity.id}:${i.built.root.userData.moduleReady}`), errors: this.moduleErrors.slice(-3), force: (() => { try { return localStorage.getItem('omo.modules.force'); } catch { return 'n/a'; } })() }));
     }
     private publishParked(): void {
         this.setData('parkedScreens', JSON.stringify([...this.terminalSurfaces, ...this.linkedSurfaces].filter(([, s]) => s.parked).map(([id]) => id)));
@@ -1458,7 +1657,7 @@ export class RoomScene {
             this.needsRender=false;
             if(ambientFrame||!moving)this.lastAmbientRender=now;
             this.uploadDirty();
-            if(this.skyFx)this.skyFx.render();else this.renderer.render(this.scene,this.camera);this.renders++;this.fpsTick(); // w3:fps; sky:render
+            /* space:rooms C: test hook, triangles of every pass of one frame (the composer's last pass alone is a 1-triangle quad) */ const tri=(this.renders&15)===0,ar=this.renderer.info.autoReset;if(tri){this.renderer.info.autoReset=false;this.renderer.info.reset();}if(this.skyFx)this.skyFx.render();else this.renderer.render(this.scene,this.camera);if(tri){this.renderer.domElement.dataset.frameTriangles=String(this.renderer.info.render.triangles);this.renderer.info.autoReset=ar;}this.renders++;this.fpsTick(); // w3:fps; sky:render
             this.updateOverlays(w,h,now,moving);
             this.governResolution(now,moving&&!wasIdle);
         }
@@ -1598,8 +1797,10 @@ export class RoomScene {
         this.disposed=true;cancelAnimationFrame(this.focusFrame);for(const s of [...this.terminalSurfaces.values(),...this.linkedSurfaces.values()])s.source?.dispose();this.walker?.dispose();cancelAnimationFrame(this.frame);if(this.sharpTimer!==undefined)window.clearTimeout(this.sharpTimer);this.scheduled=false;this.observer?.disconnect();this.cleanup.forEach(fn=>fn());this.labels.forEach(label=>label.remove());
         this.scene.traverse(node=>{if(node instanceof THREE.Mesh){node.geometry.dispose();const ms=Array.isArray(node.material)?node.material:[node.material];ms.forEach(m=>{(m as THREE.MeshStandardMaterial).map?.dispose();m.dispose();});}});
         this.skyFx?.dispose();this.skyFx=undefined; // sky:render
+        this.lookEnv?.dispose();this.lookEnv=undefined; // beauty:foundation
         this.neutralSky?.dispose();this.neutralSky=undefined; // promise:onboarding
         for(const k of this.kitShells.values()){if(k.root.parent!==this.worldRoot)disposeTree(k.root);k.env.dispose();}this.kitShells.clear(); // sky:merge M1
+        this.rail?.dispose(); // HQ floors
         if(this.renderer){this.renderer.dispose();this.renderer.domElement.remove();}
     }
 }

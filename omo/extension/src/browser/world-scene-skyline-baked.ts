@@ -18,19 +18,20 @@ import type { StyleKit, StyleKitId } from '../common/world-style-kits';
 import { kitAssetUrl, propAssetUrl } from '../common/world-style-kits';
 import type { BuiltEntity } from './world-scene-entities';
 import { namePlate, rootFor } from './world-scene-entities';
-import { box, glow } from './world-scene-kit';
+import { mesh as addMesh } from './world-scene-kit';
+import { adoptKitMaterial, CITY_PANO_CENTRE, look, lookHitBox, lookCityBackdrop, lookScreen, lookScreenOff, lookStatusLamp, prepareCityTextures } from './world-look';
 
 /** Where the lab rendered the city panorama from (baked space). */
-const PANO_C = new THREE.Vector3(9.0, 1.65, -6.0);
+const PANO_C = new THREE.Vector3(CITY_PANO_CENTRE.x, CITY_PANO_CENTRE.y, CITY_PANO_CENTRE.z);
 
-interface KitTextures { lm: Record<string, THREE.Texture>; ao: Record<string, THREE.Texture> }
+export interface KitTextures { lm: Record<string, THREE.Texture>; ao: Record<string, THREE.Texture> }
 interface LoadedKit { root: THREE.Group; env: THREE.Texture; backdrop: THREE.Mesh; triangles: number; ms: number }
 
-function load<T>(loader: { load(url: string, ok: (v: T) => void, progress?: undefined, fail?: (e: unknown) => void): unknown }, url: string): Promise<T> {
+export function load<T>(loader: { load(url: string, ok: (v: T) => void, progress?: undefined, fail?: (e: unknown) => void): unknown }, url: string): Promise<T> {
     return new Promise((resolve, reject) => loader.load(url, resolve, undefined, reject));
 }
 /** Remove the probe's diffuse IBL (the lightmap already holds all diffuse light) and keep AO for reflections only. */
-function patchBaked(mat: THREE.MeshStandardMaterial): void {
+export function patchBaked(mat: THREE.MeshStandardMaterial): void {
     mat.onBeforeCompile = sh => {
         sh.fragmentShader = sh.fragmentShader
             .replace('#include <lights_fragment_maps>', THREE.ShaderChunk.lights_fragment_maps.replace('iblIrradiance += getIBLIrradiance( geometryNormal );', ''))
@@ -38,39 +39,42 @@ function patchBaked(mat: THREE.MeshStandardMaterial): void {
     };
     mat.customProgramCacheKey = () => 'omo-baked1';
 }
+/** EXR rows come bottom-first; glTF UVs expect top-first: flip V through the texture transform. Lightmaps + AO on UV channel 1. */
+export function bakedTextures(lm: readonly [THREE.Texture, THREE.Texture, THREE.Texture], ao: readonly [THREE.Texture, THREE.Texture, THREE.Texture]): KitTextures {
+    for (const t of lm) { t.channel = 1; t.repeat.set(1, -1); t.offset.set(0, 1); t.anisotropy = 4; t.colorSpace = THREE.LinearSRGBColorSpace; t.needsUpdate = true; }
+    for (const t of ao) { t.channel = 1; t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; }
+    return { lm: { LM_FLOOR: lm[0], LM_ARCH: lm[1], LM_FURN: lm[2] }, ao: { LM_FLOOR: ao[0], LM_ARCH: ao[1], LM_FURN: ao[2] } };
+}
+/** The baked HDR reflection probe as a PMREM environment. Blender equirect has +X at u=0.75, three expects u=0.5: roll the rows by a quarter turn. */
+export function bakedEnvironment(renderer: THREE.WebGLRenderer, probe: THREE.DataTexture): THREE.Texture {
+    const img = probe.image as unknown as { width: number; height: number; data: Uint16Array | Float32Array };
+    const w = img.width, h = img.height, ch = img.data.length / (w * h), src = img.data, dst = new (src.constructor as { new(n: number): typeof src })(src.length), s = w / 4;
+    for (let y = 0; y < h; y++) { const o = y * w * ch; dst.set(src.subarray(o + s * ch, o + w * ch), o); dst.set(src.subarray(o, o + s * ch), o + (w - s) * ch); }
+    img.data = dst; probe.mapping = THREE.EquirectangularReflectionMapping; probe.needsUpdate = true;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const env = pmrem.fromEquirectangular(probe).texture; pmrem.dispose(); probe.dispose();
+    return env;
+}
+/** The one baked material path (penthouse kit + room modules): a clone of the glTF material with its group's lightmap + AO. */
+export function bakedMaterial(m0: THREE.MeshStandardMaterial, grp: string, maps: KitTextures): THREE.MeshStandardMaterial {
+    const m = m0.clone();
+    if (maps.lm[grp]) { m.lightMap = maps.lm[grp]; m.lightMapIntensity = Math.PI; m.aoMap = maps.ao[grp]; m.aoMapIntensity = 1; patchBaked(m); }
+    if (m.map) m.map.anisotropy = 8;
+    m.envMapIntensity = /Parquet/.test(m.name) ? 0.32 : 1;
+    if (/Parquet/.test(m.name)) { m.roughnessMap = null; m.roughness = 0.55; if (m.normalScale) m.normalScale.set(0.22, 0.22); }
+    // world-ui (1): emitters lowered so nothing clips to white under the clamped bloom (were 1.6 / 4 / 12 / 2.2).
+    if (/desk_lamp_arm_01_light/.test(m.name)) m.emissiveIntensity = 0.9;
+    if (/EmitStrip/.test(m.name)) m.emissiveIntensity = 2.2;
+    if (/EmitDown/.test(m.name)) m.emissiveIntensity = 4.5;
+    if (/EmitShade/.test(m.name)) m.emissiveIntensity = 1.3;
+    if (/modern_ceiling_globe/.test(m.name)) m.emissiveIntensity = 0.6;
+    // The pale desk tops (and the ceramic) took the full lightmap plus a strong probe reflection: dimmer, rougher.
+    if (/metal_office_desk|Ceramic/.test(m.name)) { m.lightMapIntensity = Math.PI * 0.62; m.envMapIntensity = 0.35; m.roughness = Math.max(m.roughness, 0.6); m.color.multiplyScalar(0.82); }
+    return adoptKitMaterial(m, grp || 'baked');
+}
 /** City backdrop: the baked panorama re-projected through its depth panorama, so the city keeps parallax while walking. */
 function makeBackdrop(colorTex: THREE.Texture, depthTex: THREE.Texture, centre: THREE.Vector3): THREE.Mesh {
-    const mat = new THREE.ShaderMaterial({
-        uniforms: { cmap: { value: colorTex }, dmap: { value: depthTex }, C: { value: centre }, gain: { value: 0.9 }, haze: { value: 0.45 }, horizon: { value: 2 }, knee: { value: 0 } },
-        vertexShader: 'varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-        fragmentShader: `
-            uniform sampler2D cmap, dmap; uniform vec3 C; uniform float gain, haze, horizon, knee; varying vec3 vW;
-            const float PI = 3.14159265359;
-            vec2 puv(vec3 d){ return vec2(fract(atan(d.z, d.x) / (2.0 * PI) + 0.75), asin(clamp(d.y, -1.0, 1.0)) / PI + 0.5); }
-            float depthAt(vec3 d){ vec3 e = texture2D(dmap, puv(d)).rgb * 255.0; return exp((e.r * 256.0 + e.g) / 65535.0 * log(6000.0)); }
-            void main(){
-                vec3 r = normalize(vW - cameraPosition); vec3 m = cameraPosition - C; float b = dot(m, r), c0 = dot(m, m);
-                float t = 300.0; vec3 q = m + r * t; float dist = 300.0;
-                for (int i = 0; i < 6; i++) { q = m + r * t; dist = depthAt(normalize(q)); t = -b + sqrt(max(b * b - c0 + dist * dist, 0.0)); }
-                q = m + r * t; vec3 col = pow(texture2D(cmap, puv(normalize(q))).rgb, vec3(2.2)) * gain;
-                col = mix(col, vec3(0.055, 0.045, 0.06), haze * (1.0 - exp(-max(dist - 250.0, 0.0) / 2200.0)));
-                // world-ui r4/5 (overview): soft-knee the bright roofs (no white caps) and fade every view ray that passes
-                // above the floor plate's highest corner (horizon = its ray's y) into a calm dusk haze: no tower rises past the floor.
-                col = col * (1.0 + knee * 0.1) / (1.0 + knee * col);
-                float above = smoothstep(horizon - 0.05, horizon + 0.01, r.y);
-                vec3 sky = mix(vec3(0.085, 0.06, 0.075), vec3(0.035, 0.04, 0.07), smoothstep(horizon, horizon + 0.35, r.y));
-                col = mix(col, sky, above);
-                gl_FragColor = vec4(col, 1.0);
-                #include <tonemapping_fragment>
-                #include <colorspace_fragment>
-            }`,
-        side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, toneMapped: true
-    });
-    const m = new THREE.Mesh(new THREE.SphereGeometry(50, 64, 32), mat);
-    m.name = 'omo-kit-backdrop'; m.frustumCulled = false; m.renderOrder = -10; m.raycast = () => undefined;
-    // Follows the camera (like the open world's sky dome), so it never clips.
-    m.onBeforeRender = (_r, _s, camera) => { m.position.copy(camera.position); m.updateMatrix(); m.updateMatrixWorld(true); }; // works on a frozen tree too
-    return m;
+    return lookCityBackdrop(colorTex, depthTex, centre); // beauty:foundation — the one city backdrop (world-look)
 }
 
 /**
@@ -140,7 +144,7 @@ export class SkylineKitLoader {
         let p = this.props.get(id);
         if (!p) {
             p = load<{ scene: THREE.Group }>(this.gltf, this.base + propAssetUrl(this.kit.id, id)).then(g => {
-                g.scene.traverse(n => { const m = n as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; const mat = m.material as THREE.MeshStandardMaterial; mat.envMapIntensity = 0.85; } });
+                g.scene.traverse(n => { const m = n as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.userData.sharedGeometry = true; const mat = m.material as THREE.MeshStandardMaterial; mat.envMapIntensity = 0.85; adoptKitMaterial(mat, 'prop'); } });
                 return g.scene;
             });
             p.catch(() => this.props.delete(id));
@@ -161,21 +165,9 @@ export class SkylineKitLoader {
             fetch(this.url('lamps.json')).then(r => r.ok ? r.json() as Promise<Array<{ pos: [number, number, number]; color: [number, number, number]; intensity: number; distance: number }>> : []),
             fetch(this.url('props.json')).then(r => r.ok ? r.json() as Promise<Array<{ id: string; pos: [number, number, number]; rotY: number; scale: number }>> : [])
         ]);
-        // EXR rows come bottom-first; glTF UVs expect top-first: flip V through the texture transform.
-        for (const t of [lmF, lmA, lmU]) { t.channel = 1; t.repeat.set(1, -1); t.offset.set(0, 1); t.anisotropy = 4; t.colorSpace = THREE.LinearSRGBColorSpace; t.needsUpdate = true; }
-        for (const t of [aoF, aoA, aoU]) { t.channel = 1; t.flipY = false; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true; }
-        const maps: KitTextures = { lm: { LM_FLOOR: lmF, LM_ARCH: lmA, LM_FURN: lmU }, ao: { LM_FLOOR: aoF, LM_ARCH: aoA, LM_FURN: aoU } };
-        // Probe: Blender equirect has +X at u=0.75, three expects u=0.5: roll the rows by a quarter turn.
-        {
-            const img = probe.image as unknown as { width: number; height: number; data: Uint16Array | Float32Array };
-            const w = img.width, h = img.height, ch = img.data.length / (w * h), src = img.data, dst = new (src.constructor as { new(n: number): typeof src })(src.length), s = w / 4;
-            for (let y = 0; y < h; y++) { const o = y * w * ch; dst.set(src.subarray(o + s * ch, o + w * ch), o); dst.set(src.subarray(o, o + s * ch), o + (w - s) * ch); }
-            img.data = dst; probe.mapping = THREE.EquirectangularReflectionMapping; probe.needsUpdate = true;
-        }
-        const pmrem = new THREE.PMREMGenerator(this.renderer);
-        const env = pmrem.fromEquirectangular(probe).texture; pmrem.dispose(); probe.dispose();
-        city.colorSpace = THREE.NoColorSpace; city.generateMipmaps = false; city.minFilter = THREE.LinearFilter;
-        cityD.colorSpace = THREE.NoColorSpace; cityD.generateMipmaps = false; cityD.minFilter = cityD.magFilter = THREE.NearestFilter;
+        const maps = bakedTextures([lmF, lmA, lmU], [aoF, aoA, aoU]);
+        const env = bakedEnvironment(this.renderer, probe);
+        prepareCityTextures(city, cityD);
 
         const root = new THREE.Group(); root.name = 'omo-world-shell'; root.userData.styleKit = this.kit.id; root.userData.keep = true;
         const baked = new THREE.Group(); baked.name = 'omo-kit-baked'; baked.position.set(this.kit.offset.x, 0, this.kit.offset.z); root.add(baked);
@@ -185,7 +177,8 @@ export class SkylineKitLoader {
         const bu = (backdrop.material as THREE.ShaderMaterial).uniforms;
         root.userData.setOverview = (on: boolean): void => { bu.knee.value = on ? 2.6 : 0; if (!on) bu.horizon.value = 2; }; // world-ui r4/5
         root.userData.setHorizon = (y: number): void => { bu.horizon.value = y; };
-        const off = new THREE.MeshBasicMaterial({ color: 0x07090c });
+        { const c0 = (bu.C.value as THREE.Vector3).clone(); root.userData.setPanoShift = (dx: number, dz: number): void => { (bu.C.value as THREE.Vector3).set(c0.x + dx, c0.y, c0.z + dz); }; } // HQ floors: the city panorama re-centred on the floor you stand on
+        const off = lookScreenOff();
         const cache = new Map<string, THREE.Material>();
         let triangles = 0;
         room.traverse(node => {
@@ -200,22 +193,7 @@ export class SkylineKitLoader {
             if (/^EmitScreen/.test(m0.name)) { mesh.material = off; return; } // the IDE station screen draws the live terminal
             if (m0.name === 'modern_wooden_cabinet') dropStrayCabinet(mesh, room); // world-ui r4/5: one cabinet copy sits at the corner, half outside the shell
             const key = `${grp}/${m0.name}`;
-            if (!cache.has(key)) {
-                const m = m0.clone();
-                if (maps.lm[grp]) { m.lightMap = maps.lm[grp]; m.lightMapIntensity = Math.PI; m.aoMap = maps.ao[grp]; m.aoMapIntensity = 1; patchBaked(m); }
-                if (m.map) m.map.anisotropy = 8;
-                m.envMapIntensity = /Parquet/.test(m.name) ? 0.32 : 1;
-                if (/Parquet/.test(m.name)) { m.roughnessMap = null; m.roughness = 0.55; if (m.normalScale) m.normalScale.set(0.22, 0.22); }
-                // world-ui (1): emitters lowered so nothing clips to white under the clamped bloom (were 1.6 / 4 / 12 / 2.2).
-                if (/desk_lamp_arm_01_light/.test(m.name)) m.emissiveIntensity = 0.9;
-                if (/EmitStrip/.test(m.name)) m.emissiveIntensity = 2.2;
-                if (/EmitDown/.test(m.name)) m.emissiveIntensity = 4.5;
-                if (/EmitShade/.test(m.name)) m.emissiveIntensity = 1.3;
-                if (/modern_ceiling_globe/.test(m.name)) m.emissiveIntensity = 0.6;
-                // The pale desk tops (and the ceramic) took the full lightmap plus a strong probe reflection: dimmer, rougher.
-                if (/metal_office_desk|Ceramic/.test(m.name)) { m.lightMapIntensity = Math.PI * 0.62; m.envMapIntensity = 0.35; m.roughness = Math.max(m.roughness, 0.6); m.color.multiplyScalar(0.82); }
-                cache.set(key, m);
-            }
+            if (!cache.has(key)) cache.set(key, bakedMaterial(m0, grp, maps));
             mesh.material = cache.get(key)!;
         });
         const hanging: THREE.Mesh[] = []; room.traverse(n => { const mesh = n as THREE.Mesh; if (mesh.isMesh && !mesh.userData.pendant) hanging.push(mesh); });
@@ -225,8 +203,8 @@ export class SkylineKitLoader {
             pl.position.set(...L.pos); baked.add(pl);
         }
         // Glass: a faint dark tint plus an additive reflection layer (north and east glass of the baked floor).
-        const tint = new THREE.MeshBasicMaterial({ color: 0x0b1218, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide });
-        const refl = new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.03, metalness: 0, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, envMapIntensity: 0.55, side: THREE.DoubleSide });
+        const tint = look('glass.kit.tint').clone(), refl = look('glass.kit.reflect').clone(); // own copies: they get the kit's clipping plane
+        adoptKitMaterial(tint, 'glass'); adoptKitMaterial(refl, 'glass'); tint.userData.look = 'glass.kit.tint'; refl.userData.look = 'glass.kit.reflect';
         const W = this.kit.shell.width, D = this.kit.shell.depth, H = this.kit.shell.ceiling;
         const pane = (w: number, x: number, z: number, ry: number): void => {
             for (const mt of [tint, refl]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(w, H), mt); p.position.set(x, H / 2, z); p.rotation.y = ry; p.renderOrder = mt === tint ? 20 : 21; p.raycast = () => undefined; baked.add(p); }
@@ -255,7 +233,7 @@ export class SkylineKitLoader {
         baked.traverse(n => {
             const mesh = n as THREE.Mesh; if (!mesh.userData.pendant) return;
             const src = mesh.material as THREE.Material; let mt = pendantMats.get(src);
-            if (!mt) { mt = src.clone(); if ((mt as THREE.MeshStandardMaterial).lightMap) patchBaked(mt as THREE.MeshStandardMaterial); pendantMats.set(src, mt); }
+            if (!mt) { mt = adoptKitMaterial(src.clone(), 'pendant'); if ((mt as THREE.MeshStandardMaterial).lightMap) patchBaked(mt as THREE.MeshStandardMaterial); pendantMats.set(src, mt); }
             mesh.material = mt;
         });
         const pend = new Set(pendantMats.values());
@@ -269,16 +247,16 @@ export class SkylineKitLoader {
  * so the IDE draws only what is live — the terminal screen exactly over the baked monitor, the status lamp under it
  * and the name plate on the desk's front edge. Raycasts, focus framing and terminal input use this screen mesh.
  */
-export function buildKitStation(entity: StationEntity, kit: StyleKit, texture: THREE.Texture): BuiltEntity {
+export function buildKitStation(entity: StationEntity, kit: Pick<StyleKit, 'deskScreen'>, texture: THREE.Texture): BuiltEntity {
     const ds = kit.deskScreen;
     const group = rootFor(entity, ds.y + ds.height / 2 + 0.38);
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(ds.width, ds.height), new THREE.MeshBasicMaterial({ map: texture }));
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(ds.width, ds.height), lookScreen(texture, true));
     screen.position.set(0, ds.y, ds.z + 0.008); group.add(screen);
     // Invisible hit box over the desk top so a click on the desk (not only the small screen) selects the station.
-    const hit = box(group, [1.9, 0.05, 0.9], [0, 0.8, 0], 0x000000); (hit.material as THREE.Material).visible = false; hit.castShadow = false; hit.receiveShadow = false;
+    const hit = addMesh(group, new THREE.BoxGeometry(1.9, 0.05, 0.9), lookHitBox(), [0, 0.8, 0], false); hit.userData.hitBox = true;
     // world-ui r4 fix 1: a thin status strip on the bezel's lower edge (was an 18 cm pale bar floating under the screen).
-    const lamp = glow(group, [0.08, 0.004, 0.004], [0, ds.y - ds.height / 2 - 0.006, ds.z + 0.01], 0x6d7c86, 0.6);
-    lamp.castShadow = false;
+    const lamp = addMesh(group, new THREE.BoxGeometry(0.08, 0.004, 0.004), lookStatusLamp(), [0, ds.y - ds.height / 2 - 0.006, ds.z + 0.01], false);
+    (lamp.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.6;
     namePlate(group, entity, { y: 0.66, z: 0.49, scale: 0.62 });
     return { root: group, screen, lamp };
 }

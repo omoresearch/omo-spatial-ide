@@ -1,4 +1,4 @@
-// GENERATED from omo/extension/src/common/world-model.ts (sha256 5c23056836d055cf4a82c9e3c31b27072cf65e7377b2aaef4b519d6ce9e784fe). Do not edit.
+// GENERATED from omo/extension/src/common/world-model.ts (sha256 4bbee474c50dd58bdab6364b88219eb4d97de9b11738031653c1b94cbd4c21bd). Do not edit.
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.worldStorageKey = exports.WORLD_ID_RE = exports.WALL_SIDES = exports.ROOM_MAX = exports.ROOM_MIN = exports.SHELL_MAX = exports.SHELL_MIN = exports.WORLD_MAX_BYTES = exports.WORLD_MAX_STATIONS = exports.WORLD_MAX_ENTITIES = exports.WORLD_VERSION = void 0;
@@ -6,6 +6,8 @@ exports.validTransform = validTransform;
 exports.validStation = validStation;
 exports.validEntity = validEntity;
 exports.validRoom = validRoom;
+exports.floorRooms = floorRooms;
+exports.floorAt = floorAt;
 exports.validateWorld = validateWorld;
 exports.applyWorldOps = applyWorldOps;
 exports.stations = stations;
@@ -43,9 +45,11 @@ function validStation(s) {
         && Array.isArray(v.tabs) && v.tabs.length >= 1 && v.tabs.length <= 8
         && v.tabs.every(t => !!t && text(t.name, 40) && ['shell', 'hermes', 'claude', 'codex', 'dsh'].includes(t.kind)); // w2:agents
 }
-function validEntity(e, shell) {
+function validEntity(e, shell, floors = []) {
     const v = e;
-    if (!v || typeof v.id !== 'string' || !exports.WORLD_ID_RE.test(v.id) || !validTransform(v.transform, shell))
+    // HQ floors: a floor room (and anything standing inside one) may stand anywhere within SHELL_MAX of the origin.
+    const onFloor = !!v && ((v.kind === 'room' && v.floor === true) || (!!v.transform && floors.some(r => v.transform.x >= r.minX - 1e-6 && v.transform.x <= r.maxX + 1e-6 && v.transform.z >= r.minZ - 1e-6 && v.transform.z <= r.maxZ + 1e-6)));
+    if (!v || typeof v.id !== 'string' || !exports.WORLD_ID_RE.test(v.id) || !validTransform(v.transform, onFloor ? FLOOR_REACH : shell))
         return false;
     if (v.label !== undefined && !text(v.label, 60))
         return false;
@@ -64,7 +68,17 @@ function validEntity(e, shell) {
 function validRoom(v) {
     const quarter = Math.abs(Math.round(v.transform.rotation / (Math.PI / 2)) * (Math.PI / 2) - v.transform.rotation) < 1e-6;
     const doors = v.doors === undefined || (Array.isArray(v.doors) && v.doors.length <= 4 && new Set(v.doors).size === v.doors.length && v.doors.every(d => exports.WALL_SIDES.includes(d)));
-    return finite(v.width, exports.ROOM_MIN, exports.ROOM_MAX) && finite(v.depth, exports.ROOM_MIN, exports.ROOM_MAX) && quarter && doors && (v.theme === undefined || v.theme === 'station' || v.theme === 'jungle' || v.theme === 'skyline');
+    return finite(v.width, exports.ROOM_MIN, exports.ROOM_MAX) && finite(v.depth, exports.ROOM_MIN, exports.ROOM_MAX) && quarter && doors && (v.theme === undefined || v.theme === 'station' || v.theme === 'jungle' || v.theme === 'skyline')
+        && (v.module === undefined || (typeof v.module === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(v.module)))
+        && (v.floor === undefined || typeof v.floor === 'boolean');
+}
+/** HQ floors: the reach a floor room (or a thing inside one) may stand at: anywhere within SHELL_MAX / 2 of the origin. */
+const FLOOR_REACH = { theme: 'station', width: exports.SHELL_MAX, depth: exports.SHELL_MAX };
+/** HQ floors — the rooms of a world that are their own floor (RoomEntity.floor), in entity order. */
+function floorRooms(world) { return (world.entities ?? []).filter((e) => e.kind === 'room' && e.floor === true); }
+/** The floor room a point stands in (undefined: the HQ / the shell's own ground). */
+function floorAt(world, p) {
+    return floorRooms(world).find(r => { const b = roomRect(r); return p.x >= b.minX - 1e-6 && p.x <= b.maxX + 1e-6 && p.z >= b.minZ - 1e-6 && p.z <= b.maxZ + 1e-6; });
 }
 function validateWorld(w) {
     const v = w;
@@ -76,15 +90,16 @@ function validateWorld(w) {
     if (!Array.isArray(v.entities) || v.entities.length > exports.WORLD_MAX_ENTITIES)
         return { ok: false, error: `A world holds at most ${exports.WORLD_MAX_ENTITIES} things.` };
     const ids = new Set();
+    const floors = v.entities.filter(e => !!e && e.kind === 'room' && e.floor === true && !!e.transform && Number.isFinite(e.width) && Number.isFinite(e.depth)).map(e => roomRect(e));
     for (const e of v.entities) {
-        if (!validEntity(e, v.shell))
+        if (!validEntity(e, v.shell, floors))
             return { ok: false, error: `Entity ${String(e?.id)} is invalid.` };
         if (ids.has(e.id))
             return { ok: false, error: `Duplicate id ${e.id}.` };
         ids.add(e.id);
     }
     for (const e of v.entities)
-        if (e.kind === 'room') {
+        if (e.kind === 'room' && !e.floor) {
             const r = roomRect(e);
             if (r.minX < -v.shell.width / 2 - 1e-6 || r.maxX > v.shell.width / 2 + 1e-6 || r.minZ < -v.shell.depth / 2 - 1e-6 || r.maxZ > v.shell.depth / 2 + 1e-6)
                 return { ok: false, error: `Room ${e.id} does not fit inside the world.` };
