@@ -471,10 +471,9 @@ export class RoomScene {
             let avatar=this.peerAvatars.get(member.id);
             if(!avatar){
                 const root=new THREE.Group();
-                this.box(root,[.42,.75,.28],[0,1,0],0xff56c8);
-                this.box(root,[.35,.35,.35],[0,1.55,0],0xff56c8);
-                this.box(root,[.14,.5,.16],[-.12,.38,0],0x75438b);
-                this.box(root,[.14,.5,.16],[.12,.38,0],0x75438b);
+                /* space:arrange — people keep their colour under the beauty light rig (AgX + warm fill washed the pink to beige): flat, not tone-mapped */
+                const person=(c:number):THREE.MeshBasicMaterial=>new THREE.MeshBasicMaterial({color:c,toneMapped:false});
+                for(const [size,at,c] of [[[.42,.75,.28],[0,1,0],0xff56c8],[[.35,.35,.35],[0,1.55,0],0xff56c8],[[.14,.5,.16],[-.12,.38,0],0x75438b],[[.14,.5,.16],[.12,.38,0],0x75438b]] as Array<[number[],number[],number]>){const m=this.box(root,size,at,c);(m.material as THREE.Material).dispose();m.material=person(c);}
                 const label=document.createElement('canvas');label.width=512;label.height=96;
                 const ctx=label.getContext('2d')!;ctx.fillStyle='#101622e8';ctx.fillRect(0,0,512,96);ctx.font='32px sans-serif';ctx.textAlign='center';ctx.fillStyle='#ffe3f6';ctx.fillText(member.name,256,60,490);
                 const tag=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(label),depthTest:true}));tag.position.y=2.05;tag.scale.set(1.7,.32,1);root.add(tag);
