@@ -101,11 +101,11 @@ jobs:
       - name: Type-check and compile
         run: npm run compile
       - name: Install the style kits (baked rooms + CC0 props) from the checksum-verified kits release
-        # The kit binaries (~100 MB) are not in git. They live as a zip on the build mirror's omo-kits-v1 release;
+        # The kit binaries (~100 MB) are not in git. They live as a zip on the build mirror's omo-kits-v2 release (penthouse + room modules);
         # the .sha256 checks the zip and fetch-style-kits.cjs --check verifies every file against style-kits.lock.json.
         env:
-          KITS_URL: https://github.com/omoresearch/omo-spatial-ide-build/releases/download/omo-kits-v1
-          KITS_ZIP: omo-style-kits-skyline-penthouse-v1.zip
+          KITS_URL: https://github.com/omoresearch/omo-spatial-ide-build/releases/download/omo-kits-v2
+          KITS_ZIP: omo-style-kits-v2.zip
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/$KITS_ZIP" "$KITS_URL/$KITS_ZIP"
           want="$(curl -fsSL --retry 3 "$KITS_URL/$KITS_ZIP.sha256" | awk '{print $1}')"

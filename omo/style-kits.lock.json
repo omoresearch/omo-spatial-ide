@@ -1,6 +1,6 @@
 {
  "note": "sky:merge style-kit assets. Installed (not committed) by scripts/fetch-style-kits.cjs into omo/kits/.",
- "license": "Baked shell: Omo (made in Blender for this kit). Props: CC0 Poly Haven.",
+ "license": "Baked shell + room modules: Omo (made in Blender for these kits). Props: CC0 Poly Haven.",
  "kits": {
   "skyline-penthouse": {
    "files": {
@@ -647,6 +647,190 @@
     "cc0/standing_picture_frame_01/textures/standing_picture_frame_01_nor_gl_1k.jpg": {
      "size": 36570,
      "sha256": "75899a4f4bc80ec69383b148076c054fb1d61f0bf62a32bb913bc151f1d26f04"
+    }
+   }
+  },
+  "modules": {
+   "files": {
+    "library/ao_arch.png": {
+     "size": 2873005,
+     "sha256": "ddfbf5d9257ac481e280fa812a283493abb34aa2529fef209ed7b5373303c66e"
+    },
+    "library/ao_floor.png": {
+     "size": 359895,
+     "sha256": "aeab2e2d22a6a33e70a9c6c70f083c24b30438b418af4c136e7192ee954d6927"
+    },
+    "library/ao_furn.png": {
+     "size": 1937671,
+     "sha256": "5007a3e5e735dc3cec538d51ba579e0810d3f4df86370b15922fd9230552fca3"
+    },
+    "library/lamps.json": {
+     "size": 2,
+     "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "library/lm_arch.exr": {
+     "size": 1672350,
+     "sha256": "9fa7abc3f44461b2b208d8ef2c61d5b6bc24bb160d09ac322367a95a0c59e3ec"
+    },
+    "library/lm_floor.exr": {
+     "size": 353275,
+     "sha256": "e74e8bc219479ceed7fb887ad830186a02aab6c20e93b89a87d3a184564793c9"
+    },
+    "library/lm_furn.exr": {
+     "size": 4794522,
+     "sha256": "dac3af390f49e8126f3f2f50b878e85cd061462ab2dc2f63d40d179c29917b6c"
+    },
+    "library/module.json": {
+     "size": 2324,
+     "sha256": "015769bea7fe7c19f6ac192091883aaf763913692f75046d2beae256f717f4cb"
+    },
+    "library/plant_calathea_b.glb": {
+     "size": 2297152,
+     "sha256": "6e9545222f7fc02be8b75e4a1d73589c03e580ef79766dee2eefe939b41bd4aa"
+    },
+    "library/plant_calathea_c.glb": {
+     "size": 2299396,
+     "sha256": "2cf22f9836666994bc6865d71c916433d80789c702ee7367a5916c87125e280c"
+    },
+    "library/plant_money_tree.glb": {
+     "size": 3857892,
+     "sha256": "8120a2d33c0c14f730347d5269469bd22828b0507dbaa8b91ea663bebc2de561"
+    },
+    "library/probe.exr": {
+     "size": 439687,
+     "sha256": "d42669daed3c68ef8d4d09030fdfe95539e02bdf4dd81b3364dc802828099620"
+    },
+    "library/props.json": {
+     "size": 265,
+     "sha256": "e49a4fd7ee32185fc98f532f846d7dce2f27fc39f62481195bdf0a984d8926ff"
+    },
+    "library/room.glb": {
+     "size": 14902936,
+     "sha256": "24075a59c4574627a177fe517b2e4a1d00ca6a28c5b2ed05e704541140c4ac6e"
+    },
+    "lounge/ao_arch.png": {
+     "size": 2957221,
+     "sha256": "5a9218bdbed6c6857a4e11e0b3fe55b9b7846064ce7073240965b4d607a3d7e1"
+    },
+    "lounge/ao_floor.png": {
+     "size": 386395,
+     "sha256": "7f1834a15e0e6f702bbdefed852892fcd4fa3ed023331c34771ee10c0e86cecd"
+    },
+    "lounge/ao_furn.png": {
+     "size": 2646967,
+     "sha256": "7da3c933c1e9f92d01f9899c5486db6a310d1a4d4129759858c809661d4a1304"
+    },
+    "lounge/lamps.json": {
+     "size": 2,
+     "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "lounge/lm_arch.exr": {
+     "size": 1723215,
+     "sha256": "60c3fe9d2b30a498f561ef0194e91fb15cbe8b0eecfd175e50c4357d4a308272"
+    },
+    "lounge/lm_floor.exr": {
+     "size": 337091,
+     "sha256": "8601e217bbeccb46bcb7178f0598e4c08735e8bebd409501ff9340294394a8c0"
+    },
+    "lounge/lm_furn.exr": {
+     "size": 3398073,
+     "sha256": "470916cf6aa9cd5efbc63f434ad3cd182ff5eb625f92b2c10b58c2b91578ae13"
+    },
+    "lounge/module.json": {
+     "size": 2753,
+     "sha256": "fc1fc6126584c7e52dea77fdec7bd33625bec3a4aa8602604b550f7c8bedc4f5"
+    },
+    "lounge/plant_calathea_b.glb": {
+     "size": 2297152,
+     "sha256": "6e9545222f7fc02be8b75e4a1d73589c03e580ef79766dee2eefe939b41bd4aa"
+    },
+    "lounge/plant_calathea_c.glb": {
+     "size": 2299384,
+     "sha256": "8746cd32a20dedf632ba9f0950e4218c5bdc621b74a08ce3cfa802b6d1db9274"
+    },
+    "lounge/plant_money_tree.glb": {
+     "size": 3857936,
+     "sha256": "511f8bb622c6d696e8b5fbd7fff4d30dcfcf32e693289ffb658c777376d2a64f"
+    },
+    "lounge/plant_money_tree_shrub.glb": {
+     "size": 3654584,
+     "sha256": "4d9d1d48ef9649d25e0720e4669a1da5beac13ff39b4847f646671c1366764d7"
+    },
+    "lounge/probe.exr": {
+     "size": 401327,
+     "sha256": "f198aacad4b00d7d1bc7b198f3ea7aba6d0531dbf4de8ef3dda6f6f09ee0002b"
+    },
+    "lounge/props.json": {
+     "size": 265,
+     "sha256": "439ae1fe9687de7e61765001ffc5f7ece31dd92238e997ee60582437d295fe90"
+    },
+    "lounge/room.glb": {
+     "size": 15524380,
+     "sha256": "db81bc2b2285943caa00c7bccf79905cee2b92838567ebe0b3febee77f47fc21"
+    },
+    "studio/ao_arch.png": {
+     "size": 2828691,
+     "sha256": "0f03aea9482b0e4cdd26307505069bfb587b402c020f5e2d0282cd744fd811cc"
+    },
+    "studio/ao_floor.png": {
+     "size": 377268,
+     "sha256": "81deb152aed373da689b8e56c8ebd2ba1e6b28bce05a689bb6bff92accbc0fff"
+    },
+    "studio/ao_furn.png": {
+     "size": 2329873,
+     "sha256": "d9fe6142a7a5809242a3ca9d5ae7d6cdb03b927277ceaf12ff809feb0f4e3ace"
+    },
+    "studio/lamps.json": {
+     "size": 2,
+     "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "studio/lm_arch.exr": {
+     "size": 2241050,
+     "sha256": "ca12b5a68bc50bd8916c0c5eda0aa700646c6f72f45415d69a5341db758b777b"
+    },
+    "studio/lm_floor.exr": {
+     "size": 313995,
+     "sha256": "f00a04acbe506cf53edcdce88325217767ff71bc73333beb49c2b06bbdef259a"
+    },
+    "studio/lm_furn.exr": {
+     "size": 3865201,
+     "sha256": "243c1a13d1ffcc24f4d2c6fc08388f535d8591fd3504d59df82ac684c1e6f205"
+    },
+    "studio/module.json": {
+     "size": 2960,
+     "sha256": "10b91d2564201283d4c095096184695b7cf9601d459fb1604fa532ff2fa97000"
+    },
+    "studio/plant_calathea_b.glb": {
+     "size": 2297152,
+     "sha256": "e23ba19e38da2f821d884f0b962929de222bd980815ae8bc0119e8960f914a78"
+    },
+    "studio/plant_calathea_c.glb": {
+     "size": 2299396,
+     "sha256": "223067009355c16ec7788654253ed4e3154a77892d25d2dc877b5f1a00817911"
+    },
+    "studio/plant_desk_plant.glb": {
+     "size": 2299400,
+     "sha256": "e5d25437c22f5e4f6df35d7182549258833e4170d52aec672ed37393bd68f7fc"
+    },
+    "studio/plant_money_tree.glb": {
+     "size": 3857936,
+     "sha256": "511f8bb622c6d696e8b5fbd7fff4d30dcfcf32e693289ffb658c777376d2a64f"
+    },
+    "studio/plant_money_tree_shrub.glb": {
+     "size": 3654612,
+     "sha256": "fa2ecf78aef9e81dd1f905878d90ee7a7f5031a30eaf0020bff9fdff751a1ce3"
+    },
+    "studio/probe.exr": {
+     "size": 499985,
+     "sha256": "d7354875feaadd264cdc3588cbf20f86a66a83c96a7a07bb150049bcab6959b5"
+    },
+    "studio/props.json": {
+     "size": 408,
+     "sha256": "ab3d7372f67626dd50022e71bdc0c05b98725ddd9f73fa5ed30dcd99108b70d8"
+    },
+    "studio/room.glb": {
+     "size": 7942488,
+     "sha256": "d5491479494eb87c881fa0b1fead4eb491ca533d8258893da813affd86e11996"
     }
    }
   }
