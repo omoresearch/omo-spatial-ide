@@ -77,7 +77,20 @@ export function walkStraight(mover: Mover, from: SpawnPose, to: FloorPoint, limi
  * Walking-room score: stuck points walking from the spawn to every use spot, use spots not reachable, and
  * the share of seeded random reachable pairs a straight walk joins without getting stuck (`pairs` of them).
  */
+/** Scores of recent worlds (auto-arrange ranks the same candidate layouts again on every pass). */
+const SCORES = new Map<string, WalkScore>();
+const scoreKey = (world: WorldSpec, pairs: number): string => `${pairs}|${world.shell.width}x${world.shell.depth}${world.shell.open ? 'o' : ''}|${world.entities.map(e => {
+    const t = e.transform; return `${e.id}:${t.x},${t.z},${t.rotation}${e.kind === 'room' ? `,${e.width},${e.depth},${(e.doors ?? []).join('')}` : ''}`;
+}).join(';')}`;
 export function walkScore(world: WorldSpec, pairs = 200): WalkScore {
+    const key = scoreKey(world, pairs), hit = SCORES.get(key);
+    if (hit) return hit;
+    const score = walkScoreOf(world, pairs);
+    if (SCORES.size >= 256) SCORES.delete(SCORES.keys().next().value as string);
+    SCORES.set(key, score);
+    return score;
+}
+function walkScoreOf(world: WorldSpec, pairs: number): WalkScore {
     const { mover, blocked, home, bounds: b } = walkingOf(world);
     // Same grid as space-metrics measureSpace: 0.25 m cells, coarser on very large worlds.
     const cell = Math.max(0.25, Math.ceil(Math.sqrt((b.maxX - b.minX) * (b.maxZ - b.minZ) / 1e6) * 4) / 4);

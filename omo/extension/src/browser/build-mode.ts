@@ -23,7 +23,7 @@ import { applyWorldOps, roomRect, ROOM_MIN, ROOM_MAX } from '../common/world-mod
 import { BuildLayer, GhostSpec, rendererApi, hasWorldRenderer, threeOf } from './build-scene';
 import { PaletteId, paletteItem, makeEntity, placement, footprint, normalizeRotation, defaultLinkTarget } from './build-catalog';
 import { growFor, roomFromDrag, quarterTurn, roomWalls, polygonHitsWalls, shrinkProblem, shellSizeOps } from './build-room'; // w3:build
-import { autoArrange } from '../common/auto-arrange'; /* space:arrange B */
+import { autoArrange, sharedRoomRefusal } from '../common/auto-arrange'; /* space:arrange B */
 import { readPins, writePins } from './space-pins'; /* space:arrange B */
 
 export type BuildTool = 'select' | 'place' | 'move' | 'link';
@@ -385,11 +385,14 @@ export class BuildMode {
         const plan = autoArrange(store.world, { pinned: this.pins() });
         if (!plan.ok) { this.warn(plan.error); return { ok: false, message: plan.error }; }
         if (!plan.ops.length) { const message = 'Already tidy: every desk and screen has a clear walkway.'; this.note(message); return { ok: true, message }; }
+        const refusal = sharedRoomRefusal(plan.ops, store.remoteActive); // the room server takes at most 64 ops per change
+        if (refusal) { this.warn(refusal); return { ok: false, message: refusal }; }
         const proposed = store.propose({ source: 'build-mode', summary: 'Auto-arrange', ops: plan.ops });
         if (!proposed.ok) { this.warn(friendly(proposed.error, this.preview())); return { ok: false, message: proposed.error }; }
         const applied = store.apply();
         if (!applied.ok) { store.discard(); this.warn(applied.error); return { ok: false, message: applied.error }; }
-        const message = `Auto-arranged: ${plan.summary} Ctrl+Z puts everything back.`;
+        // Shared room: apply() only sent it; the room server's answer (or its refusal) arrives as a store change.
+        const message = store.remoteActive ? `Auto-arrange sent to the shared room: ${plan.summary} When it lands, Ctrl+Z puts everything back.` : `Auto-arranged: ${plan.summary} Ctrl+Z puts everything back.`;
         this.note(message);
         return { ok: true, message };
     }

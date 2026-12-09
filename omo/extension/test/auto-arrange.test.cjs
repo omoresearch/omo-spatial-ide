@@ -101,3 +101,38 @@ test('desks keep their left-to-right order, and windows move out with their wall
     assert.ok(Math.abs(Math.abs(t.x) - r.world.shell.width / 2) < 0.2, `${id} at x ${t.x} is not on the wall of a ${r.world.shell.width} m floor`);
   }
 });
+
+// Review fixes (shared-qa, 89761c2ab): HQ floors, shared-room op limit, speed on the largest worlds.
+test('HQ floors: floor rooms and everything on them never move; floor desks are not reported as stuck', () => {
+  const hq = (() => { const o = Module._extensions['.ts']; Module._extensions['.ts'] = (m, f) => m._compile(typescript.transpileModule(fs.readFileSync(f, 'utf8'), { compilerOptions: { module: typescript.ModuleKind.CommonJS, target: typescript.ScriptTarget.ES2020 }, fileName: f }).outputText, f); try { return require('../src/common/hq-floors.ts'); } finally { Module._extensions['.ts'] = o; } })();
+  const base = templates.instantiateTemplate('nyc-skyscraper', { name: 'HQ' });
+  const seeded = model.applyWorldOps(base, hq.hqFloorOps(base)); assert.equal(seeded.ok, true, seeded.error);
+  const w = seeded.world, lib = model.floorRooms(w).find(f => f.module === 'library');
+  w.entities.push({ id: 'floor-plant', kind: 'decor', decor: 'plant', transform: { x: lib.transform.x + 3, z: lib.transform.z + 3, rotation: 0 } });
+  const r = arrange.autoArrange(w);
+  assert.equal(r.ok, true, r.error);
+  const onFloor = e => (e.kind === 'room' && e.floor) || (e.kind !== 'room' && model.floorAt(w, e.transform));
+  for (const e of w.entities.filter(onFloor)) assert.deepEqual(r.world.entities.find(x => x.id === e.id).transform, e.transform, `${e.id} moved`);
+  assert.doesNotMatch(r.summary, /floor-studio-desk/, r.summary);
+});
+
+test('a shared room refuses an arrange of more than 64 changes up front (the room server takes at most 64)', () => {
+  const w = planner.planWorld('floor: 48 desks, 2 monitor walls, a web wall, plants').world;
+  const r = arrange.autoArrange(w);
+  assert.equal(r.ok, true, r.error);
+  assert.ok(r.ops.length > arrange.SHARED_MAX_OPS, `this world needs ${r.ops.length} ops`);
+  assert.match(arrange.sharedRoomRefusal(r.ops, true), /at most 64/);
+  assert.equal(arrange.sharedRoomRefusal(r.ops, false), undefined, 'a local world takes any number');
+  assert.equal(arrange.sharedRoomRefusal(r.ops.slice(0, 64), true), undefined);
+  const guard = require('../../server/src/world-guard.cjs');
+  assert.equal(guard.MAX_OPS, arrange.SHARED_MAX_OPS, 'kept in step with the room server');
+});
+
+test('the largest world (48 desks) arranges in well under 2 s', () => {
+  const w = planner.planWorld('floor: 48 desks, 2 monitor walls, a web wall, plants').world;
+  const t0 = Date.now(); const r = arrange.autoArrange(w); const ms = Date.now() - t0;
+  assert.equal(r.ok, true, r.error);
+  assert.ok(ms < 2000, `${ms} ms`);
+  const after = metrics.measureSpace(r.world);
+  assert.equal(after.unreached, 0);
+});

@@ -17,7 +17,7 @@
  *   (g) idempotent: arranging an arranged world returns no ops.
  */
 import type { Rect, RoomEntity, Transform, WallSide, WorldEntity, WorldOp, WorldShell, WorldSpec } from './world-model';
-import { applyWorldOps, roomRect, rooms, shellToFit, ROOM_MAX, SHELL_MAX } from './world-model';
+import { applyWorldOps, floorAt, roomRect, rooms, shellToFit, ROOM_MAX, SHELL_MAX } from './world-model';
 import { activeKit, kitDeskIndex, onKitWebWall, StyleKit } from './world-style-kits';
 import { walkScore, WalkScore } from './space-walk';
 import {
@@ -34,6 +34,12 @@ export interface ArrangeOptions {
 export type ArrangeResult = { ok: true; world: WorldSpec; ops: WorldOp[]; summary: string } | { ok: false; error: string };
 
 export const DEFAULT_WALKWAY = 1.4;
+/** Most ops the room server takes in one change (server/src/world-guard.cjs MAX_OPS). */
+export const SHARED_MAX_OPS = 64;
+/** Why an arrange cannot be sent to a shared room as one change, or undefined when it can. */
+export function sharedRoomRefusal(ops: readonly WorldOp[], shared: boolean): string | undefined {
+    return shared && ops.length > SHARED_MAX_OPS ? `This arrange needs ${ops.length} changes, and a shared room takes at most ${SHARED_MAX_OPS} at once. Nothing was changed. Arrange the world before you share it, or pin parts of it and arrange the rest.` : undefined;
+}
 export const SPAWN_CLEAR = 2;
 export const DOOR_ZONE_WIDTH = 1.6;
 export const DOOR_ZONE_DEPTH = 2.5;
@@ -45,6 +51,8 @@ const USE_CLEAR = 0.5;
 const OFF_GAP = 0.1;
 const DESK = { halfX: 1.8, front: 1.1, back: 0.98 };
 const STEP = 0.25;
+/** Free-movement sample pairs when ranking candidate layouts (the full 200 only matter for reporting). */
+const RANK_PAIRS = 80;
 const DEBUG = typeof process !== 'undefined' && !!process.env?.OMO_ARRANGE_DEBUG;
 
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
@@ -281,7 +289,7 @@ function opsSummary(ops: readonly WorldOp[], before: WorldSpec, after: WorldSpec
 /** One pass of the planner: the arranged world (validated), or an error. */
 function arrangeOnce(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk: number): { world: WorldSpec; left: string[] } | { error: string } {
     const kit = activeKit(world);
-    const before = walkScore(world);
+    const before = walkScore(world, RANK_PAIRS);
     let plan: Plan;
     if (kit) plan = arrangeKit(world, kit, isFixed, wk);
     else if (rooms(world).length) plan = arrangeRooms(world, isFixed, wk, before);
@@ -317,7 +325,11 @@ export function autoArrange(world: WorldSpec, opts: ArrangeOptions = {}): Arrang
     const pinned = opts.pinned ?? new Set<string>();
     const isFixed = (e: WorldEntity): boolean => pinned.has(e.id) || (e.kind === 'station' && e.station.locked);
     // Arrange until nothing changes (at most 4 passes), so arranging an arranged world is a no-op (rule g).
-    let cur = world, left: string[] = [];
+    // HQ floors (each its own floor far from the HQ, a baked module with fixed anchors) are not part of the ground being
+    // arranged: the floor rooms and everything standing on them are left out, so nothing moves on or off a floor.
+    const onFloor = (e: WorldEntity): boolean => (e.kind === 'room' && e.floor === true) || (e.kind !== 'room' && !!floorAt(world, e.transform));
+    const ground: WorldSpec = world.entities.some(onFloor) ? { ...world, entities: world.entities.filter(e => !onFloor(e)) } : world;
+    let cur = ground, left: string[] = [];
     for (let pass = 0; pass < 4; pass++) {
         const r = arrangeOnce(cur, isFixed, wk);
         if ('error' in r) { if (pass === 0) return { ok: false, error: r.error }; break; }
@@ -325,7 +337,7 @@ export function autoArrange(world: WorldSpec, opts: ArrangeOptions = {}): Arrang
         if (r.world === cur) break;
         cur = r.world;
     }
-    const ops = diffOps(world, cur, isFixed);
+    const ops = diffOps(ground, cur, isFixed);
     const applied = ops.length ? applyWorldOps(world, ops) : { ok: true as const, world };
     if (!applied.ok) return { ok: false, error: `Auto-arrange made an invalid change: ${applied.error}` };
     return { ok: true, world: applied.world, ops, summary: opsSummary(ops, world, applied.world, left, wk) };
@@ -380,7 +392,7 @@ function arrangeShell(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk
             const res = layoutArea(f, ctx, movable, { keepFirst: false, cols, extra, aisle });
             if (!res.failed.length) {
                 const next = movedWorld(world, shell, res.moves);
-                const cand: Scored = { shell, moves: res.moves, score: walkScore(next) };
+                const cand: Scored = { shell, moves: res.moves, score: walkScore(next, RANK_PAIRS) };
                 if (better(cand, best, stuckBefore)) best = cand;
                 break;
             }
@@ -453,7 +465,7 @@ function arrangeKit(world: WorldSpec, kit: StyleKit, isFixed: (e: WorldEntity) =
         let tried = 0;
         for (const t of candidates(e)) {
             const p = fits(ctx, placed, e, t) ?? onSlot(e, t); if (!p) continue;
-            const score = walkScore(movedWorld(cur, cur.shell, new Map([[e.id, t]])));
+            const score = walkScore(movedWorld(cur, cur.shell, new Map([[e.id, t]])), RANK_PAIRS);
             if (!best || score.unreached < best.score.unreached || (score.unreached === best.score.unreached && (score.stuck < best.score.stuck || (score.stuck === best.score.stuck && score.freedom > best.score.freedom + 1e-9)))) best = { t, p, score };
             if (++tried >= 48) break;
         }
@@ -496,7 +508,7 @@ function arrangeRooms(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk
             const plan = placeRooms(world, lay.rooms, lay.shell, interiors.local, plaza, isFixed, wk);
             const reshapes = new Map(lay.rooms.map(r => [r.id, { width: r.width, depth: r.depth, doors: [...(r.doors ?? ['front'])] }]));
             const next = movedWorld(world, lay.shell, plan.moves, reshapes);
-            const cand = { shell: lay.shell, moves: plan.moves, score: walkScore(next), reshapes, left: [...interiors.left, ...plan.left] };
+            const cand = { shell: lay.shell, moves: plan.moves, score: walkScore(next, RANK_PAIRS), reshapes, left: [...interiors.left, ...plan.left] };
             if (DEBUG) console.log('room layout', doorRule === sameDoors ? 'own doors' : 'side doors', lay.shell.width, lay.shell.depth, JSON.stringify(cand.score), cand.left.join(','));
             if (better(cand, best, before.stuck)) best = cand;
         }
