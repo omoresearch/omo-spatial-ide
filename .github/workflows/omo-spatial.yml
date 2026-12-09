@@ -36,6 +36,11 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      # Theia 1.77 (#6) needs Node 24; the shared pool image ships Node 22, and the doctor test runs the CLI on the runner's node.
+      - name: Use Node.js 24
+        uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+        with:
+          node-version: 24.x
       - name: Check isolated runner prerequisites
         run: |
           node --version
