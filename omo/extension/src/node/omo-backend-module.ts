@@ -4,6 +4,7 @@ import { ConnectionHandler, RpcConnectionHandler } from '@theia/core/lib/common/
 import { ContainerModule, injectable, inject } from '@theia/core/shared/inversify';
 import { OMO_RUNTIME_PATH, OmoRuntimeService } from '../common/runtime-protocol';
 import { OmoRuntimeServiceImpl } from './omo-runtime-service';
+import * as path from 'node:path';
 import { discoverRuntime } from './runtime-discovery';
 import { RuntimeHost } from './runtime-host';
 import { OMO_WEB_PATH } from '../common/web-runtime-protocol';
@@ -131,7 +132,7 @@ export default new ContainerModule(bind => {
     bind(OmoPages).toDynamicValue(ctx => new OmoPagesStore(async () => {
         const uri = await ctx.container.get<WorkspaceServer>(WorkspaceServer).getMostRecentlyUsedWorkspace();
         return uri ? FileUri.fsPath(uri) : undefined;
-    })).inSingletonScope();
+    }, Date.now, (() => { try { return path.join(discoverRuntime(process.env).dataDir, 'omo-pages-trust.json'); } catch { return undefined; } })())).inSingletonScope();
     bind(OmoPagesRoute).toSelf().inSingletonScope();
     bind(BackendApplicationContribution).toService(OmoPagesRoute);
     bind(ConnectionHandler).toDynamicValue(ctx => {

@@ -182,12 +182,13 @@ test('the desk dashboard is a wall display: 3 big cards fill the page, status fi
 test('page store: saved under <workspace>/.omo/pages, served read-only, survives a new store (reload), refuses bad names', async () => {
   const ws = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'omo-pages-'));
   try {
-    const store = new OmoPagesStore(async () => ws, () => 42);
+    const trustFile = path.join(ws, 'app-data', 'omo-pages-trust.json');
+    const store = new OmoPagesStore(async () => ws, () => 42, trustFile);
     const html = pages.landingPage({ title: 'Hi', words: 'there' });
     const saved = await store.save({ slug: 'hi-landing', html });
     assert.deepEqual({ ...saved, file: path.relative(ws, saved.file) }, { slug: 'hi-landing', path: '/omo-pages/hi-landing.html', file: path.join('.omo', 'pages', 'hi-landing.html'), bytes: Buffer.byteLength(html), at: 42 });
     assert.equal(fs.readFileSync(path.join(ws, '.omo', 'pages', 'hi-landing.html'), 'utf8'), html);
-    const again = new OmoPagesStore(async () => ws); // a reload: a fresh backend
+    const again = new OmoPagesStore(async () => ws, Date.now, trustFile); // a reload: a fresh backend
     assert.equal((await again.serve('hi-landing.html')).body, html);
     assert.equal((await again.serve('hi-landing.html')).type, 'text/html; charset=utf-8');
     assert.deepEqual((await again.list()).map(p => p.path), ['/omo-pages/hi-landing.html']);
@@ -202,6 +203,39 @@ test('page store: saved under <workspace>/.omo/pages, served read-only, survives
     await assert.rejects(store.publishState({ at: 1 }), /not valid/);
     await assert.rejects(new OmoPagesStore(async () => undefined).save({ slug: 'x', html }), /Open a workspace/);
   } finally { fs.rmSync(ws, { recursive: true, force: true }); }
+});
+
+test('page store (review fix): serves only pages this app wrote; a repo page, an edited page or a symlink is 404', async () => {
+  const ws = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'omo-pages-'));
+  const outside = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'omo-outside-'));
+  try {
+    const trustFile = path.join(outside, 'trust.json');
+    const dir = path.join(ws, '.omo', 'pages');
+    fs.mkdirSync(dir, { recursive: true });
+    const evil = '<!doctype html><script>fetch("/services")</script>';
+    fs.writeFileSync(path.join(dir, 'repo-page.html'), evil); // shipped by a cloned repo
+    const store = new OmoPagesStore(async () => ws, Date.now, trustFile);
+    assert.equal((await store.serve('repo-page.html')).status, 404);
+    assert.deepEqual((await store.list()).map(p => p.slug), []);
+    const html = pages.landingPage({ title: 'Mine', words: 'ok' });
+    await store.save({ slug: 'mine', html });
+    assert.equal((await store.serve('mine.html')).status, 200);
+    fs.writeFileSync(path.join(dir, 'mine.html'), evil); // edited after Omo wrote it
+    assert.equal((await store.serve('mine.html')).status, 404);
+    await store.save({ slug: 'mine', html });
+    fs.writeFileSync(path.join(outside, 'secret.html'), html);
+    fs.symlinkSync(path.join(outside, 'secret.html'), path.join(dir, 'linked.html'));
+    assert.equal((await store.serve('linked.html')).status, 404);
+    // a symlinked pages folder is refused outright
+    const ws2 = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'omo-pages-'));
+    fs.mkdirSync(path.join(ws2, '.omo'));
+    fs.symlinkSync(outside, path.join(ws2, '.omo', 'pages'));
+    const s2 = new OmoPagesStore(async () => ws2, Date.now, trustFile);
+    await assert.rejects(s2.save({ slug: 'x', html }), /real folder/);
+    assert.equal((await s2.serve('secret.html')).status, 404);
+    assert.equal(fs.readFileSync(path.join(outside, 'secret.html'), 'utf8'), html);
+    fs.rmSync(ws2, { recursive: true, force: true });
+  } finally { fs.rmSync(ws, { recursive: true, force: true }); fs.rmSync(outside, { recursive: true, force: true }); }
 });
 
 test('a page goes on a wall through the rules planner: a web wall with the page as its home', () => {

@@ -3,6 +3,7 @@
  * /omo-pages/<slug>.html by the same loopback server (the standalone guard runs first). state.json is the
  * live desk state dashboards read every 5 s. Pure Node (fs + path) so it is unit-tested without Theia.
  */
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { Application, Request, Response } from 'express';
@@ -17,7 +18,34 @@ export class OmoPagesStore implements OmoPagesService {
     private state?: PageState;
     private written = '';
     private writtenAt = 0;
-    constructor(private readonly workspaceRoot: () => Promise<string | undefined>, private readonly now: () => number = Date.now) {}
+    /** sha256 of every page this app wrote, by absolute file path. Only these are served (review fix: a cloned repo's own
+     *  .omo/pages/*.html must never run on the IDE's origin). Kept in the app data dir, outside any workspace. */
+    private trusted = new Map<string, string>();
+    constructor(private readonly workspaceRoot: () => Promise<string | undefined>, private readonly now: () => number = Date.now,
+        private readonly trustFile?: string) {
+        try { if (trustFile) for (const [k, v] of Object.entries(JSON.parse(fs.readFileSync(trustFile, 'utf8')) as Record<string, unknown>)) if (typeof v === 'string') this.trusted.set(k, v); } catch { /* none yet */ }
+    }
+    private static sha(text: string): string { return crypto.createHash('sha256').update(text, 'utf8').digest('hex'); }
+    private trust(file: string, html: string): void {
+        this.trusted.set(file, OmoPagesStore.sha(html));
+        if (!this.trustFile) return;
+        try {
+            fs.mkdirSync(path.dirname(this.trustFile), { recursive: true, mode: 0o700 });
+            const tmp = `${this.trustFile}.${process.pid}.tmp`;
+            fs.writeFileSync(tmp, JSON.stringify(Object.fromEntries([...this.trusted].slice(-500))), { mode: 0o600 }); fs.renameSync(tmp, this.trustFile);
+        } catch { /* memory only */ }
+    }
+    /** The page folder must be a real folder inside the workspace (no symlinked .omo or pages). */
+    private static realDir(dir: string): boolean {
+        try { return fs.realpathSync(dir) === dir; } catch { return false; }
+    }
+    /** A regular file (not a symlink) whose text this app wrote. */
+    private readOwn(file: string): string | undefined {
+        const st = fs.lstatSync(file, { throwIfNoEntry: false });
+        if (!st || !st.isFile() || st.size > MAX_PAGE_BYTES) return undefined;
+        const body = fs.readFileSync(file, 'utf8');
+        return this.trusted.get(file) === OmoPagesStore.sha(body) ? body : undefined;
+    }
 
     /** <workspace>/.omo/pages, created on first use; refuses a workspace that is not a real directory. */
     async dir(create = true): Promise<string> {
@@ -25,6 +53,7 @@ export class OmoPagesStore implements OmoPagesService {
         if (!root || !path.isAbsolute(root) || !fs.statSync(root, { throwIfNoEntry: false })?.isDirectory()) throw new Error('Open a workspace folder first: pages are kept in it.');
         const dir = path.join(fs.realpathSync(root), PAGES_DIR);
         if (create) fs.mkdirSync(dir, { recursive: true });
+        if (fs.existsSync(dir) && !OmoPagesStore.realDir(dir)) throw new Error('The .omo/pages folder must be a real folder in the workspace, not a link.');
         return dir;
     }
 
@@ -39,6 +68,7 @@ export class OmoPagesStore implements OmoPagesService {
         const file = path.join(dir, `${slug}.html`), tmp = `${file}.${process.pid}.tmp`;
         fs.writeFileSync(tmp, html, { mode: 0o644 });
         fs.renameSync(tmp, file);
+        this.trust(file, html);
         return { slug, path: `${PAGES_ROUTE}/${slug}.html`, file, bytes, at: this.now() };
     }
 
@@ -63,7 +93,7 @@ export class OmoPagesStore implements OmoPagesService {
         let dir: string;
         try { dir = await this.dir(false); } catch { return []; }
         if (!fs.existsSync(dir)) return [];
-        return fs.readdirSync(dir).filter(f => /\.html$/.test(f) && PAGE_SLUG_RE.test(f.slice(0, -5))).sort().map(f => {
+        return fs.readdirSync(dir).filter(f => /\.html$/.test(f) && PAGE_SLUG_RE.test(f.slice(0, -5)) && this.trusted.has(path.join(dir, f))).sort().map(f => {
             const file = path.join(dir, f), st = fs.statSync(file);
             return { slug: f.slice(0, -5), path: `${PAGES_ROUTE}/${f}`, file, bytes: st.size, at: st.mtimeMs };
         });
@@ -78,7 +108,8 @@ export class OmoPagesStore implements OmoPagesService {
         const m = /^([a-z0-9][a-z0-9-]{0,47})\.html$/.exec(name);
         if (!m) return { status: 404, type: 'text/plain', body: 'no such page' };
         try {
-            const body = fs.readFileSync(path.join(await this.dir(false), `${m[1]}.html`), 'utf8');
+            const body = this.readOwn(path.join(await this.dir(false), `${m[1]}.html`));
+            if (body === undefined) return { status: 404, type: 'text/plain', body: 'no such page' };
             return { status: 200, type: 'text/html; charset=utf-8', body };
         } catch { return { status: 404, type: 'text/plain', body: 'no such page' }; }
     }

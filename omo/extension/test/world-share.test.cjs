@@ -209,3 +209,10 @@ test('planner: the admin rules planner turns a data world into ONE proposal that
   const refused = rules.planDataWorld(locked, target, 'x');
   assert.equal(refused.proposal, null); assert.match(refused.explanation, /locked/);
 });
+
+test('review fix: hosting a room seeds it with the cleaned world (no plan text, no Hermes profiles), like a shared file', () => {
+  const widget = fs.readFileSync(src('browser/omo-world-widget.tsx'), 'utf8');
+  const hook = /seedWorld:\(\)=>\{([^}]*)\}/.exec(widget);
+  assert.ok(hook, 'seedWorld hook present');
+  assert.match(hook[1], /cleanShareWorld\(w\)\.world/);
+});

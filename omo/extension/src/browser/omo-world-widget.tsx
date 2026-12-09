@@ -94,7 +94,7 @@ import { MindImportService } from '../common/mind-import-protocol'; // promise:o
 import { classifyDesks, setDeskPriority } from './desk-activity'; // w3:perf
 import { SharedPointerController, PointerScene } from './shared-pointer-controller'; // promise:share
 import { PRESENCE_COLOUR_HEX } from '../common/presence-protocol'; // promise:share
-import { shareWorld, openWorldFile, WORLD_FILE_EXT, WORLD_FILE_MAX_BYTES } from '../common/world-share'; // promise:share (L7)
+import { cleanShareWorld, shareWorld, openWorldFile, WORLD_FILE_EXT, WORLD_FILE_MAX_BYTES } from '../common/world-share'; // promise:share (L7)
 import { planDataWorld } from '../common/world-admin-rules'; // promise:share (L7)
 import type { FolderReader } from '../common/world-data'; // promise:share (L7)
 import { DataWorldDialog } from './data-world-dialog'; // promise:share (L7)
@@ -451,7 +451,7 @@ export class OmoWorldWidget extends ReactWidget {
         // --- end omo parity2 lane ---
         // --- w2:mp-client (mount hook): remote rooms reuse the same presence path; terminals stay local. Starts nothing. ---
         this.remoteRoom=new RemoteRoomController(this.remoteRoomService,this.presenceRouter,{joinPresence:(roomId,name)=>this.joinPresence(roomId,name),leavePresence:()=>this.leavePresence(),
-            presence:()=>this.presenceState,agents:()=>this.voiceHub?.state.agents??[],seedWorld:()=>this.savedWorld()/* promise:share: the CURRENT world (saved v2 world, else the v1 room migrated), not always the v1 room */,
+            presence:()=>this.presenceState,agents:()=>this.voiceHub?.state.agents??[],seedWorld:()=>{const w=this.savedWorld();if(!w)return undefined;try{return cleanShareWorld(w).world;}catch{return undefined;}}/* promise:share: the CURRENT world, cleaned like a shared world file (no plan text, no Hermes profiles, no private labels) */,
             schedule:(fn,ms)=>window.setTimeout(fn,ms),cancel:id=>window.clearTimeout(id as number),onChange:()=>this.update(),
             voiceTransport:t=>{void this.voiceHub?.useTransport(t);}/* t3:mp2 */});
         this.currentWorldStore(); // t3:mp2: bind the store to the remote world source now
