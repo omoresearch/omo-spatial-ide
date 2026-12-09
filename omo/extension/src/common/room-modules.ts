@@ -183,8 +183,15 @@ export function groundFor(rects: ReadonlyArray<{ minX: number; maxX: number; min
 // ------------------------------------------------------------------------------------------------ HQ floors
 /** HQ floors (HQ-FLOORS.md): x of the first floor and the step between floors (60 m: no floor ever sees another). */
 export const FLOOR_X0 = 200, FLOOR_PITCH = 60;
-/** Where floor `i` (0-based) of an HQ world stands: x = 200 + 60 i, z = 0, door facing +z (rotation 0). */
-export function floorSpot(i: number): Transform { return { x: FLOOR_X0 + FLOOR_PITCH * Math.max(0, Math.floor(i)), z: 0, rotation: 0 }; }
+/** Where floor `i` (0-based) of an HQ world stands: x = 200 + 60 (i mod 5), z = 60 floor(i / 5), door facing +z (rotation 0). */
+export function floorSpot(i: number): Transform {
+    // space:rooms C — up to 9 floors: rows of 5 along x (x = 200 .. 440), the next row 60 m further out in z, so every
+    // floor stays inside the world's reach (SHELL_MAX / 2 = 500 m). Floors 0-4 are where they always were.
+    const n = Math.max(0, Math.floor(i)), row = Math.floor(n / FLOOR_ROW), col = n % FLOOR_ROW;
+    return { x: FLOOR_X0 + FLOOR_PITCH * col, z: row * FLOOR_PITCH, rotation: 0 };
+}
+/** space:rooms C — floors per row (see floorSpot). */
+export const FLOOR_ROW = 5;
 /**
  * The spawn on a floor at `at`: just inside the door (1.2 m in from the front wall, on the door centre line), facing
  * the glass (the back wall, -z local) — the Blender render's camera.

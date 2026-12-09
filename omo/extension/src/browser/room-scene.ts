@@ -39,6 +39,7 @@ import { activeKit, decorPropFor, kitDeskIndex, styleKit } from '../common/world
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
 import { dressingBlocks, dressRoom, roomDressing } from './world-scene-dressing'; // beauty r2 (5): set-dressed rooms
 import { isKnownModule, ModuleRoomLoader, moduleBlocks } from './world-scene-module-room'; // room modules
+import { fitLargeFloor, moduleRoomFootprints } from './world-scene-floor-hall'; /* space:rooms C */
 import { MODULES, pickModule } from '../common/room-modules'; // room modules
 import { arrivalPose, fadeGlide, floorAt, floorMover, FloorRail, floorVisibility, railEntries } from './world-scene-floors'; // HQ floors
 import { floorRooms } from '../common/world-model'; // HQ floors
@@ -75,7 +76,7 @@ export function roomModule(room: RoomEntity): string | undefined {
 }
 /** room modules — world-space colliders of every module room's baked furniture (from the module table in common/room-modules.ts). */
 function moduleRoomBlocks(world: WorldSpec): ReturnType<typeof moduleBlocks> {
-    return world.entities.flatMap(e => { if (e.kind !== 'room') return []; const id = roomModule(e); return isKnownModule(id) ? moduleBlocks(e.id, e.transform, MODULES[id]) : []; });
+    return world.entities.flatMap(e => { if (e.kind !== 'room') return []; const id = roomModule(e); return isKnownModule(id) ? moduleRoomFootprints(e, MODULES[id]) : []; }); /* space:rooms C: large floors put the module at the back of a hall */
 }
 export function monitorWindow(frame: MonitorFrame): MonitorFrame {
     const lines = Array.isArray(frame.lines) ? frame.lines : [];
@@ -930,7 +931,7 @@ export class RoomScene {
                         for (const c of [...built.root.children]) if (c !== sign) c.visible = false; // the code-built shell stays as the fallback only
                         root.traverse(n => { n.userData.entity = entity.id; });
                         if (entity.floor) root.traverse(n => { if (n.userData.part === 'module-ext') n.visible = false; }); // HQ floors: never seen from outside; its back face would cover the glass
-                        built.root.add(root); built.root.userData.moduleReady = moduleId; this.publishModules();
+                        built.root.add(root); fitLargeFloor(built.root, root, entity); /* space:rooms C */ built.root.userData.moduleReady = moduleId; this.publishModules();
                         refreezeNode(built.root); this.applyKitView(); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
                     }, error => { this.moduleErrors.push(`${moduleId}: ${error instanceof Error ? error.message : String(error)}`.slice(0, 200)); this.publishModules(); console.warn(`[omo] room module ${moduleId} not loaded, using the built room:`, error instanceof Error ? error.message : error); });
                     return built;
@@ -1656,7 +1657,7 @@ export class RoomScene {
             this.needsRender=false;
             if(ambientFrame||!moving)this.lastAmbientRender=now;
             this.uploadDirty();
-            if(this.skyFx)this.skyFx.render();else this.renderer.render(this.scene,this.camera);this.renders++;this.fpsTick(); // w3:fps; sky:render
+            /* space:rooms C: test hook, triangles of every pass of one frame (the composer's last pass alone is a 1-triangle quad) */ const tri=(this.renders&15)===0,ar=this.renderer.info.autoReset;if(tri){this.renderer.info.autoReset=false;this.renderer.info.reset();}if(this.skyFx)this.skyFx.render();else this.renderer.render(this.scene,this.camera);if(tri){this.renderer.domElement.dataset.frameTriangles=String(this.renderer.info.render.triangles);this.renderer.info.autoReset=ar;}this.renders++;this.fpsTick(); // w3:fps; sky:render
             this.updateOverlays(w,h,now,moving);
             this.governResolution(now,moving&&!wasIdle);
         }

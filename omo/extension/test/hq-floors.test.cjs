@@ -13,6 +13,7 @@ const rm = require('../src/common/room-modules.ts');
 const model = require('../src/common/world-model.ts');
 const kits = require('../src/common/world-style-kits.ts');
 const hq = require('../src/common/hq-floors.ts');
+const fsz = require('../src/common/floor-size.ts'); // space:rooms C — large floors
 const templates = require('../src/common/world-templates.ts');
 Module._extensions['.ts'] = loader;
 
@@ -66,7 +67,7 @@ test('hqFloorOps: Library, Lounge, Studio on floorSpot 0..2, studio desks on the
   const studio = floors[2];
   const desks = r.world.entities.filter(e => e.kind === 'station' && model.floorAt(r.world, e.transform)?.id === studio.id);
   assert.equal(desks.length, 3);
-  desks.forEach((d, i) => { assert.deepEqual(d.transform, rm.toWorld(studio.transform, rm.MODULES.studio.desks[i])); assert.equal(d.station.kind, 'shell'); });
+  desks.forEach((d, i) => { assert.deepEqual(d.transform, rm.toWorld(fsz.moduleCore(studio), rm.MODULES.studio.desks[i])); /* space:rooms C: the module core of a large floor */ assert.equal(d.station.kind, 'shell'); });
   assert.deepEqual(hq.hqFloorOps(r.world), [], 'nothing to add the second time');
 });
 
@@ -76,7 +77,7 @@ test('railEntries: HQ first then each floor with its module icon and desk count;
   const r = model.applyWorldOps(w, hq.hqFloorOps(w));
   const rail = hq.railEntries(r.world);
   assert.deepEqual(rail.map(e => [e.id, e.icon, e.desks]), [['hq', 'hq', w.entities.filter(e => e.kind === 'station').length], ['floor-library', 'library', 0], ['floor-lounge', 'lounge', 0], ['floor-studio', 'studio', 3]]);
-  assert.deepEqual(hq.floorArrival(model.floorRooms(r.world)[0]), rm.floorSpawn(rm.floorSpot(0)));
+  assert.deepEqual(hq.floorArrival(model.floorRooms(r.world)[0]), { x: 200, z: 12 / 2 - 1.2, yaw: 0 }); // space:rooms C: 1.2 m inside the door of the 16 x 12 floor
 });
 
 test('floorAt: a point on a floor finds it; the HQ ground finds none', () => {

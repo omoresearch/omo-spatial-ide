@@ -4,9 +4,10 @@
  * Pure data: the rail list, the seed ops ('Make HQ floors') and where a walker lands on a floor.
  */
 import type { RoomEntity, StationEntity, WorldEntity, WorldOp, WorldSpec } from './world-model';
-import { defaultStation, floorRooms, roomRect } from './world-model';
+import { floorRooms, roomRect } from './world-model';
 import type { RoomModuleId } from './room-modules';
-import { MODULES, MODULE_DEPTH, MODULE_WIDTH, floorSpawn, floorSpot, isRoomModule, toWorld } from './room-modules';
+import { MODULES, isRoomModule } from './room-modules';
+import { floorDesks, floorEntry, floorRoom, nextFloorSlot } from './floor-size'; /* space:rooms C */
 
 /** The id the HQ (the penthouse itself) has in the rail. */
 export const HQ_ID = 'hq';
@@ -41,7 +42,7 @@ export function railEntries(world: Pick<WorldSpec, 'entities' | 'name'>): RailEn
 }
 
 /** Where the walker lands on a floor: just inside its door, facing the glass. */
-export function floorArrival(room: RoomEntity): { x: number; z: number; yaw: number } { return floorSpawn(room.transform); }
+export function floorArrival(room: RoomEntity): { x: number; z: number; yaw: number } { return floorEntry(room); } /* space:rooms C: 1.2 m inside the door of a room of any size */
 
 /** The seed floors of the HQ world for this project. */
 export const HQ_SEED: ReadonlyArray<{ id: string; label: string; module: RoomModuleId; desks: number }> = [
@@ -58,18 +59,14 @@ export const HQ_SEED: ReadonlyArray<{ id: string; label: string; module: RoomMod
 export function hqFloorOps(world: WorldSpec): WorldOp[] {
     const ops: WorldOp[] = [];
     const have = new Set(world.entities.map(e => e.id));
-    let next = floorRooms(world).length;
+    let next: WorldSpec = world;
     for (const seed of HQ_SEED) {
         if (have.has(seed.id)) continue;
-        const at = floorSpot(next++);
-        const room: RoomEntity = { id: seed.id, kind: 'room', label: seed.label, transform: at, width: MODULE_WIDTH, depth: MODULE_DEPTH, theme: 'skyline', doors: ['front'], module: seed.module, floor: true };
-        ops.push({ op: 'add', entity: room });
-        MODULES[seed.module].desks.slice(0, seed.desks).forEach((d, i) => {
-            const id = `${seed.id}-desk-${i + 1}`;
-            if (have.has(id)) return;
-            const station: WorldEntity = { id, kind: 'station', label: `${seed.label} desk ${i + 1}`, transform: toWorld(at, d), station: defaultStation(`${seed.label} desk ${i + 1}`, 'shell') };
-            ops.push({ op: 'add', entity: station });
-        });
+        const slot = nextFloorSlot(next); if (slot < 0) break;
+        const room = floorRoom(seed.id, seed.label, seed.module, slot); // space:rooms C — new floors are LARGE (16 x 12 m)
+        const add: WorldOp[] = [{ op: 'add', entity: room }, ...floorDesks(room, seed.module, seed.desks, have).map((entity): WorldOp => ({ op: 'add', entity }))];
+        ops.push(...add);
+        next = { ...next, entities: [...next.entities, ...add.map(o => (o as { entity: WorldEntity }).entity)] };
     }
     return ops;
 }
