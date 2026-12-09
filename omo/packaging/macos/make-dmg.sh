@@ -54,7 +54,10 @@ end tell
 EOF
 fi
 sync
-retry hdiutil detach "$MOUNT" -quiet -force
+# A detach that hits "Resource busy" can still finish in the background; a later try then fails with exit 1
+# because the volume is already gone. Treat "no longer mounted" as success.
+detach_rw() { [ -d "$MOUNT" ] || return 0; hdiutil detach "$MOUNT" -quiet -force || { rc=$?; [ -d "$MOUNT" ] || return 0; return "$rc"; }; }
+retry detach_rw
 MOUNT=""
 convert_dmg() { rm -f "$DMG"; hdiutil convert -quiet "$WORK/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$DMG"; }
 retry convert_dmg
