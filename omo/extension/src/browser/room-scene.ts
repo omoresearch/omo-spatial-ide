@@ -1784,8 +1784,8 @@ export class RoomScene {
         // promise:share (L7) — data boards: the note each board prints and where it is on screen (inspection for the real-browser check).
         const boards:Array<{id:string;note:string;box:number[];visible:boolean}>=[];
         for(const item of this.entities.values()){if(item.entity.kind!=='decor')continue;let board:THREE.Mesh|undefined;item.built.root.traverse(n=>{if(!board&&(n as THREE.Mesh).isMesh&&typeof n.userData.note==='string')board=n as THREE.Mesh;});if(!board)continue;
-            const front=board.getWorldPosition(a).project(this.camera).z;const pts=quad(board,...half(board));const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);const box=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)].map(Math.round);
-            boards.push({id:item.entity.id,note:board.userData.note as string,box,visible:front>=-1&&front<=1&&box[2]>0&&box[0]<w&&box[3]>0&&box[1]<h});}
+            const [bx,by]=half(board);const front=Math.max(...[[-bx,by],[bx,by],[bx,-by],[-bx,-by]].map(([qx,qy])=>Math.abs(board!.localToWorld(a.set(qx,qy,0)).project(this.camera).z)));const pts=quad(board,bx,by); /* space:arrange: visible only when EVERY corner is in front of the camera (a board straddling the camera projects to a huge, meaningless box) */const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);const box=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)].map(Math.round);
+            boards.push({id:item.entity.id,note:board.userData.note as string,box,visible:front<=1&&box[2]>0&&box[0]<w&&box[3]>0&&box[1]<h});}
         this.setData('boardNotes',JSON.stringify(boards));
         this.setData('webQuads',JSON.stringify(Object.fromEntries(of('web-wall').map(item=>[item.entity.id,quad(item.built.screen!,...half(item.built.screen!))])))); // promise-agent: every web wall's screen on the page
     }
