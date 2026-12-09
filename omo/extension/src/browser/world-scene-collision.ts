@@ -76,7 +76,26 @@ export function walkBounds(shell: WorldShell): { minX: number; maxX: number; min
 /** Where the player stands on reset in this shell (PLAYER_HOME for a v1 room). */
 export function worldHome(shell: WorldShell, entities: readonly WorldEntity[] = []): PlayerPose {
     const plaza = shell.open ? openPlazaHome(shell, entities) : undefined; // w3:look (6)
-    return plaza ?? { x: 0, z: Math.min(4.1, shell.depth / 2 - 0.9), yaw: 0, pitch: 0 };
+    return freeSpawn(shell, entities, plaza ?? { x: 0, z: Math.min(4.1, shell.depth / 2 - 0.9), yaw: 0, pitch: 0 });
+}
+/**
+ * space:arrange (A) — never spawn inside furniture: when the home spot is inside a footprint (a sofa on the back
+ * row of Research library / Review studio trapped the player at 0% reachable floor), step out to the nearest
+ * spot with 0.5 m of clear floor round it, searching rings 0.25 m apart. A free home spot is returned unchanged.
+ */
+export function freeSpawn(shell: WorldShell, entities: readonly WorldEntity[], home: PlayerPose): PlayerPose {
+    const blocks = footprints({ entities } as WorldSpec), walls = roomWalls({ entities } as WorldSpec), b = walkBounds(shell);
+    const hit = (x: number, z: number, pad: number): boolean => x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ
+        || blocks.some(f => inside(f, x, z, pad)) || walls.some(r => x > r.minX - pad && x < r.maxX + pad && z > r.minZ - pad && z < r.maxZ + pad);
+    if (!hit(home.x, home.z, 0)) return home;
+    for (let ring = 1; ring <= 40; ring++) {
+        const r = ring * 0.25, n = Math.max(8, Math.round(2 * Math.PI * r / 0.25));
+        for (let i = 0; i < n; i++) {
+            const a = (i / n) * 2 * Math.PI, x = Math.round((home.x + Math.sin(a) * r) * 1000) / 1000, z = Math.round((home.z - Math.cos(a) * r) * 1000) / 1000;
+            if (!hit(x, z, 0.5)) return { ...home, x, z };
+        }
+    }
+    return home;
 }
 /**
  * w3:look (6) — open-world spawn: stand ~9 m out from the doorway nearest the world centre, facing into it,

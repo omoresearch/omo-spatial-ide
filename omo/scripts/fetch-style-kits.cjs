@@ -11,7 +11,7 @@
  *   node scripts/fetch-style-kits.cjs                  copy + verify (source: --from, OMO_SKY_LAB, or the default lab path)
  *   node scripts/fetch-style-kits.cjs --check          verify the installed kits only (exit 1 when missing/stale)
  *   node scripts/fetch-style-kits.cjs --lock           rewrite style-kits.lock.json from the source (maintainers)
- *   options: --from <baked-render dir>  --kits <dest dir>  --json
+ *   options: --from <baked-render dir>  --modules-from <room modules dir>  --kits <dest dir>  --json
  */
 'use strict';
 const fs = require('node:fs');
@@ -80,6 +80,20 @@ function main() {
         say({ ok: !problems.length, kits: kitsDir, files: Object.values(lock.kits).reduce((n, k) => n + Object.keys(k.files).length, 0), problems: problems.slice(0, 20) });
         process.exit(problems.length ? 1 : 0);
     }
+    // space:rooms C — the baked room modules (library / lounge / studio) install from a modules folder (--modules-from:
+    // <dir>/<id>/ as exported by modules-src/bake_module.sh), checked against the lock's 'modules' entry.
+    const modulesFrom = arg('--modules-from') || process.env.OMO_ROOM_MODULES;
+    if (modulesFrom) {
+        const lock = readLock(); const want = lock?.kits?.modules?.files ?? {};
+        let copied = 0;
+        for (const [rel, w] of Object.entries(want)) {
+            const src = path.join(path.resolve(modulesFrom), rel), dest = path.join(kitsDir, 'modules', rel);
+            if (fs.existsSync(dest) && fs.statSync(dest).size === w.size && sha256(dest) === w.sha256) continue;
+            if (!fs.existsSync(src) || sha256(src) !== w.sha256) throw new Error(`room module ${rel} missing or not the locked file in ${modulesFrom}`);
+            fs.mkdirSync(path.dirname(dest), { recursive: true }); fs.copyFileSync(src, dest); copied++;
+        }
+        if (!arg('--from') && !process.env.OMO_SKY_LAB) { const problems = verify(kitsDir, lock); say({ ok: !problems.length, kits: kitsDir, modulesCopied: copied, problems: problems.slice(0, 20) }); process.exit(problems.length ? 1 : 0); }
+    }
     const lab = path.resolve(arg('--from') || process.env.OMO_SKY_LAB || DEFAULT_LAB);
     if (!fs.existsSync(path.join(lab, 'baked', 'room.glb'))) {
         say({ ok: false, error: `no baked kit at ${lab} (pass --from <sky lab baked-render dir> or set OMO_SKY_LAB)` }); process.exit(1);
@@ -92,6 +106,7 @@ function main() {
     if (has('--lock')) {
         const lock = { note: 'sky:merge style-kit assets. Installed (not committed) by scripts/fetch-style-kits.cjs into omo/kits/.', license: 'Baked shell: Omo (made in Blender for this kit). Props: CC0 Poly Haven.', kits: { [KIT]: { files: {} } } };
         for (const [rel, src] of files) lock.kits[KIT].files[rel] = { size: fs.statSync(src).size, sha256: sha256(src) };
+        const old = readLock(); if (old?.kits?.modules) lock.kits.modules = old.kits.modules; // space:rooms C — keep the room modules
         fs.writeFileSync(LOCK, JSON.stringify(lock, null, 1) + '\n');
         say({ ok: true, wrote: path.relative(ROOT, LOCK), files: files.length });
         return;

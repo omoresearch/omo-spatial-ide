@@ -23,6 +23,8 @@ import { applyWorldOps, roomRect, ROOM_MIN, ROOM_MAX } from '../common/world-mod
 import { BuildLayer, GhostSpec, rendererApi, hasWorldRenderer, threeOf } from './build-scene';
 import { PaletteId, paletteItem, makeEntity, placement, footprint, normalizeRotation, defaultLinkTarget } from './build-catalog';
 import { growFor, roomFromDrag, quarterTurn, roomWalls, polygonHitsWalls, shrinkProblem, shellSizeOps } from './build-room'; // w3:build
+import { autoArrange, sharedRoomRefusal } from '../common/auto-arrange'; /* space:arrange B */
+import { readPins, writePins } from './space-pins'; /* space:arrange B */
 
 export type BuildTool = 'select' | 'place' | 'move' | 'link';
 export interface BuildState {
@@ -363,6 +365,38 @@ export class BuildMode {
         else this.warn(result.error);
     }
     discard(): void { const store = this.store; if (!store?.proposal) return; store.discard(); this.focusCanvas(); this.note('Changes discarded. The world is as it was.'); }
+    // ------------------------------------------------------------------ space:arrange B
+    /** Pinned ids of this world (local to this device; auto-arrange never moves them). */
+    pins(): ReadonlySet<string> { const store = this.store; return store ? readPins(store.key) : new Set(); }
+    isPinned(id: string): boolean { return this.pins().has(id); }
+    setPinned(id: string, pinned: boolean): void {
+        const store = this.store; if (!store) return;
+        const pins = new Set(readPins(store.key)); if (pinned) pins.add(id); else pins.delete(id);
+        writePins(store.key, pins); this.note(pinned ? `${entityTitle(this.entity(id)!)} is pinned. Auto-arrange leaves it where it is.` : `${entityTitle(this.entity(id)!)} is no longer pinned.`);
+    }
+    /**
+     * One click: lay the world out with clear walkways and APPLY it as one change, so one Undo (Ctrl+Z) puts every
+     * thing back. Locked desks and pinned things stay. Refused while another change is pending.
+     */
+    autoArrange(): { ok: boolean; message: string } {
+        const store = this.store;
+        if (!store) return { ok: false, message: 'Create your room first.' };
+        if (store.proposal) { const message = 'Apply or discard the pending change first.'; this.warn(message); return { ok: false, message }; }
+        const plan = autoArrange(store.world, { pinned: this.pins() });
+        if (!plan.ok) { this.warn(plan.error); return { ok: false, message: plan.error }; }
+        if (!plan.ops.length) { const message = 'Already tidy: every desk and screen has a clear walkway.'; this.note(message); return { ok: true, message }; }
+        const refusal = sharedRoomRefusal(plan.ops, store.remoteActive); // the room server takes at most 64 ops per change
+        if (refusal) { this.warn(refusal); return { ok: false, message: refusal }; }
+        const proposed = store.propose({ source: 'build-mode', summary: 'Auto-arrange', ops: plan.ops });
+        if (!proposed.ok) { this.warn(friendly(proposed.error, this.preview())); return { ok: false, message: proposed.error }; }
+        const applied = store.apply();
+        if (!applied.ok) { store.discard(); this.warn(applied.error); return { ok: false, message: applied.error }; }
+        // Shared room: apply() only sent it; the room server's answer (or its refusal) arrives as a store change.
+        const message = store.remoteActive ? `Auto-arrange sent to the shared room: ${plan.summary} When it lands, Ctrl+Z puts everything back.` : `Auto-arranged: ${plan.summary} Ctrl+Z puts everything back.`;
+        this.note(message);
+        return { ok: true, message };
+    }
+
     undo(): void {
         const store = this.store; if (!store) return;
         if (store.proposal) { store.dropLastStep(); this.note('Removed the last unapplied step.'); return; }
@@ -393,6 +427,7 @@ export class BuildMode {
         if (k === 'm' && !event.shiftKey) { this.startMove(); return true; }
         if (k === 'k' && !event.shiftKey) { this.linkTool(); return true; }
         if (k === 'v' && !event.shiftKey) { this.selectTool(); return true; }
+        if (k === 'a' && event.shiftKey) { if (!event.repeat) this.autoArrange(); return true; } /* space:arrange B */
         if (k === 'enter' && !event.shiftKey && this.state.selected && this.entity(this.state.selected)?.kind === 'station') { this.openSetup(); return true; }
         return false;
     }

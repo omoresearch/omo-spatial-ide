@@ -84,6 +84,18 @@ function loadRooms() {
   try { return require('../src/browser/world-scene-rooms.ts'); } finally { Module._extensions['.ts'] = originalTsLoader; Module._resolveFilename = originalResolve; }
 }
 const luminance = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+// The colour a surface shows: material colour x its map's albedo. beauty r3 (2): the herringbone map IS the albedo (the
+// penthouse parquet, world-look OAK_ALBEDO, sRGB) and its material colour is white, so material.color alone reads white.
+function seenColour(m) {
+  if (m.userData.look !== 'floor.herringbone') return m.color;
+  const look = loadLook(), c = m.color.clone(), a = new look.THREE.Color().setRGB(look.OAK_ALBEDO.r, look.OAK_ALBEDO.g, look.OAK_ALBEDO.b, look.THREE.SRGBColorSpace);
+  return c.multiply(a);
+}
+function loadLook() {
+  Module._extensions['.ts'] = (module, filename) => module._compile(typescript.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: typescript.ModuleKind.CommonJS, target: typescript.ScriptTarget.ES2020 }, fileName: filename }).outputText, filename);
+  Module._resolveFilename = function (request, parent, ...rest) { try { return originalResolve.call(this, request, parent, ...rest); } catch (error) { if (request.startsWith('.')) return originalResolve.call(this, request + '.ts', parent, ...rest); throw error; } };
+  try { return { ...require('../src/browser/world-look.ts'), THREE: require('three') }; } finally { Module._extensions['.ts'] = originalTsLoader; Module._resolveFilename = originalResolve; }
+}
 function meshes(root) { const out = []; root.traverse(n => { if (n.isMesh) out.push(n); }); return out; }
 
 test('room walls are light and contrast with the room floor and the open ground', () => {
@@ -96,7 +108,8 @@ test('room walls are light and contrast with the room floor and the open ground'
     const floor = meshes(built.root).find(m => m.userData.part === 'floor');
     assert.ok(floor, `${theme}: room floor tagged`);
     assert.ok(wallL > 0.45, `${theme}: walls are light (${wallL.toFixed(2)})`);
-    assert.ok(wallL - luminance(floor.material.color) > 0.15, `${theme}: walls stand out from the floor`);
+    const floorL = luminance(seenColour(floor.material));
+    assert.ok(wallL - floorL > 0.15, `${theme}: walls stand out from the floor (wall ${wallL.toFixed(2)}, floor ${floorL.toFixed(2)})`);
   }
 });
 

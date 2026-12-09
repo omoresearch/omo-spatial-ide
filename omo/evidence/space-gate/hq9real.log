@@ -1,0 +1,26 @@
+PASS The rail shows HQ + Library, Lounge, Studio — ["hq","floor-library","floor-lounge","floor-studio"]
+PASS The penthouse kit stays on with floors — "skyline-penthouse"
+PASS All 3 floors have their baked module loaded — {"rooms":3,"wanted":3,"ready":["floor-library:library","floor-lounge:lounge","floor-studio:studio"],"errors":[],"force":null}
+PASS library: the glide lands on the floor — "floor-library"
+PASS library: side-by-side written — ""
+PASS lounge: the glide lands on the floor — "floor-lounge"
+PASS lounge: side-by-side written — ""
+PASS studio: the glide lands on the floor — "floor-studio"
+PASS studio: side-by-side written — ""
+PASS 9 floors on the rail (HQ + 9) — ["hq","floor-library","floor-lounge","floor-studio","floor-studio-2","floor-library-2","floor-lounge-2","floor-studio-3","floor-library-3","floor-lounge-3"]
+PASS every floor is 16 x 12 m — [["floor-library",16,12],["floor-lounge",16,12],["floor-studio",16,12],["floor-studio-2",16,12],["floor-library-2",16,12],["floor-lounge-2",16,12],["floor-studio-3",16,12],["floor-library-3",16,12],["floor-lounge-3",16,12]]
+Ctrl+0  hq                    60 fps   735972 tris
+Ctrl+1  floor-library         60 fps   167570 tris
+Ctrl+2  floor-lounge          60 fps   111699 tris
+Ctrl+3  floor-studio          60 fps    94414 tris
+Ctrl+4  floor-studio-2        60 fps    94366 tris
+Ctrl+5  floor-library-2       60 fps   167570 tris
+Ctrl+6  floor-lounge-2        60 fps   111655 tris
+Ctrl+7  floor-studio-3        60 fps    94414 tris
+Ctrl+8  floor-library-3       60 fps   167570 tris
+Ctrl+9  floor-lounge-3        60 fps   111655 tris
+PASS Ctrl+0..9 lands on each rail entry — [["hq","hq"],["floor-library","floor-library"],["floor-lounge","floor-lounge"],["floor-studio","floor-studio"],["floor-studio-2","floor-studio-2"],["floor-library-2","floor-library-2"],["floor-lounge-2","floor-lounge-2"],["floor-studio-3","floor-studio-3"],["floor-library-3","floor-library-3"],["floor-lounge-3","floor-lounge-3"]]
+PASS triangles per floor do not grow with the number of floors (last 3 within 10% of first 3) — {"first":[167570,111699,94414],"last":[94414,167570,111655]}
+PASS fps >= 50 on every floor (Linux GPU) — [60,60,60,60,60,60,60,60,60,60]
+PASS no page errors — []
+15/15 checks passed

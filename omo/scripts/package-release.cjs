@@ -161,7 +161,7 @@ const PAYLOAD_REQUIRED = [
     'server/vendor/player-state.cjs', 'server/node_modules/ws/index.js'
 ];
 /** mac-kits: kit files a release package must carry when OMO_REQUIRE_KITS=1. */
-const KITS_REQUIRED = ['kits/skyline-penthouse/room.glb', 'kits/skyline-penthouse/props.json', 'style-kits.lock.json'];
+const KITS_REQUIRED = ['kits/skyline-penthouse/room.glb', 'kits/skyline-penthouse/props.json', 'style-kits.lock.json', ...['library', 'lounge', 'studio'].flatMap(m => [`kits/modules/${m}/room.glb`, `kits/modules/${m}/module.json`])]; // space:rooms C — HQ floors need the room modules
 function verifyPayload(stage) {
     const missing = PAYLOAD_REQUIRED.filter(rel => !fs.existsSync(path.join(stage, rel)));
     if (missing.length) throw new Error(`Package payload incomplete: ${missing.join(', ')}`);
