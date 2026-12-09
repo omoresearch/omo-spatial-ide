@@ -409,6 +409,14 @@ export function diffWorlds(a: WorldSpec, b: WorldSpec): WorldOp[] {
         if (ea.label !== eb.label && eb.label) edits.push({ op: 'rename', id: ea.id, label: eb.label });
         if ((ea.kind === 'monitor-wall' || ea.kind === 'web-wall') && (eb.kind === ea.kind) && (ea.width !== eb.width || ea.height !== eb.height || ea.elevation !== eb.elevation)) edits.push({ op: 'resize', id: ea.id, width: eb.width, height: eb.height, elevation: eb.elevation });
         if ((ea.kind === 'monitor-wall' && eb.kind === 'monitor-wall') || (ea.kind === 'mirror' && eb.kind === 'mirror')) if (ea.link !== eb.link) edits.push({ op: 'link', id: ea.id, to: eb.link });
+        // space:arrange — a room's size / doors / theme change is ONE reshape op (auto-arrange grows rooms), so an undo
+        // stays as small as the arrange and a shared room (64 ops) takes it. Changes no op can express are not editable().
+        if (ea.kind === 'room' && eb.kind === 'room' && (ea.width !== eb.width || ea.depth !== eb.depth || !deepEqual(ea.doors, eb.doors) || ea.theme !== eb.theme)) {
+            const reshape: WorldOp = { op: 'reshape', id: ea.id, width: eb.width, depth: eb.depth };
+            if (!deepEqual(ea.doors, eb.doors) && eb.doors) reshape.doors = [...eb.doors];
+            if (ea.theme !== eb.theme && eb.theme) reshape.theme = eb.theme;
+            edits.push(reshape);
+        }
     }
     for (const eb of b.entities) if (!inA.has(eb.id)) adds.push({ op: 'add', entity: clone(eb) });
     // Edits on a station that is locked in both worlds are refused by applyWorldOps — that is the lock working.
@@ -424,12 +432,14 @@ export function diffWorlds(a: WorldSpec, b: WorldSpec): WorldOp[] {
     return rebuild;
 }
 function removedWithStation(mirror: WorldEntity, b: WorldSpec): boolean { return mirror.kind === 'mirror' && !b.entities.some(e => e.id === mirror.link); }
-/** Can `a` become `b` with edit ops (no op exists for web-wall home or decor kind/scale, or for clearing a label). */
+/** Can `a` become `b` with edit ops (no op exists for web-wall home, decor kind/scale, room module/floor, or for clearing a label, room doors or room theme). */
 function editable(a: WorldEntity, b: WorldEntity): boolean {
     if (a.kind !== b.kind) return false;
     if (a.label !== undefined && b.label === undefined) return false;
     if (a.kind === 'web-wall' && b.kind === 'web-wall' && a.home !== b.home) return false;
     if (a.kind === 'decor' && b.kind === 'decor' && (a.decor !== b.decor || a.scale !== b.scale)) return false;
+    // reshape sets doors/theme but cannot clear them, and no op changes a room's module or floor.
+    if (a.kind === 'room' && b.kind === 'room' && ((a.doors !== undefined && b.doors === undefined) || (a.theme !== undefined && b.theme === undefined) || a.module !== b.module || a.floor !== b.floor)) return false;
     return true;
 }
 

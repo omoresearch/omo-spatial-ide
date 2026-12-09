@@ -18,6 +18,7 @@ const kits = require('../src/common/world-style-kits.ts');
 const metrics = require('../src/browser/space-metrics.ts');
 const templates = require('../src/common/world-templates.ts');
 const planner = require('../src/browser/onboarding-planner.ts');
+const store = require('../src/browser/world-store.ts');
 Module._extensions['.ts'] = originalTs; Module._resolveFilename = originalResolve;
 
 const starters = () => [
@@ -126,6 +127,47 @@ test('a shared room refuses an arrange of more than 64 changes up front (the roo
   assert.equal(arrange.sharedRoomRefusal(r.ops.slice(0, 64), true), undefined);
   const guard = require('../../server/src/world-guard.cjs');
   assert.equal(guard.MAX_OPS, arrange.SHARED_MAX_OPS, 'kept in step with the room server');
+});
+
+test('shared-room undo of an arrange that reshapes rooms fits the room server (reshape, not remove + re-add)', () => {
+  const guard = require('../../server/src/world-guard.cjs');
+  for (const n of [22, 24]) {
+    const w = planner.planWorld(`team floor: ${n} desks, 2 monitor walls, a web wall, plants, a sofa`).world;
+    const r = arrange.autoArrange(w);
+    assert.equal(r.ok, true, r.error);
+    assert.equal(arrange.sharedRoomRefusal(r.ops, true), undefined, `${n} desks: the arrange itself is allowed in a shared room`);
+    assert.ok(r.ops.some(o => o.op === 'reshape'), `${n} desks: this world reshapes a room (the case under test)`);
+    const undo = store.diffWorlds(r.world, w);
+    assert.equal(undo.some(o => o.op === 'remove' || o.op === 'add'), false, `${n} desks: undo rebuilds entities: ${undo.filter(o => o.op === 'remove' || o.op === 'add').length}`);
+    assert.ok(undo.length <= arrange.SHARED_MAX_OPS, `${n} desks: undo needs ${undo.length} ops`);
+    assert.doesNotThrow(() => guard.sanitizeOps(undo), `${n} desks: the room server takes the undo`);
+    const back = model.applyWorldOps(r.world, undo);
+    assert.equal(back.ok, true, back.error);
+    assert.equal(store.sameWorld(back.world, w), true, `${n} desks: undo restores the world exactly`);
+  }
+});
+
+test('diffWorlds reshapes a room (size, doors, theme) and rebuilds it only when no op can express the change', () => {
+  const w = planner.planWorld('team floor: 8 desks, a sofa').world;
+  const room = w.entities.find(e => e.kind === 'room');
+  assert.ok(room, 'the plan has a room');
+  room.doors = ['front']; room.theme = 'jungle'; // both set, so the reverse is expressible too
+  const grown = JSON.parse(JSON.stringify(w));
+  const g = grown.entities.find(e => e.id === room.id);
+  g.width += 2; g.depth += 1; g.doors = ['front', 'left']; g.theme = 'station';
+  for (const [a, b] of [[w, grown], [grown, w]]) {
+    const ops = store.diffWorlds(a, b);
+    assert.deepEqual(ops.map(o => o.op), ['reshape'], JSON.stringify(ops));
+    const res = model.applyWorldOps(a, ops);
+    assert.equal(res.ok, true, res.error); assert.equal(store.sameWorld(res.world, b), true);
+  }
+  // No op clears doors/theme back to "absent" or changes module/floor: still exact, by rebuilding that room.
+  const bare = JSON.parse(JSON.stringify(w)); const br = bare.entities.find(e => e.id === room.id);
+  const dressed = JSON.parse(JSON.stringify(w)); const dr = dressed.entities.find(e => e.id === room.id);
+  delete br.doors; delete br.theme; dr.doors = ['front']; dr.theme = 'jungle'; dr.module = 'library';
+  const ops = store.diffWorlds(dressed, bare);
+  const res = model.applyWorldOps(dressed, ops);
+  assert.equal(res.ok, true, res.error); assert.equal(store.sameWorld(res.world, bare), true);
 });
 
 test('the largest world (48 desks) arranges in well under 2 s', () => {
