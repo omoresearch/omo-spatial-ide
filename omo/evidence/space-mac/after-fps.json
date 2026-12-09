@@ -1,0 +1,37 @@
+{
+ "gpu": "ANGLE (AMD, ANGLE Metal Renderer: AMD Radeon Pro 5500M, Unspecified Version)",
+ "app": "http://127.0.0.1:3290",
+ "results": [
+  {
+   "scene": "penthouse",
+   "walkFps": 60.4,
+   "stillFps": 60.2,
+   "triangles": 735972
+  },
+  {
+   "scene": "station-before",
+   "walkFps": 60.4,
+   "stillFps": 60.1,
+   "triangles": 15652
+  },
+  {
+   "scene": "station-after",
+   "walkFps": 60.2,
+   "stillFps": 60.2,
+   "triangles": 6254,
+   "arranged": true
+  },
+  {
+   "scene": "floor-library",
+   "walkFps": 60.4,
+   "stillFps": 60.2,
+   "triangles": 170842
+  },
+  {
+   "scene": "floor-studio",
+   "walkFps": 60.1,
+   "stillFps": 60.3,
+   "triangles": 188222
+  }
+ ]
+}
