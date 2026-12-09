@@ -17,7 +17,7 @@ cleanup() { [ -n "$MOUNT" ] && hdiutil detach "$MOUNT" -quiet -force >/dev/null 
 trap cleanup EXIT INT TERM
 # hdiutil on hosted macOS runners intermittently fails with exit 16 ("Resource busy", often while
 # Spotlight/diskarbitrationd still holds a fresh image). Retry each hdiutil step a few times.
-retry() { n=0; until "$@"; do rc=$?; n=$((n + 1)); [ "$n" -ge 5 ] && { echo "make-dmg: '$1 $2' failed $n times (exit $rc)" >&2; return "$rc"; }; echo "make-dmg: '$1 $2' exit $rc, retry $n/4" >&2; sleep $((n * 5)); done; }
+retry() { n=0; until "$@"; do rc=$?; n=$((n + 1)); [ "$n" -ge 5 ] && { echo "make-dmg: '$*' failed $n times (exit $rc)" >&2; return "$rc"; }; echo "make-dmg: '$*' exit $rc, try $((n + 1))/5" >&2; sleep $((n * 5)); done; }
 
 SRC="$WORK/src"
 mkdir -p "$SRC"
@@ -27,8 +27,12 @@ ln -s /Applications "$SRC/Applications"
 
 # Read-write image first (so Finder can store the window layout), then compress to UDZO.
 SIZE_MB=$(( $(du -sm "$SRC" | cut -f1) + 200 ))
-retry hdiutil create -quiet -srcfolder "$SRC" -volname "$VOLNAME" -fs HFS+ -format UDRW -size "${SIZE_MB}m" "$WORK/rw.dmg"
-MOUNT="$(hdiutil attach "$WORK/rw.dmg" -readwrite -noverify -noautoopen -nobrowse | awk -F'\t' '/\/Volumes\//{print $NF; exit}')"
+# A failed try can leave a partial rw.dmg, and create will not overwrite it: remove it before every try.
+create_rw() { rm -f "$WORK/rw.dmg"; hdiutil create -quiet -srcfolder "$SRC" -volname "$VOLNAME" -fs HFS+ -format UDRW -size "${SIZE_MB}m" "$WORK/rw.dmg"; }
+retry create_rw
+attach_rw() { hdiutil attach "$WORK/rw.dmg" -readwrite -noverify -noautoopen -nobrowse > "$WORK/attach.txt"; }
+retry attach_rw
+MOUNT="$(awk -F'\t' '/\/Volumes\//{print $NF; exit}' "$WORK/attach.txt")"
 [ -n "$MOUNT" ] || { echo "make-dmg: could not mount the image" >&2; exit 1; }
 if [ "${CI:-}" != true ] && command -v osascript >/dev/null 2>&1; then
     osascript <<EOF >/dev/null 2>&1 || echo "make-dmg: Finder layout skipped" >&2
