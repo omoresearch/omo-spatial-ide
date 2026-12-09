@@ -4,7 +4,7 @@
 # Usage: ./bake_module.sh <id> [samples=128] [lightmap=2048]   (one Blender job at a time; launch via systemd-run, Nice=10)
 # Output: work/<id>/baked/ (staging) -> ../kits/modules/<id>/ (the kit; replaced in one move only when every step passed)
 set -e; cd "$(dirname "$0")"
-ID=$1; S=${2:-128}; LM=${3:-2048}; B=/home/harry/.local/bin/blender
+ID=$1; S=${2:-128}; LM=${3:-2048}; B=${BLENDER:-blender}
 W=work/$ID; O=$(realpath -m $W/baked); KIT=$(realpath -m ../kits/modules/$ID)
 [ -f $W/scene.blend ] || { echo "NO SCENE $W/scene.blend"; exit 1; }
 rm -rf "$O"; mkdir -p "$O"

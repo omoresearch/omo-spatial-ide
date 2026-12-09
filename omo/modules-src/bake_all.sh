@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build + bake + export the given modules, one Blender job at a time; deletes raw intermediates after export.
 # Launch durably: systemd-run --user --unit=omo-mod-bakeall --property=Nice=10 --working-directory=$PWD ./bake_all.sh lounge library studio
-cd "$(dirname "$0")"; B=/home/harry/.local/bin/blender
+cd "$(dirname "$0")"; B=${BLENDER:-blender}
 for id in "$@"; do
   $B -b --factory-startup -P build_module.py -- $id > logs/build_${id}_ship.log 2>&1
   grep -q "BUILD OK" logs/build_${id}_ship.log || { echo "BUILD FAILED $id"; exit 1; }

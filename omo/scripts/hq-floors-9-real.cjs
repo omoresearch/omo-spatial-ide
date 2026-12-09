@@ -26,7 +26,7 @@ const check = (name, pass, detail) => { checks.push({ name, pass: !!pass, detail
     const project = path.join(S, 'hq'); fs.mkdirSync(project); fs.writeFileSync(path.join(project, 'README.md'), '# hq\n');
     const bin = path.join(S, 'bin'); fs.mkdirSync(bin);
     for (const k of ['hermes', 'claude', 'codex']) { fs.writeFileSync(path.join(bin, k), '#!/usr/bin/python3\nimport sys\nprint("FIXTURE", flush=True)\nfor l in sys.stdin: pass\n'); fs.chmodSync(path.join(bin, k), 0o755); }
-    const socket = `omo-hq-${PORT}`, tmux = '/home/harry/.local/share/omo/bin/tmux';
+    const socket = `omo-hq-${PORT}`, tmux = process.env.OMO_SPATIAL_TMUX || path.join(os.homedir(), '.local/share/omo/bin/tmux');
     const env = { ...process.env, THEIA_CONFIG_DIR: path.join(S, 'theia'), OMO_SPATIAL_DATA: path.join(S, 'data'), OMO_SPATIAL_TMUX_SOCKET: socket,
         OMO_SPATIAL_TMUX: tmux, PATH: `${path.dirname(tmux)}:${process.env.PATH}`,
         OMO_SPATIAL_HERMES_BIN: path.join(bin, 'hermes'), OMO_SPATIAL_CLAUDE_BIN: path.join(bin, 'claude'), OMO_SPATIAL_CODEX_BIN: path.join(bin, 'codex') };
