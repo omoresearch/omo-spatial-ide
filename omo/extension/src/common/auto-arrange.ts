@@ -19,6 +19,7 @@
 import type { Rect, RoomEntity, Transform, WallSide, WorldEntity, WorldOp, WorldShell, WorldSpec } from './world-model';
 import { applyWorldOps, roomRect, rooms, shellToFit, ROOM_MAX, SHELL_MAX } from './world-model';
 import { activeKit, kitDeskIndex, onKitWebWall, StyleKit } from './world-style-kits';
+import { walkScore, WalkScore } from './space-walk';
 import {
     allRoomWalls, blockRect, doorways, entityLocalRect, FloorPoint, plazaHome, pointRectDistance, rectGap,
     rectsOverlap, rotatedAabb, toWorldPoint, useSpotAt, walkRect
@@ -44,6 +45,7 @@ const USE_CLEAR = 0.5;
 const OFF_GAP = 0.1;
 const DESK = { halfX: 1.8, front: 1.1, back: 0.98 };
 const STEP = 0.25;
+const DEBUG = typeof process !== 'undefined' && !!process.env?.OMO_ARRANGE_DEBUG;
 
 const r3 = (n: number): number => Math.round(n * 1000) / 1000;
 const normA = (a: number): number => { let r = a; while (r > Math.PI + 1e-9) r -= 2 * Math.PI; while (r <= -Math.PI + 1e-9) r += 2 * Math.PI; return Math.abs(r) < 1e-12 ? 0 : r; };
@@ -100,7 +102,7 @@ function fits(ctx: Ctx, placed: readonly Placed[], e: WorldEntity, t: Transform)
     if (r.minX < B.minX - FLUSH || r.maxX > B.maxX + FLUSH || r.minZ < B.minZ - FLUSH || r.maxZ > B.maxZ + FLUSH) return undefined;
     if (!p.off) {
         // Against a wall, or a full walkway away from it: never a narrow slot along a wall.
-        for (const gap of [r.minX - I.minX, I.maxX - r.maxX, r.minZ - I.minZ, I.maxZ - r.maxZ]) if (gap > FLUSH && gap < ctx.wk - 1e-6) return undefined;
+        for (const gap of [r.minX - I.minX, I.maxX - r.maxX, r.minZ - I.minZ, I.maxZ - r.maxZ]) if (gap > FLUSH + 1e-6 && gap < ctx.wk - 1e-6) return undefined;
     }
     for (const o of others) {
         const g = rectGap(r, o.rect);
@@ -142,7 +144,7 @@ interface AreaResult { moves: Map<string, Transform>; failed: WorldEntity[]; pla
  * Lay out the movable things of one area. `keepFirst`: try the current spot first (kit worlds and open ground:
  * fewest moves). Fixed things are already in ctx.fixed.
  */
-interface LayoutOpts { keepFirst: boolean; extraSpots?: (e: WorldEntity) => Transform[]; cols?: number; extra?: number }
+interface LayoutOpts { keepFirst: boolean; extraSpots?: (e: WorldEntity) => Transform[]; cols?: number; extra?: number; /** extra clear width (m) down the middle, the spawn's straight line to the screens */ aisle?: number }
 function layoutArea(f: Frame, ctx: Ctx, movable: readonly WorldEntity[], opts: LayoutOpts): AreaResult {
     const moves = new Map<string, Transform>(), failed: WorldEntity[] = [], placed: Placed[] = [];
     const tryAt = (e: WorldEntity, candidates: Iterable<Transform>): boolean => {
@@ -179,7 +181,7 @@ function layoutArea(f: Frame, ctx: Ctx, movable: readonly WorldEntity[], opts: L
     const pitchX = DESK.halfX * 2 + ctx.wk + extra, pitchZ = DESK.front + DESK.back + ctx.wk + extra;
     const sideBand = sides.length ? 0.8 : 0;
     const usable = f.L.maxX - f.L.minX - 2 * (ctx.wk + sideBand);
-    const maxCols = Math.max(0, Math.floor((usable + ctx.wk + extra) / pitchX + 1e-9));
+    const maxCols = Math.max(0, Math.floor((usable + ctx.wk + extra - (opts.aisle ?? 0)) / pitchX + 1e-9));
     if (desks.length) {
         const cols = Math.min(opts.cols ?? deskColumns(desks.length), maxCols);
         let queue: WorldEntity[] = [...desks];
@@ -188,7 +190,11 @@ function layoutArea(f: Frame, ctx: Ctx, movable: readonly WorldEntity[], opts: L
             if (z + DESK.back > f.L.maxZ) break;
             const k = Math.min(cols, queue.length);
             const rest: WorldEntity[] = [];
-            const slots = Array.from({ length: k }, (_, c) => atFrame(f, { lx: r3((c - (k - 1) / 2) * pitchX), lz: r3(z), lr: 0 }));
+            const aisle = opts.aisle ?? 0, nl = Math.ceil(k / 2);
+            const xs = aisle > 0 && k > 1
+                ? Array.from({ length: k }, (_, c) => c < nl ? -(aisle / 2 + DESK.halfX + ctx.wk / 2 + (nl - 1 - c) * pitchX) : aisle / 2 + DESK.halfX + ctx.wk / 2 + (c - nl) * pitchX)
+                : Array.from({ length: k }, (_, c) => (c - (k - 1) / 2) * pitchX);
+            const slots = xs.map(lx => atFrame(f, { lx: r3(lx), lz: r3(z), lr: 0 }));
             let si = 0;
             for (const d of queue) {
                 let ok = false;
@@ -270,67 +276,132 @@ function opsSummary(ops: readonly WorldOp[], before: WorldSpec, after: WorldSpec
     return s;
 }
 
+/** One pass of the planner: the arranged world (validated), or an error. */
+function arrangeOnce(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk: number): { world: WorldSpec; left: string[] } | { error: string } {
+    const kit = activeKit(world);
+    const before = walkScore(world);
+    let plan: Plan;
+    if (kit) plan = arrangeKit(world, kit, isFixed, wk);
+    else if (rooms(world).length) plan = arrangeRooms(world, isFixed, wk, before);
+    else plan = arrangeShell(world, isFixed, wk, before.stuck);
+    if ('error' in plan) return plan;
+    const next = movedWorld(world, plan.shell, plan.moves, plan.reshapes);
+    const ops = diffOps(world, next, isFixed);
+    if (!ops.length) return { world, left: plan.left };
+    const applied = applyWorldOps(world, ops);
+    return applied.ok ? { world: { ...applied.world, revision: world.revision }, left: plan.left } : { error: `Auto-arrange made an invalid change: ${applied.error}` };
+}
+
+/** Ops that turn `from` into `to` (shell size, room shapes, moves). Fixed things are never touched. */
+function diffOps(from: WorldSpec, to: WorldSpec, isFixed: (e: WorldEntity) => boolean): WorldOp[] {
+    const ops: WorldOp[] = [];
+    if (to.shell.width !== from.shell.width || to.shell.depth !== from.shell.depth) ops.push({ op: 'shell', shell: { width: to.shell.width, depth: to.shell.depth } });
+    for (const e of from.entities) {
+        if (isFixed(e)) continue;
+        const n = to.entities.find(x => x.id === e.id); if (!n) continue;
+        if (e.kind === 'room' && n.kind === 'room') {
+            const doorsChanged = JSON.stringify(n.doors ?? ['front']) !== JSON.stringify(e.doors ?? ['front']);
+            if (n.width !== e.width || n.depth !== e.depth || doorsChanged) ops.push({ op: 'reshape', id: e.id, width: n.width, depth: n.depth, ...(doorsChanged ? { doors: [...(n.doors ?? ['front'])] } : {}) });
+        }
+        if (!sameT(n.transform, e.transform)) ops.push({ op: 'move', id: e.id, transform: { ...n.transform } });
+    }
+    return ops;
+}
+
 /** One-click auto-arrange. See the file header for the rules. */
 export function autoArrange(world: WorldSpec, opts: ArrangeOptions = {}): ArrangeResult {
     const wk = opts.walkway ?? DEFAULT_WALKWAY;
     if (!(wk >= 0 && wk <= 5)) return { ok: false, error: 'The walkway must be between 0 and 5 m.' };
     const pinned = opts.pinned ?? new Set<string>();
     const isFixed = (e: WorldEntity): boolean => pinned.has(e.id) || (e.kind === 'station' && e.station.locked);
-    const kit = activeKit(world);
-    let plan: { shell: WorldShell; moves: Map<string, Transform>; reshapes: Map<string, { width: number; depth: number }>; left: string[] } | { error: string };
-    if (kit) plan = arrangeKit(world, kit, isFixed, wk);
-    else if (rooms(world).length) plan = arrangeRooms(world, isFixed, wk);
-    else plan = arrangeShell(world, isFixed, wk);
-    if ('error' in plan) return { ok: false, error: plan.error };
-    const ops: WorldOp[] = [];
-    if (plan.shell.width !== world.shell.width || plan.shell.depth !== world.shell.depth) ops.push({ op: 'shell', shell: { width: plan.shell.width, depth: plan.shell.depth } });
-    for (const e of world.entities) {
-        if (isFixed(e)) continue;
-        const shape = plan.reshapes.get(e.id);
-        if (e.kind === 'room' && shape && (shape.width !== e.width || shape.depth !== e.depth)) ops.push({ op: 'reshape', id: e.id, width: shape.width, depth: shape.depth });
-        const t = plan.moves.get(e.id);
-        if (t && !sameT(t, e.transform)) ops.push({ op: 'move', id: e.id, transform: t });
+    // Arrange until nothing changes (at most 4 passes), so arranging an arranged world is a no-op (rule g).
+    let cur = world, left: string[] = [];
+    for (let pass = 0; pass < 4; pass++) {
+        const r = arrangeOnce(cur, isFixed, wk);
+        if ('error' in r) { if (pass === 0) return { ok: false, error: r.error }; break; }
+        left = r.left;
+        if (r.world === cur) break;
+        cur = r.world;
     }
+    const ops = diffOps(world, cur, isFixed);
     const applied = ops.length ? applyWorldOps(world, ops) : { ok: true as const, world };
     if (!applied.ok) return { ok: false, error: `Auto-arrange made an invalid change: ${applied.error}` };
-    return { ok: true, world: applied.world, ops, summary: opsSummary(ops, world, applied.world, plan.left, wk) };
+    return { ok: true, world: applied.world, ops, summary: opsSummary(ops, world, applied.world, left, wk) };
 }
 
-type Plan = { shell: WorldShell; moves: Map<string, Transform>; reshapes: Map<string, { width: number; depth: number }>; left: string[] } | { error: string };
+type Plan = { shell: WorldShell; moves: Map<string, Transform>; reshapes: Map<string, { width: number; depth: number; doors?: WallSide[] }>; left: string[] } | { error: string };
 
-/** A walled (or open, room-less) shell: tidy rows, growing the shell until everything fits. */
-function arrangeShell(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk: number): Plan {
+/** Free-movement target: the share of random straight walks that never get stuck (space-metrics freedom). */
+export const FREEDOM_TARGET = 0.86;
+interface Scored { shell: WorldShell; moves: Map<string, Transform>; score: WalkScore }
+/** Better = everything reachable, then no more stuck points than before, then the free-movement target on the smallest floor. */
+function better(a: Scored, b: Scored | undefined, stuckBefore: number): boolean {
+    if (!b) return true;
+    const key = (c: Scored): number[] => {
+        const pass = c.score.unreached === 0 && c.score.stuck <= stuckBefore && c.score.freedom >= FREEDOM_TARGET;
+        return [c.score.unreached, c.score.stuck <= stuckBefore ? 0 : 1, pass ? 0 : 1, pass ? c.shell.width * c.shell.depth : -c.score.freedom, -c.score.freedom, c.score.stuck];
+    };
+    const ka = key(a), kb = key(b);
+    for (let i = 0; i < ka.length; i++) if (Math.abs(ka[i] - kb[i]) > 1e-9) return ka[i] < kb[i];
+    return false;
+}
+
+/** A walled (or open, room-less) shell: tidy rows, growing the shell until everything fits; the best of a few spacings. */
+function arrangeShell(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk: number, stuckBefore: number): Plan {
     const fixedEntities = world.entities.filter(isFixed);
     const movable = world.entities.filter(e => !isFixed(e) && e.kind !== 'room' && !!entityLocalRect(e));
-    const desks = movable.filter(e => e.kind === 'station').length, cols = Math.max(1, deskColumns(desks)), rows = desks ? Math.ceil(desks / cols) : 0;
-    const screensW = movable.filter(isScreen).reduce((s, e) => s + halfLenOf(e) * 2 + 0.4, 0);
-    const sideBand = movable.some(isSideScreen) ? 0.8 : 0;
-    const needW = Math.max(desks ? cols * 3.6 + (cols - 1) * wk + 2 * wk + 2 * sideBand + 1 : 0, screensW + 1);
-    const inner = rows ? (movable.some(isScreen) ? 1.38 : 0) + rows * 2.08 + (rows - 1) * wk + wk : 0;
-    const needD = rows ? Math.max(inner + 4.1, 2 * (inner - 0.9)) : 0;
-    let shell: WorldShell = { ...world.shell };
-    const grow = (w: number, d: number): boolean => {
-        const fit = shellToFit(shell, { x: w / 2, z: d / 2 }, 0);
-        if (!fit) return true;
-        if (fit.capped) return false;
-        shell = { ...shell, width: fit.width + (fit.width % 2), depth: fit.depth + (fit.depth % 2) };
-        if (shell.width > SHELL_MAX || shell.depth > SHELL_MAX) return false;
-        return true;
-    };
-    if (!grow(needW, needD)) return { error: 'The world cannot grow enough to fit everything.' };
-    for (let attempt = 0; attempt < 60; attempt++) {
-        const f = shellFrame(shell), interior = walkRect(shell);
-        const fixed = fixedEntities.map(e => placedOf(e, e.transform, interior)).filter((p): p is Placed => !!p);
-        const ctx: Ctx = { interior, bounds: shellRect(shell), fixed, spawn: classicSpawn(shell), zones: [], wk };
-        const res = layoutArea(f, ctx, movable, { keepFirst: false });
-        if (!res.failed.length) return { shell, moves: res.moves, reshapes: new Map(), left: [] };
-        const ok = attempt % 2 === 0 ? grow(shell.width, shell.depth + 2) : grow(shell.width + 2, shell.depth);
-        if (!ok) break;
+    const nDesks = movable.filter(e => e.kind === 'station').length;
+    const colOptions = [...new Set([deskColumns(nDesks), ...[1, 2, 3, 4, 5, 6].filter(c => c <= nDesks)])].filter(c => c > 0);
+    if (!colOptions.length) colOptions.push(1);
+    let best: Scored | undefined;
+    for (const aisle of [0, 1.6, 3]) for (const extra of [0, 0.6, 1.2, 2, 3]) for (const cols of colOptions) {
+        if (aisle && cols < 2) continue;
+        const rows = nDesks ? Math.ceil(nDesks / cols) : 0;
+        const screensW = movable.filter(isScreen).reduce((s, e) => s + halfLenOf(e) * 2 + 0.4, 0);
+        const sideBand = movable.some(isSideScreen) ? 0.8 : 0;
+        const needW = Math.max(nDesks ? cols * 3.6 + (cols - 1) * (wk + extra) + aisle + 2 * wk + 2 * sideBand + 1 : 0, screensW + 1);
+        const inner = rows ? (movable.some(isScreen) ? 1.38 : 0) + rows * 2.08 + (rows - 1) * (wk + extra) + wk : 0;
+        const needD = rows ? Math.max(inner + 4.1, 2 * (inner - 0.9)) : 0;
+        let shell: WorldShell = { ...world.shell };
+        const grow = (w: number, d: number): boolean => {
+            const fit = shellToFit(shell, { x: w / 2, z: d / 2 }, 0);
+            if (!fit) return true;
+            if (fit.capped) return false;
+            shell = { ...shell, width: fit.width + (fit.width % 2), depth: fit.depth + (fit.depth % 2) };
+            return shell.width <= SHELL_MAX && shell.depth <= SHELL_MAX;
+        };
+        if (!grow(needW, needD)) continue;
+        for (let attempt = 0; attempt < 40; attempt++) {
+            const f = shellFrame(shell), interior = walkRect(shell);
+            const fixed = fixedEntities.map(e => placedOf(e, e.transform, interior)).filter((p): p is Placed => !!p);
+            const ctx: Ctx = { interior, bounds: shellRect(shell), fixed, spawn: classicSpawn(shell), zones: [], wk };
+            const res = layoutArea(f, ctx, movable, { keepFirst: false, cols, extra, aisle });
+            if (!res.failed.length) {
+                const next = movedWorld(world, shell, res.moves);
+                const cand: Scored = { shell, moves: res.moves, score: walkScore(next) };
+                if (better(cand, best, stuckBefore)) best = cand;
+                break;
+            }
+            const ok = attempt % 2 === 0 ? grow(shell.width, shell.depth + 2) : grow(shell.width + 2, shell.depth);
+            if (!ok) break;
+        }
     }
-    return { error: 'Not everything fits with clear walkways, even in the largest world.' };
+    if (!best) return { error: 'Not everything fits with clear walkways, even in the largest world.' };
+    return { shell: best.shell, moves: best.moves, reshapes: new Map(), left: [] };
 }
 
-/** A style-kit world: the shell and the kit anchors stay; other things go to free kit spots (or stay). */
+/** The world with `moves` applied and the shell resized (no validation: only for scoring). */
+function movedWorld(world: WorldSpec, shell: WorldShell, moves: ReadonlyMap<string, Transform>, reshapes?: ReadonlyMap<string, { width: number; depth: number; doors?: WallSide[] }>): WorldSpec {
+    return {
+        ...world, shell: { ...world.shell, width: shell.width, depth: shell.depth },
+        entities: world.entities.map(e => {
+            const t = moves.get(e.id), shape = e.kind === 'room' ? reshapes?.get(e.id) : undefined;
+            return t || shape ? { ...e, ...(shape ?? {}), transform: t ? { ...t } : e.transform } as WorldEntity : e;
+        })
+    };
+}
+
+/** A style-kit world: the shell and the kit anchors stay; other things stay put when they keep the rules, else go to the free spot that walks best. */
 function arrangeKit(world: WorldSpec, kit: StyleKit, isFixed: (e: WorldEntity) => boolean, wk: number): Plan {
     const anchored = (e: WorldEntity): boolean => (e.kind === 'station' && kitDeskIndex(kit, e.transform) >= 0) || (e.kind === 'web-wall' && onKitWebWall(kit, e.transform));
     const interior = walkRect(world.shell), f = shellFrame(world.shell);
@@ -339,27 +410,95 @@ function arrangeKit(world: WorldSpec, kit: StyleKit, isFixed: (e: WorldEntity) =
     const fixed = [...fixedEntities.map(e => placedOf(e, e.transform, interior)).filter((p): p is Placed => !!p), ...kitBlocks];
     const movable = world.entities.filter(e => !fixedEntities.includes(e) && !!entityLocalRect(e));
     const ctx: Ctx = { interior, bounds: shellRect(world.shell), fixed, spawn: { x: kit.spawn.x, z: kit.spawn.z }, zones: [], wk };
-    const slots = (e: WorldEntity): Transform[] => e.kind === 'decor' ? kit.decorSlots.map(s => ({ x: s.x, z: s.z, rotation: 0 })) : [];
-    const res = layoutArea(f, ctx, movable, { keepFirst: true, extraSpots: slots });
-    return { shell: world.shell, moves: res.moves, reshapes: new Map(), left: res.failed.map(e => e.id) };
+    const candidates = (e: WorldEntity): Transform[] => {
+        const out: Transform[] = [];
+        if (e.kind === 'decor') out.push(...kit.decorSlots.map(sl => ({ x: sl.x, z: sl.z, rotation: 0 })));
+        const hl = halfLenOf(e), off = e.kind === 'decor' ? halfDepthOf(e) + FLUSH : undefined;
+        const spots = (['back', 'left', 'right', 'front'] as WallSide[]).flatMap((side, wi) => wallSpots(f, side, hl, off ?? screenOffset(f, side)).map(sp => ({ ...sp, wi })));
+        spots.sort((a, b) => a.d - b.d || a.wi - b.wi);
+        out.push(...spots.map(sp => atFrame(f, sp)));
+        if (e.kind === 'station') for (let z = interior.minZ + DESK.front; z <= interior.maxZ - DESK.back; z += 0.5) for (let x = interior.minX + DESK.halfX; x <= interior.maxX - DESK.halfX; x += 0.5) out.push({ x: r3(x), z: r3(z), rotation: 0 });
+        return out;
+    };
+    const moves = new Map<string, Transform>(), placed: Placed[] = [], left: string[] = [];
+    let cur = world;
+    // The kit's own decor slots are free floor its designer chose: decor on one stays when it overlaps nothing.
+    const onSlot = (e: WorldEntity, t: Transform): Placed | undefined => {
+        if (e.kind !== 'decor' || !kit.decorSlots.some(sl => Math.abs(sl.x - t.x) < 0.05 && Math.abs(sl.z - t.z) < 0.05)) return undefined;
+        const p = placedOf(e, t, interior); if (!p) return undefined;
+        if ([...fixed, ...placed].some(o => rectGap(p.rect, o.rect) < OFF_GAP || (o.use && pointRectDistance(o.use, p.rect) < USE_CLEAR))) return undefined;
+        return pointRectDistance(ctx.spawn!, p.rect) < SPAWN_CLEAR ? undefined : p;
+    };
+    for (const e of movable) {
+        const here = fits(ctx, placed, e, e.transform) ?? onSlot(e, e.transform);
+        if (DEBUG) console.log('kit', e.id, here ? 'stays' : 'moves');
+        if (here) { placed.push(here); moves.set(e.id, e.transform); continue; }
+        // Up to 48 spots that keep the rules; keep the one with the freest walking.
+        let best: { t: Transform; p: Placed; score: WalkScore } | undefined;
+        let tried = 0;
+        for (const t of candidates(e)) {
+            const p = fits(ctx, placed, e, t) ?? onSlot(e, t); if (!p) continue;
+            const score = walkScore(movedWorld(cur, cur.shell, new Map([[e.id, t]])));
+            if (!best || score.unreached < best.score.unreached || (score.unreached === best.score.unreached && (score.stuck < best.score.stuck || (score.stuck === best.score.stuck && score.freedom > best.score.freedom + 1e-9)))) best = { t, p, score };
+            if (++tried >= 48) break;
+        }
+        if (!best) { left.push(e.id); continue; }
+        placed.push(best.p); moves.set(e.id, best.t);
+        cur = movedWorld(cur, cur.shell, new Map([[e.id, best.t]]));
+    }
+    return { shell: world.shell, moves, reshapes: new Map(), left };
 }
 
 /** Street layout gap between rooms, and the open ground kept round them (as zonedArrangement). */
 const STREET_BACK = -3, STREET_FRONT = 7, ROOM_GAP = 4, OPEN_MARGIN = 10;
 
 /** A world with rooms: each room is laid out inside (growing it when needed), then the open ground round them. */
-function arrangeRooms(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk: number): Plan {
+function arrangeRooms(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk: number, before: WalkScore): Plan {
     const list = rooms(world);
     const inRoom = (t: Transform): RoomEntity | undefined => list.find(r => { const b = roomRect(r); return t.x > b.minX && t.x < b.maxX && t.z > b.minZ && t.z < b.maxZ; });
     const contents = new Map<string, WorldEntity[]>(list.map(r => [r.id, []]));
     const plaza: WorldEntity[] = [];
     for (const e of world.entities) { if (e.kind === 'room') continue; const r = inRoom(e.transform); if (r) contents.get(r.id)!.push(e); else plaza.push(e); }
     const roomFixed = (r: RoomEntity): boolean => isFixed(r) || contents.get(r.id)!.some(isFixed);
-    // 1) size every room to its contents (room-local layout; positions come later).
-    const dims = new Map<string, { width: number; depth: number }>();
+    const anyFixed = list.some(roomFixed);
+    // Doorway options: the room's own doors, or (a free room) extra doors on both sides so people can cut through.
+    const sameDoors = (r: RoomEntity): WallSide[] => [...(r.doors ?? ['front'])];
+    const sideDoors = (r: RoomEntity): WallSide[] => {
+        const own = sameDoors(r), screen = screenSide(r);
+        return (['front', 'back', 'left', 'right'] as WallSide[]).filter(d => own.includes(d) || ((d === 'left' || d === 'right') && d !== screen && screen !== 'left' && screen !== 'right'));
+    };
+    let best: (Scored & { reshapes: Map<string, { width: number; depth: number; doors: WallSide[] }>; left: string[] }) | undefined;
+    for (const doorRule of [sameDoors, sideDoors]) {
+        const interiors = roomInteriors(list, contents, r => roomFixed(r) ? sameDoors(r) : doorRule(r), isFixed, roomFixed, wk);
+        if ('error' in interiors) { if (doorRule === sameDoors) return interiors; continue; }
+        const shaped = list.map(r => ({ ...r, ...interiors.dims.get(r.id)!, doors: interiors.doors.get(r.id)! }));
+        const layouts: Array<{ rooms: RoomEntity[]; shell: WorldShell }> = [];
+        const keep = keepLayout(shaped, world.shell, wk);
+        if (keep) layouts.push(keep);
+        if (!anyFixed) for (const open of [12, 18, 24]) { const row = rowLayout(shaped, world.shell, open); if (row) layouts.push(row); }
+        if (!anyFixed && !keep) { const st = streetLayout(shaped); const g = growShellFor(world.shell, st, OPEN_MARGIN); if (g) layouts.push({ rooms: st, shell: g }); }
+        for (const lay of layouts) {
+            const plan = placeRooms(world, lay.rooms, lay.shell, interiors.local, plaza, isFixed, wk);
+            const reshapes = new Map(lay.rooms.map(r => [r.id, { width: r.width, depth: r.depth, doors: [...(r.doors ?? ['front'])] }]));
+            const next = movedWorld(world, lay.shell, plan.moves, reshapes);
+            const cand = { shell: lay.shell, moves: plan.moves, score: walkScore(next), reshapes, left: [...interiors.left, ...plan.left] };
+            if (DEBUG) console.log('room layout', doorRule === sameDoors ? 'own doors' : 'side doors', lay.shell.width, lay.shell.depth, JSON.stringify(cand.score), cand.left.join(','));
+            if (better(cand, best, before.stuck)) best = cand;
+        }
+    }
+    if (!best) return { error: 'Rooms overlap, and a pinned or locked thing keeps a room from moving.' };
+    return { shell: best.shell, moves: best.moves, reshapes: best.reshapes, left: best.left };
+}
+
+/** Size every room to its contents and lay them out inside (room-local spots, so the room may move after). */
+function roomInteriors(list: readonly RoomEntity[], contents: ReadonlyMap<string, WorldEntity[]>, doorsOf: (r: RoomEntity) => WallSide[], isFixed: (e: WorldEntity) => boolean, roomFixed: (r: RoomEntity) => boolean, wk: number):
+    { dims: Map<string, { width: number; depth: number }>; doors: Map<string, WallSide[]>; local: Map<string, Map<string, LocalSpot>>; left: string[] } | { error: string } {
+    const dims = new Map<string, { width: number; depth: number }>(), doors = new Map<string, WallSide[]>();
     const local = new Map<string, Map<string, LocalSpot>>();
     const left: string[] = [];
-    for (const room of list) {
+    for (const room0 of list) {
+        const room: RoomEntity = { ...room0, doors: doorsOf(room0) };
+        doors.set(room.id, room.doors!);
         const items = contents.get(room.id)!, side = screenSide(room), odd = side === 'left' || side === 'right';
         const fixedHere = items.filter(isFixed);
         const movable = items.filter(e => !isFixed(e) && !!entityLocalRect(e));
@@ -380,7 +519,6 @@ function arrangeRooms(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk
             const ctx: Ctx = { interior, bounds: frameRect(f, f.face), fixed, zones: doorZones(probe, 'in'), wk };
             const res = layoutArea(f, ctx, movable, { keepFirst: fixedRoom });
             if (!res.failed.length || fixedRoom || (fw >= ROOM_MAX && fd >= ROOM_MAX)) {
-                // Store room-local spots (relative to the room centre, before its rotation) so the room may move.
                 const spots = new Map<string, LocalSpot>();
                 const c = Math.cos(room.transform.rotation), s = Math.sin(room.transform.rotation);
                 for (const [id, t] of res.moves) { const dx = t.x - room.transform.x, dz = t.z - room.transform.z; spots.set(id, { lx: c * dx - s * dz, lz: s * dx + c * dz, lr: t.rotation - room.transform.rotation }); }
@@ -392,63 +530,69 @@ function arrangeRooms(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk
         }
         if (!done) return { error: `Room ${room.label ?? room.id} cannot fit its contents with clear walkways.` };
     }
-    // 2) rooms: keep them where they are unless they now touch each other or a doorway zone; else lay them out on a street.
-    const shaped = (r: RoomEntity, at?: Transform): RoomEntity => ({ ...r, ...dims.get(r.id)!, transform: at ?? r.transform });
-    let placedRooms = list.map(r => shaped(r));
-    const clash = (rs: RoomEntity[], shell: WorldShell): boolean => {
-        const sr = shellRect(shell);
-        for (const r of rs) { const b = roomRect(r); if (b.minX < sr.minX + 1 || b.maxX > sr.maxX - 1 || b.minZ < sr.minZ + 1 || b.maxZ > sr.maxZ - 1) return true; }
-        for (let i = 0; i < rs.length; i++) for (let j = 0; j < rs.length; j++) {
-            if (i === j) continue;
-            if (j > i && rectGap(roomRect(rs[i]), roomRect(rs[j])) < wk) return true;
-            if (doorZones(rs[i], 'out').some(z => rectsOverlap(z, roomRect(rs[j])))) return true;
-        }
-        return false;
-    };
-    let shell: WorldShell = { ...world.shell };
-    if (clash(placedRooms, shell)) {
-        // Grow first (keeps the user's room positions); a street layout only when growing cannot help.
-        const grown = growShellFor(shell, placedRooms);
-        if (grown && !clash(placedRooms, grown)) shell = grown;
-        else if (list.some(roomFixed)) return { error: 'Rooms overlap, and a pinned or locked thing keeps a room from moving.' };
-        else {
-            placedRooms = streetLayout(placedRooms);
-            const g = growShellFor(shell, placedRooms, OPEN_MARGIN);
-            if (!g) return { error: 'The world cannot grow enough to fit the rooms.' };
-            shell = g;
-        }
+    return { dims, doors, local, left };
+}
+
+/** Rooms clash when they leave the shell, come closer than a walkway, or stand in another room's doorway zone. */
+function roomsClash(rs: readonly RoomEntity[], shell: WorldShell, wk: number): boolean {
+    const sr = shellRect(shell);
+    for (const r of rs) { const b = roomRect(r); if (b.minX < sr.minX + 1 || b.maxX > sr.maxX - 1 || b.minZ < sr.minZ + 1 || b.maxZ > sr.maxZ - 1) return true; }
+    for (let i = 0; i < rs.length; i++) for (let j = 0; j < rs.length; j++) {
+        if (i === j) continue;
+        if (j > i && rectGap(roomRect(rs[i]), roomRect(rs[j])) < wk) return true;
+        if (doorZones(rs[i], 'out').some(z => rectsOverlap(z, roomRect(rs[j])))) return true;
     }
-    const moves = new Map<string, Transform>(), reshapes = new Map<string, { width: number; depth: number }>();
+    return false;
+}
+/** Rooms where they stand (the shell grown when they no longer fit), or undefined when they clash. */
+function keepLayout(rs: RoomEntity[], shell: WorldShell, wk: number): { rooms: RoomEntity[]; shell: WorldShell } | undefined {
+    if (!roomsClash(rs, shell, wk)) return { rooms: rs, shell };
+    const grown = growShellFor(shell, rs);
+    return grown && !roomsClash(rs, grown, wk) ? { rooms: rs, shell: grown } : undefined;
+}
+/** Quarter turn that makes room-local side `d` face +z (the open ground in front of a back row). */
+const FACE_FRONT: Record<WallSide, number> = { front: 0, back: Math.PI, left: Math.PI / 2, right: -Math.PI / 2 };
+/** One row of rooms along the back edge, doorways facing `open` metres of open ground in front. */
+function rowLayout(rs: readonly RoomEntity[], shell: WorldShell, open: number): { rooms: RoomEntity[]; shell: WorldShell } | undefined {
+    const turned = rs.map(r => { const d = (r.doors ?? ['front'])[0]; return { ...r, transform: { x: 0, z: 0, rotation: FACE_FRONT[d] } }; });
+    const sizes = turned.map(r => { const b = roomRect(r); return { w: b.maxX - b.minX, d: b.maxZ - b.minZ }; });
+    const total = sizes.reduce((a, s) => a + s.w, 0) + ROOM_GAP * (rs.length - 1), deep = Math.max(...sizes.map(s => s.d));
+    const width = Math.ceil((total + 4) / 2) * 2, depth = Math.ceil((deep + open + 2) / 2) * 2;
+    if (width > SHELL_MAX || depth > SHELL_MAX) return undefined;
+    let x = -total / 2;
+    const out = turned.map((r, i) => { const t = { x: r3(x + sizes[i].w / 2), z: r3(-depth / 2 + 1 + sizes[i].d / 2), rotation: r.transform.rotation }; x += sizes[i].w + ROOM_GAP; return { ...r, transform: t }; });
+    return { rooms: out, shell: { ...shell, width: Math.max(SHELL_MIN_OPEN, width), depth: Math.max(SHELL_MIN_OPEN, depth) } };
+}
+const SHELL_MIN_OPEN = 20;
+
+/** Moves for rooms at their new spots, their contents, and the open-ground things (kept or nudged to a free spot). */
+function placeRooms(world: WorldSpec, placedRooms: readonly RoomEntity[], shell: WorldShell, local: ReadonlyMap<string, Map<string, LocalSpot>>, plaza: readonly WorldEntity[], isFixed: (e: WorldEntity) => boolean, wk: number): { moves: Map<string, Transform>; left: string[] } {
+    const moves = new Map<string, Transform>(), left: string[] = [];
     for (const r of placedRooms) {
-        reshapes.set(r.id, { width: r.width, depth: r.depth });
         moves.set(r.id, r.transform);
         const c = Math.cos(r.transform.rotation), s = Math.sin(r.transform.rotation);
-        for (const [id, sp] of local.get(r.id)!) {
-            moves.set(id, { x: r3(r.transform.x + c * sp.lx + s * sp.lz), z: r3(r.transform.z - s * sp.lx + c * sp.lz), rotation: normA(sp.lr + r.transform.rotation) });
-        }
+        for (const [id, sp] of local.get(r.id)!) moves.set(id, { x: r3(r.transform.x + c * sp.lx + s * sp.lz), z: r3(r.transform.z - s * sp.lx + c * sp.lz), rotation: normA(sp.lr + r.transform.rotation) });
     }
-    // 3) the open ground: things outside rooms stay if they keep the rules, else go to the nearest spot that does.
-    const ents: WorldEntity[] = [...placedRooms, ...plaza];
-    const spawn = plazaHome(shell, ents);
+    const spawn = plazaHome(shell, [...placedRooms, ...plaza]);
     const interior = walkRect(shell);
-    const walls: Placed[] = allRoomWalls({ entities: placedRooms }).map((rect, i) => ({ id: `wall-${i}`, rect, off: false }));
+    const walls: Placed[] = allRoomWalls({ entities: [...placedRooms] }).map((rect, i) => ({ id: `wall-${i}`, rect, off: false }));
     const fixedPlaza = plaza.filter(isFixed).map(e => placedOf(e, e.transform, interior)).filter((p): p is Placed => !!p);
-    const zones = placedRooms.flatMap(r => doorZones(r, 'out'));
-    const ctx: Ctx = { interior, bounds: shellRect(shell), fixed: [...walls, ...fixedPlaza], spawn: spawn ? { x: spawn.x, z: spawn.z } : undefined, zones, wk };
+    const ctx: Ctx = { interior, bounds: shellRect(shell), fixed: [...walls, ...fixedPlaza], spawn: spawn ? { x: spawn.x, z: spawn.z } : undefined, zones: placedRooms.flatMap(r => doorZones(r, 'out')), wk };
     const placed: Placed[] = [];
     for (const e of plaza) {
         if (isFixed(e) || !entityLocalRect(e)) continue;
+        // Open-ground decor goes to the edge of the ground (it never stands in the middle of the walking area).
+        const edge = shellFrame(shell);
+        const hl = halfLenOf(e), hd = halfDepthOf(e) + FLUSH;
+        const spots = (['front', 'left', 'right', 'back'] as WallSide[]).flatMap((side, wi) => wallSpots(edge, side, hl, hd + (interior.minX - edge.face.minX)).map(sp => ({ ...sp, wi })));
+        spots.sort((a, b) => a.d - b.d || a.wi - b.wi);
         let p = fits(ctx, placed, e, e.transform), t = e.transform;
-        for (let ring = 1; !p && ring <= 80; ring++) {
-            const rr = ring * 0.5, n = Math.max(8, Math.round(2 * Math.PI * rr / 0.5));
-            for (let i = 0; i < n && !p; i++) {
-                const a = (i / n) * 2 * Math.PI, c = { x: r3(e.transform.x + Math.sin(a) * rr), z: r3(e.transform.z - Math.cos(a) * rr), rotation: e.transform.rotation };
-                const q = fits(ctx, placed, e, c); if (q) { p = q; t = c; }
-            }
-        }
+        const onEdge = p && (Math.abs(p.rect.minX - interior.minX) < 0.1 || Math.abs(p.rect.maxX - interior.maxX) < 0.1 || Math.abs(p.rect.minZ - interior.minZ) < 0.1 || Math.abs(p.rect.maxZ - interior.maxZ) < 0.1);
+        if (!onEdge) { p = undefined; for (const sp of spots) { const c = atFrame(edge, sp); const q = fits(ctx, placed, e, c); if (q) { p = q; t = c; break; } } }
         if (p) { placed.push(p); moves.set(e.id, t); } else left.push(e.id);
     }
-    return { shell, moves, reshapes, left };
+    void world;
+    return { moves, left };
 }
 
 function growShellFor(shell: WorldShell, rs: readonly RoomEntity[], margin = 2): WorldShell | undefined {
