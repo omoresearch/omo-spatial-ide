@@ -88,3 +88,16 @@ test('r2 bug hunt (persona B blocker): Ctrl+Shift+M over a screen moves the keys
   assert.doesNotMatch(listener, /detail\?\.attached/, 'attached no longer means a quiet drawer that leaves the keys on the shell');
   assert.match(listener, /hub\.chat\.setOpen\(true\); hub\.focusChat\?\.\(\);/);
 });
+
+test('r2 bug hunt (persona D): the palette puts the exact desk name first ("Studio 2 desk 2" no longer opens "Studio desk 2")', () => {
+  const { filterCommands } = require('../lib/browser/command-palette-core.js');
+  const cmds = ['Studio desk 2', 'Studio 2 desk 2', 'Studio 2 desk 3'].map((label, i) => ({ id: `d${i}`, group: 'Desks', label, run() {} }));
+  assert.equal(filterCommands(cmds, 'Studio 2 desk 2')[0].label, 'Studio 2 desk 2');
+  assert.equal(filterCommands(cmds, 'studio 2 desk')[0].label, 'Studio 2 desk 2', 'prefix match next, list order kept');
+  assert.deepEqual(filterCommands(cmds, 'desk').map(c => c.label), ['Studio desk 2', 'Studio 2 desk 2', 'Studio 2 desk 3'], 'no exact/prefix: same order');
+});
+
+test('r2 bug hunt (persona D): floor rail tooltips name the real keys (0 = HQ, 1..9 = floors)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'world-scene-floors.ts'), 'utf8');
+  assert.match(src, /i <= 9 \? `  \(Ctrl\+\$\{i\}\)` : ''/);
+});
