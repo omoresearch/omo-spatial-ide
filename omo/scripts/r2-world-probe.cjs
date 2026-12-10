@@ -20,6 +20,7 @@ const OUT = path.resolve(process.argv[2] || 'r2-probe'), LABEL = process.argv[3]
 const CDP = process.env.CDP_URL || 'http://127.0.0.1:9333', APP = process.env.OMO_URL || 'http://127.0.0.1:3290';
 const ONLY = (process.env.R2_ONLY || '').split(',').filter(Boolean);
 const DPR = Number(process.env.R2_DPR || 1); // 2 = a Retina Mac screen (4x the pixels of the default probe)
+const CPU = Number(process.env.R2_CPU || 1); // r2: 4 = a slower laptop CPU (CDP CPU throttling)
 const pause = ms => new Promise(r => setTimeout(r, ms));
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -47,6 +48,7 @@ setTimeout(() => { console.error('watchdog: 40 min, giving up'); process.exit(2)
     const c = await connect();
     await c.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: DPR, mobile: false });
     await c.send('Page.enable'); await c.send('Runtime.enable');
+    if (CPU > 1) await c.send('Emulation.setCPUThrottlingRate', { rate: CPU });
     await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `try{localStorage.setItem('omo.coach.v1','seen');localStorage.setItem('omo.focus.clickAttach','false');}catch{}
         window.__lt=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__lt.push([Math.round(e.startTime),Math.round(e.duration)]);}).observe({type:'longtask',buffered:true});}catch{}
         new MutationObserver(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Yes, I trust the authors')?.click()).observe(document,{childList:true,subtree:true});` });

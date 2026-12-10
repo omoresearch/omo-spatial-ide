@@ -25,3 +25,18 @@ export function foliageCutout(m: THREE.Material): boolean {
     mat.needsUpdate = true;
     return true;
 }
+
+/**
+ * r2 bug hunt (persona E: Lighthouse walk 35-38 fps on a slower laptop CPU, ~30% of the frame in three.js program look-ups
+ * of the transmission pass). One transmission material makes three.js draw the whole opaque scene a second time into a
+ * texture every frame. The packs use it on 3 small parts (Kyoto ShojiPaper, lighthouse lantern glass + brass). Draw them
+ * without transmission: glass stays see-through (plain blend), paper and brass stay opaque. Returns true when changed.
+ */
+export function noTransmission(m: THREE.Material): boolean {
+    const mat = m as THREE.MeshPhysicalMaterial;
+    if (!mat.isMeshPhysicalMaterial || !(mat.transmission > 0)) return false;
+    mat.transmission = 0;
+    if (mat.transparent) { mat.opacity = Math.min(mat.opacity, 0.35); mat.depthWrite = false; }
+    mat.needsUpdate = true;
+    return true;
+}

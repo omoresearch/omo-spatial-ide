@@ -40,7 +40,7 @@ test('glass and tinted see-through materials keep their blend', () => {
 
 test('the director loader cuts every pack plant material and reports the count (canvas data-world-pack-cutouts)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'world-scene-director.ts'), 'utf8');
-  assert.match(src, /'pack-plant'\); if \(foliageCutout\(mt\)\) cutouts\+\+;/);
+  assert.match(src, /'pack-plant'\); if \(foliageCutout\(mt\) \|\| noTransmission\(mt\)\) cutouts\+\+;/);
   const scene = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'room-scene.ts'), 'utf8');
   assert.match(scene, /dataset\.worldPackCutouts = String\(loaded\.cutouts\)/);
 });
@@ -53,4 +53,16 @@ test('Kyoto: tree_small_02 leaves ship as alphaMode BLEND (the material this fix
   const leaves = j.materials.find(m => /leaves/.test(m.name));
   assert.equal(leaves.alphaMode, 'BLEND');
   assert.ok(leaves.pbrMetallicRoughness.baseColorTexture, 'textured leaf atlas');
+});
+
+test('r2 bug hunt (persona E, lighthouse 35 fps on a slow CPU): pack materials draw without transmission (no 2nd scene pass)', () => {
+  const glass = new THREE.MeshPhysicalMaterial({ transmission: 1, transparent: true, opacity: 1 });
+  assert.equal(foliage.noTransmission(glass), true);
+  assert.equal(glass.transmission, 0); assert.equal(glass.transparent, true); assert.ok(glass.opacity <= 0.35, 'glass stays see-through');
+  const paper = new THREE.MeshPhysicalMaterial({ transmission: 0.6 });
+  assert.equal(foliage.noTransmission(paper), true); assert.equal(paper.transmission, 0); assert.equal(paper.transparent, false);
+  assert.equal(foliage.noTransmission(new THREE.MeshStandardMaterial()), false);
+  assert.equal(foliage.noTransmission(new THREE.MeshPhysicalMaterial({ clearcoat: 1 })), false);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'world-scene-director.ts'), 'utf8');
+  assert.match(src, /if \(noTransmission\(m\)\) cutouts\+\+;/);
 });

@@ -16,7 +16,7 @@ import { packArrival, packBlocks, packOffset, worldPackUrl } from '../common/wor
 import { bakedEnvironment, bakedMaterial, load } from './world-scene-skyline-baked';
 import type { KitTextures } from './world-scene-skyline-baked';
 import { adoptKitMaterial, look, lookCityBackdrop, prepareCityTextures } from './world-look';
-import { foliageCutout } from './world-pack-foliage'; // r2: blended leaves -> cutout (Intel Mac Kyoto 20 -> 58 fps)
+import { foliageCutout, noTransmission } from './world-pack-foliage'; // r2: blended leaves -> cutout (Intel Mac Kyoto 20 -> 58 fps)
 
 export interface LoadedPack {
     pack: WorldPack;
@@ -105,6 +105,7 @@ export class DirectorPackLoader {
                 m.envMap = env; m.envMapIntensity = /Wall|Ceiling/.test(m.name) ? 0.25 : 0.6;
                 if (/^Emit/.test(m.name)) m.emissiveIntensity = /Cove/.test(m.name) ? 1.2 : 2.0;
                 m.clippingPlanes = [cut];
+                if (noTransmission(m)) cutouts++; // r2: no second scene pass for 3 small glass/paper parts
                 cache.set(key, m);
             }
             mesh.material = cache.get(key)!;
@@ -131,7 +132,7 @@ export class DirectorPackLoader {
             if (p.part) { const keep = new Set<THREE.Object3D>(); o.traverse(c => { if (c.name && c.name.startsWith(p.part!)) c.traverse(d => keep.add(d)); }); if (keep.size) o.traverse(c => { if ((c as THREE.Mesh).isMesh && !keep.has(c)) c.visible = false; }); }
             const r = p.matrix_blender, Mb = new THREE.Matrix4().set(...(r[0] as [number, number, number, number]), ...(r[1] as [number, number, number, number]), ...(r[2] as [number, number, number, number]), ...(r[3] as [number, number, number, number]));
             o.matrixAutoUpdate = false; o.matrix.copy(C.clone().multiply(Mb).multiply(Ci));
-            o.traverse(n => { n.raycast = () => undefined; const mm = n as THREE.Mesh; if (mm.isMesh) { mm.userData.sharedGeometry = true; const mt = adoptKitMaterial((mm.material as THREE.Material).clone(), 'pack-plant'); if (foliageCutout(mt)) cutouts++; mt.clippingPlanes = [cut]; mm.material = mt; } });
+            o.traverse(n => { n.raycast = () => undefined; const mm = n as THREE.Mesh; if (mm.isMesh) { mm.userData.sharedGeometry = true; const mt = adoptKitMaterial((mm.material as THREE.Material).clone(), 'pack-plant'); if (foliageCutout(mt) || noTransmission(mt)) cutouts++; mt.clippingPlanes = [cut]; mm.material = mt; } });
             baked.add(o);
         }
         // r2: arrive where the desks are in real sight (the pack's own spawn is the entrance hall facing a wall)
