@@ -78,6 +78,17 @@ export function worldFromPack(pack: WorldPack, name = pack.prompt.slice(0, 60) |
     // ids carry the pack id: desks keep their own tmux session per world (a shared 'wd-desk-1' reattached another world's shell)
     const pre = `wd-${pack.id}`.slice(0, 36).replace(/-+$/, '');
     let n = 0;
+    // r2 (persona C): two desks in one room both read "Moss Garden Tea Hall" in the palette and the focus switcher.
+    // A room with more than one desk numbers them ("... 1", "... 2"), kept inside the 26-char station name.
+    const perRoom = new Map<string, number>(), seenInRoom = new Map<string, number>();
+    for (const s of pack.screens) if (s.kind === 'terminal') perRoom.set(s.room, (perRoom.get(s.room) ?? 0) + 1);
+    const deskName = (room: string, fallback: string): string => {
+        const base = roomName(pack, room, fallback);
+        if ((perRoom.get(room) ?? 0) < 2) return base;
+        const k = (seenInRoom.get(room) ?? 0) + 1; seenInRoom.set(room, k);
+        const tail = ` ${k}`;
+        return (base.length + tail.length > 26 ? base.slice(0, 26 - tail.length).trimEnd() : base) + tail;
+    };
     for (const s of pack.screens) {
         // three.js pack space -> Blender: x = pos.x, y = -pos.z
         const bx = s.pos[0], by = -s.pos[2];
@@ -86,9 +97,10 @@ export function worldFromPack(pack: WorldPack, name = pack.prompt.slice(0, 60) |
             n++;
             // the screen faces into the room along +Z rotated by rotY; the desk stands DESK_STANDOFF in front of it and faces it
             const fx = Math.sin(s.rotY), fz = Math.cos(s.rotY);
-            const d: StationEntity = { id: `${pre}-desk-${n}`, kind: 'station', label: roomName(pack, s.room, `Desk ${n}`),
+            const label = deskName(s.room, `Desk ${n}`);
+            const d: StationEntity = { id: `${pre}-desk-${n}`, kind: 'station', label,
                 transform: { x: round(p.x + fx * DESK_STANDOFF), z: round(p.z + fz * DESK_STANDOFF), rotation: round(s.rotY) },
-                station: { name: roomName(pack, s.room, `Desk ${n}`).slice(0, 26), kind: 'shell', tabs: [{ name: 'Shell', kind: 'shell' }], locked: false } };
+                station: { name: label.slice(0, 26), kind: 'shell', tabs: [{ name: 'Shell', kind: 'shell' }], locked: false } };
             entities.push(d);
         } else {
             const w: WebWallEntity = { id: `${pre}-web-${s.id}`.slice(0, 48), kind: 'web-wall', label: roomName(pack, s.room, 'Web'),
@@ -147,4 +159,69 @@ export function packBlocks(pack: WorldPack): Array<{ id: string; x: number; z: n
 export function packWalkable(pack: Pick<WorldPack, 'walkable_m2' | 'rooms'>): number {
     if (pack.walkable_m2) return pack.walkable_m2;
     return Math.round(pack.rooms.reduce((s, r) => s + (r.rect[2] - r.rect[0]) * (r.rect[3] - r.rect[1]), 0));
+}
+
+/** r2: half the walk view across (65 deg vertical fov on a 16:10 screen) less a margin (same as world-scene-collision). */
+const VIEW_HALF = Math.atan(Math.tan(65 / 2 * Math.PI / 180) * 1.6) - 0.05;
+/** r2: metres of clear floor straight ahead of an arrival spot (the first W press must move you). */
+const ARRIVAL_AHEAD = 1.5;
+
+/**
+ * r2 (Kaviru: "did not see computer desks much"; persona C: "3 of 4 desks reported visible are behind a wall") — where a
+ * generated world starts. The pack's own spawn is the entrance hall, facing a plain wall: no desk in real sight. This picks a
+ * spot on the floor of the rooms (0.25 m grid) and a facing (towards each room's desks) that shows the most desk monitors
+ * in the walk view WITH a clear line of sight (solid walls block, glass and door gaps do not), with free floor round it and
+ * ARRIVAL_AHEAD m clear ahead. Ties: desks about 2.5-3 m away (close enough to read, the reach is 3.2 m), then the nearest
+ * spot to the pack's spawn. Pure and deterministic. Returns IDE-space x, z, yaw (radians) and the desks it shows.
+ */
+export function packArrival(pack: WorldPack): { x: number; z: number; yaw: number; desksInSight: number } {
+    const desks = worldFromPack(pack).entities.filter((e): e is StationEntity => e.kind === 'station');
+    // the IDE desks block too (station footprint, space-footprints.ts): never arrive inside or right against a desk
+    const blocks = [...packBlocks(pack), ...desks.map(e => ({ id: `desk-${e.id}`, x: e.transform.x, z: e.transform.z, rotation: e.transform.rotation, rect: { left: -1.8, right: 1.8, front: -1.1, back: 0.98 } }))];
+    const solid = blocks.filter(b => { const m = /^wd-wall-(\d+)-/.exec(b.id); return !!m && pack.walls[Number(m[1])]?.kind !== 'glass'; });
+    const inBlock = (b: typeof blocks[number], x: number, z: number, pad: number): boolean => {
+        const c = Math.cos(b.rotation), sn = Math.sin(b.rotation), dx = x - b.x, dz = z - b.z, lx = c * dx - sn * dz, lz = sn * dx + c * dz;
+        return lx > b.rect.left - pad && lx < b.rect.right + pad && lz > b.rect.front - pad && lz < b.rect.back + pad;
+    };
+    const free = (x: number, z: number, pad: number): boolean => !blocks.some(b => inBlock(b, x, z, pad));
+    const sight = (x0: number, z0: number, x1: number, z1: number): boolean => {
+        const d = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(d / 0.1);
+        for (let i = 1; i < n; i++) { const t = i / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t; if (solid.some(b => inBlock(b, x, z, 0))) return false; }
+        return true;
+    };
+    // a monitor sits 0.1 m behind its desk centre and its screen faces the desk's front (+Z turned by the rotation)
+    const monitors = desks.map(e => ({ x: e.transform.x - 0.1 * Math.sin(e.transform.rotation), z: e.transform.z - 0.1 * Math.cos(e.transform.rotation), nx: Math.sin(e.transform.rotation), nz: Math.cos(e.transform.rotation) }));
+    const s0 = packToWorld(pack, pack.spawn.x, pack.spawn.y), yaw0 = round(pack.spawn.yaw * Math.PI / 180);
+    // facings: towards every desk and towards the middle of each room's desks
+    const groups = new Map<string, Array<{ x: number; z: number }>>();
+    pack.screens.filter(s => s.kind === 'terminal').forEach((s, i) => { const g = groups.get(s.room) ?? []; g.push(monitors[i]); groups.set(s.room, g); });
+    const targets = [...monitors, ...[...groups.values()].map(g => ({ x: g.reduce((a, m) => a + m.x, 0) / g.length, z: g.reduce((a, m) => a + m.z, 0) / g.length }))];
+    let best = { x: s0.x, z: s0.z, yaw: yaw0, desksInSight: -1 }, bestKey = [Infinity, Infinity];
+    for (const r of pack.rooms) {
+        const [rx0, ry0, rx1, ry1] = r.rect;
+        for (let bx = rx0 + 0.5; bx <= rx1 - 0.5 + 1e-9; bx += 0.25) for (let by = ry0 + 0.5; by <= ry1 - 0.5 + 1e-9; by += 0.25) {
+            const p = packToWorld(pack, bx, by);
+            if (!free(p.x, p.z, 0.35)) continue;
+            for (const t of targets) {
+                const dx = t.x - p.x, dz = t.z - p.z; if (Math.hypot(dx, dz) < 0.5) continue;
+                const yaw = round(Math.atan2(-dx, -dz)), fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+                const inView = monitors.filter(m => {
+                    const mx = m.x - p.x, mz = m.z - p.z, d = Math.hypot(mx, mz);
+                    // in the view cone AND the screen turned towards you (within 60 deg): an edge-on or back view is no desk to use
+                    return d > 1.2 && d < 9 && Math.acos(Math.max(-1, Math.min(1, (mx * fx + mz * fz) / d))) < VIEW_HALF && (-mx * m.nx - mz * m.nz) / d > 0.5;
+                });
+                if (!inView.length || inView.length < best.desksInSight) continue; // cheap checks first (this runs at load)
+                const seen = inView.filter(m => sight(p.x, p.z, m.x, m.z));
+                if (!seen.length || seen.length < best.desksInSight) continue;
+                let ahead = true; for (let d = 0.1; d <= ARRIVAL_AHEAD + 1e-9; d += 0.1) if (!free(p.x + fx * d, p.z + fz * d, 0)) { ahead = false; break; }
+                if (!ahead) continue;
+                const near = Math.min(...seen.map(m => Math.hypot(m.x - p.x, m.z - p.z)));
+                const key = [Math.round(Math.abs(near - 2.75) * 4) / 4, Math.hypot(p.x - s0.x, p.z - s0.z)];
+                if (seen.length > best.desksInSight || key[0] < bestKey[0] || (key[0] === bestKey[0] && key[1] < bestKey[1])) {
+                    best = { x: round(p.x), z: round(p.z), yaw, desksInSight: seen.length }; bestKey = key;
+                }
+            }
+        }
+    }
+    return best.desksInSight < 0 ? { x: s0.x, z: s0.z, yaw: yaw0, desksInSight: 0 } : best;
 }

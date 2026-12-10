@@ -76,3 +76,40 @@ test('every installed pack (omo/kits/worlds/*) turns into a valid world', () => 
     const v = model.validateWorld(w); assert.ok(v.ok, `${id}: ${v.error}`);
   }
 });
+
+// r2 (persona C, round-2 bug hunt): "Generated worlds give desks duplicate names (Kyoto 2 same, Lighthouse 6 desks only
+// 3 names)" and "Generated world spawn shows almost no desks: 3 of 4 desks reported visible are behind a wall".
+test('r2: two desks in one room get their own names (palette + focus switcher can tell them apart)', () => {
+  const two = { ...PACK, screens: [...PACK.screens, { ...PACK.screens.find(s => s.kind === 'terminal'), id: 't9', pos: [PACK.screens.find(s => s.kind === 'terminal').pos[0] + 1, 1.3, PACK.screens.find(s => s.kind === 'terminal').pos[2]] }] };
+  const names = wp.worldFromPack(two).entities.filter(e => e.kind === 'station').map(e => e.station.name);
+  assert.equal(new Set(names).size, names.length, `unique: ${names.join(' | ')}`);
+  assert.ok(names.every(n => n.length <= 26));
+  assert.match(names[0], / 1$/); assert.match(names[1], / 2$/);
+  const one = wp.worldFromPack(PACK).entities.filter(e => e.kind === 'station').map(e => e.station.name);
+  assert.ok(!/ \d$/.test(one[0]), 'a room with one desk keeps the plain room name');
+});
+
+test('r2: the arrival spot sees desks through open floor, never through a solid wall, with clear floor ahead', () => {
+  const a = wp.packArrival(PACK);
+  assert.ok(a.desksInSight >= 1, JSON.stringify(a));
+  const blocks = wp.packBlocks(PACK);
+  const inside = (b, x, z) => { const c = Math.cos(b.rotation), s = Math.sin(b.rotation), dx = x - b.x, dz = z - b.z, lx = c * dx - s * dz, lz = s * dx + c * dz; return lx > b.rect.left && lx < b.rect.right && lz > b.rect.front && lz < b.rect.back; };
+  assert.ok(!blocks.some(b => inside(b, a.x, a.z)), 'arrival is on free floor');
+  for (let d = 0.1; d <= 1.5; d += 0.1) assert.ok(!blocks.some(b => inside(b, a.x - Math.sin(a.yaw) * d, a.z - Math.cos(a.yaw) * d)), `clear ${d.toFixed(1)} m ahead`);
+  assert.deepEqual(wp.packArrival(PACK), a, 'deterministic');
+});
+
+{
+  const dir = path.join(__dirname, '..', '..', 'kits', 'worlds');
+  const want = { 'kyoto-tea-house': 2, 'lighthouse-library': 2, 'mars-research-base': 4 }; // desks in sight with the screen turned to you
+  for (const [id, min] of Object.entries(want)) {
+    const f = path.join(dir, id, 'pack.json');
+    test(`r2: ${id} arrives with at least ${min} desk screens facing you in real sight (before: 0, the entrance hall facing a wall) and unique desk names`, { skip: !fs.existsSync(f) && 'pack not installed' }, () => {
+      const pack = JSON.parse(fs.readFileSync(f, 'utf8'));
+      const a = wp.packArrival(pack);
+      assert.ok(a.desksInSight >= min, JSON.stringify(a));
+      const names = wp.worldFromPack(pack).entities.filter(e => e.kind === 'station').map(e => e.station.name);
+      assert.equal(new Set(names).size, names.length, names.join(' | '));
+    });
+  }
+}

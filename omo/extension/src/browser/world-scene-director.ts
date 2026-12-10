@@ -12,7 +12,7 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { WorldPack } from '../common/world-pack';
-import { packBlocks, packOffset, worldPackUrl } from '../common/world-pack';
+import { packArrival, packBlocks, packOffset, worldPackUrl } from '../common/world-pack';
 import { bakedEnvironment, bakedMaterial, load } from './world-scene-skyline-baked';
 import type { KitTextures } from './world-scene-skyline-baked';
 import { adoptKitMaterial, look, lookCityBackdrop, prepareCityTextures } from './world-look';
@@ -134,8 +134,9 @@ export class DirectorPackLoader {
             o.traverse(n => { n.raycast = () => undefined; const mm = n as THREE.Mesh; if (mm.isMesh) { mm.userData.sharedGeometry = true; const mt = adoptKitMaterial((mm.material as THREE.Material).clone(), 'pack-plant'); if (foliageCutout(mt)) cutouts++; mt.clippingPlanes = [cut]; mm.material = mt; } });
             baked.add(o);
         }
-        const s = pack.spawn;
-        const spawn = { x: s.x - cx, z: -(s.y - cy), yaw: s.yaw * Math.PI / 180, pitch: -0.08 };
+        // r2: arrive where the desks are in real sight (the pack's own spawn is the entrance hall facing a wall)
+        const a = packArrival(pack);
+        const spawn = { x: a.x, z: a.z, yaw: a.yaw, pitch: -0.08 };
         return { pack, root, env, blocks: packBlocks(pack), spawn, triangles: Math.round(triangles), cutouts, ms: Math.round(performance.now() - t0) };
     }
 }
