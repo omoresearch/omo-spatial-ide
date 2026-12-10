@@ -79,6 +79,8 @@ export interface StyleKit {
     webWall: { transform: Transform; width: number; height: number; elevation: number };
     /** Spawn point (world space). `pitch` (radians, negative = down) tilts the first view. */
     spawn: { x: number; z: number; yaw: number; pitch?: number };
+    /** r2: where the walker arrives in this kit (default: spawn). */
+    arrival?: { x: number; z: number; yaw: number; pitch?: number };
     /** A low lounge dais (real step-up surface for walking physics). */
     dais: { x: number; z: number; width: number; depth: number; height: number };
     /** The baked desk monitor in desk-local space (the IDE's live station screen covers it exactly). */
@@ -145,9 +147,14 @@ export const STYLE_KITS: readonly StyleKit[] = [{
     // The baked file's `webwall_anchor` empty: glTF node (9.2, 1.55, -0.03), extras width 4 / height 2.4 on the free
     // south wall (baked x 7.2..11.2, z 0.35..2.75 Blender) -> world x 0.2, centre y 1.55, facing into the room (-z).
     webWall: { transform: { x: 0.2, z: 5.88, rotation: Math.PI }, width: 4, height: 2.4, elevation: 0.35 },
-    // world-ui (2, r4/2): the first view faces ONE desk monitor (the middle desk) from ~1.1 m (just outside the desk block, z 1.98) at a seated-ish eye (render.eye
-    // 1.5): the 0.69 m screen fills ~30% of the frame width (crosshair on it), a strip of desk below, the city above and beside it.
+    // world-ui (2, r4/2): the desk view ~1.1 m from the middle desk's monitor. Auto-arrange keeps its 2 m clear zone and
+    // scores walking from here (the kit layouts are tuned to it), so it stays.
     spawn: { x: -1.4, z: 2.0, yaw: 0, pitch: -0.2 },
+    // r2 (Kaviru's Mac: "a bit stuck ... did not see computer desks much"): the walker arrived AT the spawn above, 0.02 m
+    // from the desk block (W did not move you) with two of the three desks out of view. It now arrives at the back of the
+    // room on the middle desk's line, 4.5 m from the screens: all three desks are in a 16:10 walk view (65 deg vertical
+    // fov = 91 deg across) and the floor ahead is clear. (From 4.3 m or nearer the outer desks leave the frame.)
+    arrival: { x: -1.4, z: 5.4, yaw: 0, pitch: -0.12 },
     dais: { x: 6.3, z: 3.6, width: 3.2, depth: 2.4, height: 0.18 },
     // Baked EmitScreen0..2: 0.69 x 0.40 m planes at y 1.01..1.41, baked z -5.10 (world 0.9) -> desk-local z -0.1.
     deskScreen: { y: 1.21, z: -0.094, width: 0.69, height: 0.4 },
@@ -186,6 +193,8 @@ export const STYLE_KITS: readonly StyleKit[] = [{
 }];
 
 export const PROP_ID_RE = /^[A-Za-z0-9_]{1,48}$/;
+/** r2: the pose the walker arrives at in a kit world (arrival, else the spawn). */
+export function kitArrival(kit: StyleKit): { x: number; z: number; yaw: number; pitch: number } { const a = kit.arrival ?? kit.spawn; return { x: a.x, z: a.z, yaw: a.yaw, pitch: a.pitch ?? 0 }; }
 export function styleKit(id: string | undefined): StyleKit | undefined { return STYLE_KITS.find(k => k.id === id); }
 /** The kit a theme is drawn with (undefined: the theme's procedural look only). */
 export function kitForTheme(theme: RoomTheme | undefined): StyleKit | undefined { return STYLE_KITS.find(k => k.theme === theme); }
