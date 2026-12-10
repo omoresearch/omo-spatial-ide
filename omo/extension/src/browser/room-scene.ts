@@ -912,7 +912,7 @@ export class RoomScene {
             loader.pack().then(loaded => {
                 if (this.disposed) return;
                 this.packs.set(id, loaded);
-                const c = this.renderer.domElement; c.dataset.worldPackTriangles = String(loaded.triangles); c.dataset.worldPackMs = String(loaded.ms);
+                const c = this.renderer.domElement; c.dataset.worldPackTriangles = String(loaded.triangles); c.dataset.worldPackCutouts = String(loaded.cutouts); c.dataset.worldPackMs = String(loaded.ms);
                 if (this.world && worldPackId(this.world) === id) this.applyWorld(this.world);
             }, error => {
                 this.packMissing.add(id); this.packLoaders.delete(id);

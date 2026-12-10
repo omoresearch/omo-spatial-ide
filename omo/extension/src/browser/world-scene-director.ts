@@ -16,6 +16,7 @@ import { packBlocks, packOffset, worldPackUrl } from '../common/world-pack';
 import { bakedEnvironment, bakedMaterial, load } from './world-scene-skyline-baked';
 import type { KitTextures } from './world-scene-skyline-baked';
 import { adoptKitMaterial, look, lookCityBackdrop, prepareCityTextures } from './world-look';
+import { foliageCutout } from './world-pack-foliage'; // r2: blended leaves -> cutout (Intel Mac Kyoto 20 -> 58 fps)
 
 export interface LoadedPack {
     pack: WorldPack;
@@ -25,6 +26,8 @@ export interface LoadedPack {
     /** IDE-space spawn (x, z, yaw radians). */
     spawn: { x: number; z: number; yaw: number; pitch: number };
     triangles: number;
+    /** r2: blended plant materials drawn as cutouts. */
+    cutouts: number;
     ms: number;
 }
 interface PackProp { id: string; url: string; matrix_blender: number[][]; part?: string | null }
@@ -120,6 +123,7 @@ export class DirectorPackLoader {
         // live plants: one glTF per url, cloned; Blender world matrix -> three: C * M * C^-1
         const urls = [...new Set(props.map(p => p.url))];
         const scenes = new Map(await Promise.all(urls.map(async u => [u, await load<{ scene: THREE.Group }>(this.gltf, this.url(u)).then(s => s.scene, () => undefined)] as const)));
+        let cutouts = 0;
         const C = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1), Ci = C.clone().invert();
         for (const p of props) {
             const src = scenes.get(p.url); if (!src) continue;
@@ -127,11 +131,11 @@ export class DirectorPackLoader {
             if (p.part) { const keep = new Set<THREE.Object3D>(); o.traverse(c => { if (c.name && c.name.startsWith(p.part!)) c.traverse(d => keep.add(d)); }); if (keep.size) o.traverse(c => { if ((c as THREE.Mesh).isMesh && !keep.has(c)) c.visible = false; }); }
             const r = p.matrix_blender, Mb = new THREE.Matrix4().set(...(r[0] as [number, number, number, number]), ...(r[1] as [number, number, number, number]), ...(r[2] as [number, number, number, number]), ...(r[3] as [number, number, number, number]));
             o.matrixAutoUpdate = false; o.matrix.copy(C.clone().multiply(Mb).multiply(Ci));
-            o.traverse(n => { n.raycast = () => undefined; const mm = n as THREE.Mesh; if (mm.isMesh) { mm.userData.sharedGeometry = true; const mt = adoptKitMaterial((mm.material as THREE.Material).clone(), 'pack-plant'); mt.clippingPlanes = [cut]; mm.material = mt; } });
+            o.traverse(n => { n.raycast = () => undefined; const mm = n as THREE.Mesh; if (mm.isMesh) { mm.userData.sharedGeometry = true; const mt = adoptKitMaterial((mm.material as THREE.Material).clone(), 'pack-plant'); if (foliageCutout(mt)) cutouts++; mt.clippingPlanes = [cut]; mm.material = mt; } });
             baked.add(o);
         }
         const s = pack.spawn;
         const spawn = { x: s.x - cx, z: -(s.y - cy), yaw: s.yaw * Math.PI / 180, pitch: -0.08 };
-        return { pack, root, env, blocks: packBlocks(pack), spawn, triangles: Math.round(triangles), ms: Math.round(performance.now() - t0) };
+        return { pack, root, env, blocks: packBlocks(pack), spawn, triangles: Math.round(triangles), cutouts, ms: Math.round(performance.now() - t0) };
     }
 }
