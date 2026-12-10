@@ -1,0 +1,21 @@
+template:solo-builder              free  91%  91% reach  71% roomy  stuck   1  unreached 0/2  walkway 3.00 m   ->   free  95%  92% reach  71% roomy  stuck   1  unreached 0/2  walkway 1.50 m
+template:classic-pair              free  74%  84% reach  61% roomy  stuck   1  unreached 0/5  walkway 1.50 m   ->   free  89%  89% reach  71% roomy  stuck   0  unreached 0/5  walkway 2.00 m
+template:agent-lab                 free  64%  77% reach  58% roomy  stuck   5  unreached 0/5  walkway 1.25 m   ->   free  85%  87% reach  72% roomy  stuck   2  unreached 0/5  walkway 1.50 m
+template:research-library          free  50%  79% reach  65% roomy  stuck  10  unreached 0/4  walkway 1.00 m   ->   free  91%  86% reach  71% roomy  stuck   1  unreached 0/4  walkway 1.50 m
+template:startup-war-room          free  63%  73% reach  57% roomy  stuck   4  unreached 0/8  walkway 1.50 m   ->   free  83%  87% reach  78% roomy  stuck   4  unreached 0/8  walkway 1.50 m
+template:review-studio             free  74%  77% reach  54% roomy  stuck   1  unreached 0/4  walkway 1.21 m   ->   free  97%  84% reach  74% roomy  stuck   0  unreached 0/4  walkway 2.00 m
+template:nyc-skyscraper            free  55%  76% reach  60% roomy  stuck   0  unreached 0/4  walkway 3.00 m   ->   free  61%  77% reach  64% roomy  stuck   0  unreached 0/4  walkway 3.00 m
+template:jungle-expedition         free  82%  84% reach  67% roomy  stuck   7  unreached 0/4  walkway 1.91 m   ->   free  91%  86% reach  70% roomy  stuck   0  unreached 0/4  walkway 1.50 m
+template:space-station             free  51%  81% reach  66% roomy  stuck  23  unreached 0/4  walkway 1.00 m   ->   free  89%  88% reach  72% roomy  stuck   1  unreached 0/4  walkway 1.50 m
+template:minimal-terminal-nook     free  77%  84% reach  51% roomy  stuck   1  unreached 0/2  walkway 1.75 m   ->   free  85%  88% reach  61% roomy  stuck   1  unreached 0/2  walkway 1.50 m
+template:open-campus               free  53%  96% reach  92% roomy  stuck  22  unreached 0/10  walkway 1.00 m   ->   free  54%  96% reach  93% roomy  stuck  17  unreached 0/10  walkway 1.50 m
+template:mission-control-xl        free  76%  86% reach  78% roomy  stuck   5  unreached 0/14  walkway 1.50 m   ->   free  88%  88% reach  80% roomy  stuck   3  unreached 0/14  walkway 1.50 m
+onboarding:research                free  82%  78% reach  56% roomy  stuck   0  unreached 0/6  walkway 1.00 m   ->   free  86%  87% reach  72% roomy  stuck   0  unreached 0/6  walkway 1.75 m
+onboarding:team                    free  82%  78% reach  56% roomy  stuck   0  unreached 0/6  walkway 1.00 m   ->   free  86%  87% reach  72% roomy  stuck   0  unreached 0/6  walkway 1.75 m
+onboarding:solo                    free  86%  91% reach  69% roomy  stuck   1  unreached 0/3  walkway 2.75 m   ->   free  89%  92% reach  71% roomy  stuck   1  unreached 0/3  walkway 1.50 m
+onboarding:jungle                  free  71%  81% reach  58% roomy  stuck   0  unreached 0/4  walkway 1.50 m   ->   free  88%  85% reach  66% roomy  stuck   0  unreached 0/4  walkway 1.50 m
+onboarding:ops                     free  71%  76% reach  52% roomy  stuck   5  unreached 0/8  walkway 1.00 m   ->   free  89%  90% reach  78% roomy  stuck   5  unreached 0/8  walkway 1.50 m
+onboarding:skyline                 free  53%  74% reach  56% roomy  stuck   0  unreached 0/5  walkway 1.50 m   ->   free  63%  74% reach  61% roomy  stuck   0  unreached 0/5  walkway 3.00 m
+onboarding:classic                 free  71%  81% reach  58% roomy  stuck   0  unreached 0/5  walkway 1.50 m   ->   free  85%  85% reach  65% roomy  stuck   0  unreached 0/5  walkway 1.50 m
+onboarding:12-desks                free  67%  93% reach  88% roomy  stuck 102  unreached 0/16  walkway 1.00 m   ->   free  71%  90% reach  84% roomy  stuck  28  unreached 0/16  walkway 1.50 m
+TOTAL stuck 188 unreached 0  ->  stuck 64 unreached 0

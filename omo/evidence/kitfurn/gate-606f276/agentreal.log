@@ -1,0 +1,20 @@
+PASS Chrome renders on the GPU (not SwiftShader) — "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 5060 Ti/PCIe/SSE2, OpenGL ES 3.2)"
+PASS The room has desks, one of them the Claude desk — ["terminal:Plan · Hermes","terminal-2:Code · Claude","desk-3:Review · Codex"]
+PASS "where is the Claude desk" -> an answer card that names the desk and its place — {"answer":"Claude's desk (Code · Claude) is the middle of the three desks, highlighted.","target":"terminal-2","beam":"terminal-2","since":"","web":"","footer":"World saved on this device. Nothing was started. Click a desk to open it.","pose":"-1.40,2.00,0.00","walk":"","nav":"overview"}
+PASS The soft beam stands on the Claude desk — {"beam":"terminal-2"}
+PASS The answer did not change the world (no ghost, nothing saved)
+PASS Fix 4: the Claude desk is not hidden — the raycast from the camera to its centre meets the desk first (no wall > 0.6 m in front) — {"sight":{"id":"terminal-2","occluded":false,"distance":23.1386591610514,"moved":false,"screen":[622,403],"pulse":2,"ring":1.24},"view":""}
+PASS Fix 4: the beam is visible — the pixels round the desk are brighter than before the ask (2 s pulse, ring at the base) — {"before":78,"after":109.4,"box":{"x":622,"y":403,"w":70,"h":170},"pulse":2,"ring":1.24}
+PASS "make a dashboard of my desks" -> a pending ghost (a new web wall) + a caption with Keep — {"g2":{"ids":"desk-dashboard","diff":"+1 web wall"},"c2":"A live page on a new wall: Desk dashboard.","answerNote":""}
+PASS Keep: the new web wall is in the saved world with its home under /omo-pages/ — ["web:Docs wall:","desk-dashboard:Desk Dashboard:http://127.0.0.1:3751/omo-pages/desk-dashboard.html"]
+PASS The chosen wall is not glazing: a solid wall of the penthouse (south or west), against it, centre at eye height — {"side":"south","glass":["north","east"],"at":[-4.9,5.65,"3.14"],"elevation":0.65,"height":1.8}
+PASS The page is live on the wall: the web surface shows a URL under /omo-pages/ and frames arrive — {"web":"http://127.0.0.1:3751/omo-pages/desk-dashboard.html","frameSeq":1}
+PASS After Keep the camera frames the new wall: the whole page is in view and its dashboard text is taller than 24 px on screen (status and desk name) — {"framed":"desk-dashboard","solid":"true","quadHeightPx":563,"statusPx":49,"deskNamePx":34,"pageType":{"status":51.84,"name":36.48,"page":[960,600]},"quad":[{"x":196.3813982803083,"y":163.39765337216173},{"x":1243.6186017196917,"y":163.39765337216173},{"x":1208.5362173823535,"y":725.1832947292773},{
+PASS The page content shows the desk names (page HTML and its live state.json) — {"names":["Plan · Hermes","Code · Claude","Review · Codex"],"inHtml":[true,true,true],"state":["Plan · Hermes:off","Code · Claude:off","Review · Codex:off"]}
+PASS After reload the dashboard wall is still in the world and its page is live on it again — {"web":"http://127.0.0.1:3751/omo-pages/desk-dashboard.html","before":"http://127.0.0.1:3751/omo-pages/desk-dashboard.html"}
+PASS After reload with a desk state change: the "Since you left" line names what changed — {"since":"Since you left: 1 desk stopped (not connected now) (away 12 min).×","recBefore":"{\"at\":1796903584500,\"desks\":[{\"id\":\"terminal\",\"name\":\"Plan · Hermes\",\"status\":\"off\"},{\"id\":\"terminal-2\",\"name\":\"Code · Claude\",\"status\":\"off\"},{\"id\":\"desk-3\",\"name\":\"Review ·
+PASS Using the Claude desk is remembered as a place you were — "[{\"id\":\"terminal-2\",\"name\":\"Code · Claude\",\"at\":1796903599047}]"
+PASS "take me to Plan · Hermes" walks the camera there — {"walk":"terminal","pose":"-4.80,2.75,0.00","footer":"Walking to Hermes' desk (Plan · Hermes), the left one of the three desks."}
+PASS "where was I" -> the camera moves back to the Claude desk (the pose changes) and says so — {"walk":"terminal-2","before":"-4.80,2.75,0.00","after":"-1.40,2.75,0.00","footer":"Back to Code · Claude, where you were just now."}
+PASS no page errors — []
+19/19 checks passed
