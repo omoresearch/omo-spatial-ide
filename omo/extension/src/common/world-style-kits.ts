@@ -169,14 +169,15 @@ export const STYLE_KITS: readonly StyleKit[] = [{
             { x: -0.075, z: -1.745, hx: 0.44, hz: 0.31 },  // ottoman
             { x: 1.875, z: 1.555, hx: 0.28, hz: 0.23 }, { x: -1.775, z: 1.555, hx: 0.28, hz: 0.23 } // side tables
         ], visual: { x: 2.41, z: 2.06 }, nodes: ['LM_FURN__lounge', 'LM_EMIT__lounge'], lamps: ['FloorLamp1', 'TableLamp0', 'TableLamp1'], decal: { file: 'decal_lounge.png', width: 5.69, depth: 5.01 } },
-        ...([[1, 3.35, -4.95, 'Money tree'], [2, -7.7, -5.35, 'Potted plant'], [3, 8.3, -0.6, 'Leafy plant'], [4, -6.8, 1.0, 'Calathea'],
-            [5, 4.0, 1.0, 'Leafy plant'], [6, -1.8, -4.95, 'Money tree'], [7, 4.95, 5.45, 'Potted plant'], [8, -8.0, 5.0, 'Calathea']] as const).map(([i, x, z, label]) =>
-            ({ id: `plant-${i}`, label, decor: 'plant' as const, home: { x, z }, parts: [{ x: 0, z: 0, hx: 0.35, hz: 0.35 }], visual: { x: 0.5, z: 0.5 }, prop: i, decal: { file: `decal_plant${i}.png`, width: 1.6, depth: 1.6 } }))
+        // visual: the leaves' measured half size in the baked scene (blender bounds), so no leaf crosses a wall or a desk.
+        ...([[1, 3.35, -4.95, 'Money tree', 0.56, 0.63], [2, -7.7, -5.35, 'Potted plant', 0.81, 0.72], [3, 8.3, -0.6, 'Leafy plant', 0.71, 0.76], [4, -6.8, 1.0, 'Calathea', 0.54, 0.57],
+            [5, 4.0, 1.0, 'Leafy plant', 0.76, 0.8], [6, -1.8, -4.95, 'Money tree', 0.6, 0.56], [7, 4.95, 5.45, 'Potted plant', 0.78, 0.71], [8, -8.0, 5.0, 'Calathea', 0.49, 0.41]] as const).map(([i, x, z, label, vx, vz]) =>
+            ({ id: `plant-${i}`, label, decor: 'plant' as const, home: { x, z }, parts: [{ x: 0, z: 0, hx: 0.35, hz: 0.35 }], visual: { x: vx, z: vz }, prop: i, decal: { file: `decal_plant${i}.png`, width: 1.6, depth: 1.6 } }))
     ],
     // arrange-kit-furniture: curated open layouts (scripts/kit-layout-search.cjs, then checked as the full arrange of both
     // penthouse worlds). Auto-arrange tries each one that keeps the rules in the world at hand and keeps the best.
     layouts: [
-        { 'dining': { x: 7.45, z: 0.45, rotation: Math.PI / 2 }, 'lounge': { x: 6.46, z: -3.89, rotation: Math.PI }, 'plant-1': { x: -8.45, z: 3.05, rotation: 0 }, 'plant-2': { x: -6.45, z: -5.45, rotation: 0 }, 'plant-3': { x: -5.7, z: -5.45, rotation: Math.PI }, 'plant-4': { x: 2.05, z: -5.45, rotation: 0 }, 'plant-5': { x: -8.45, z: 2.3, rotation: 0 }, 'plant-6': { x: -1.7, z: -5.45, rotation: Math.PI / 2 }, 'plant-7': { x: -3.95, z: -5.45, rotation: 0 }, 'plant-8': { x: 2.8, z: -5.45, rotation: 0 } }
+        { 'dining': { x: -4.55, z: -3.05, rotation: Math.PI / 2 }, 'lounge': { x: 6.61, z: -3.04, rotation: Math.PI / 2 }, 'plant-1': { x: 2.86, z: -5.32, rotation: 0 }, 'plant-2': { x: 8.11, z: 1.52, rotation: 0 }, 'plant-3': { x: 2.06, z: -5.24, rotation: Math.PI / 2 }, 'plant-4': { x: -8.41, z: 3.12, rotation: 0 }, 'plant-5': { x: 8.1, z: 0.81, rotation: -Math.PI / 2 }, 'plant-6': { x: -1.8, z: -4.95, rotation: 0 }, 'plant-7': { x: -8.24, z: 3.83, rotation: Math.PI / 2 }, 'plant-8': { x: -6.71, z: -5.54, rotation: 0 } }
     ],
     decorSlots: [{ x: 0.2, z: -4.4 }, { x: -3.6, z: 3.9 }, { x: 3.6, z: 3.9 }, { x: -7.2, z: -2.4 }],
     decorProps: { plant: 'potted_plant_01', sofa: 'sofa_02', bookshelf: 'steel_frame_shelves_03' },

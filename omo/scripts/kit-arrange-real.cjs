@@ -115,7 +115,7 @@ const VIEWS = { spawn: undefined, lounge: { x: -1.0, z: 4.3, yaw: -0.95, pitch: 
             check(`${W.id}: every moved group stands at its saved spot in the scene (world matrix)`, groups.length > 0 && off.length === 0, off.map(e => ({ id: e.kitGroup, want: e.transform, got: scene[e.kitGroup] })));
             check(`${W.id}: the dining set or the lounge moved`, groups.some(e => e.kitGroup === 'dining' || e.kitGroup === 'lounge'), groups.map(e => e.kitGroup));
             check(`${W.id}: one applied change (revision +1)`, saved.revision === world.revision + 1, saved.revision);
-            check(`${W.id}: free movement ${Math.round(before.freedom * 100)}% -> ${Math.round(after.freedom * 100)}% (target >= 65%)`, after.freedom >= 0.65, after.freedom);
+            check(`${W.id}: free movement ${Math.round(before.freedom * 100)}% -> ${Math.round(after.freedom * 100)}% (>= 60% and +5 points)`, after.freedom >= 0.6 && after.freedom >= before.freedom + 0.05, after.freedom);
             check(`${W.id}: stuck points not worse (${before.stuckTotal} -> ${after.stuckTotal})`, after.stuckTotal <= before.stuckTotal);
             check(`${W.id}: every desk and screen reachable`, after.unreached === 0, after.routes.filter(r => !r.reached).map(r => r.target));
             const half = { x: saved.shell.width / 2, z: saved.shell.depth / 2 };

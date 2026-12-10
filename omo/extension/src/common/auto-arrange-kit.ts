@@ -44,16 +44,18 @@ const GROUP_GAP = 1.0;
 const PACKED = 0.15;
 const gapOk = (g: number): boolean => g <= PACKED + 1e-6 && g >= -1e-6 || g >= GROUP_GAP - 1e-6;
 /** Everything drawn (rug, chairs, leaves) keeps this much air from the fixed furniture, the desks and the screens (look review: chairs touching the shelves, leaves in the desk lamps). */
-const VISUAL_AIR = Number((typeof process !== 'undefined' && process.env?.OMO_KIT_AIR) || 0.3);
-const PLANT_AIR = Number((typeof process !== 'undefined' && process.env?.OMO_KIT_PLANT_AIR) || 0.1);
+const VISUAL_AIR = 0.3;
+/** Baked furniture keeps this off the walls and glass (look review: chair backs in the glass). */
+const WALL_AIR = 0.25;
+const PLANT_AIR = 0.1;
 /** Seats and screen use spots stay this clear. */
 const USE_GAP = 0.9;
 const SPAWN_GAP = 2;
 const STEP = 0.25;
-const RANK_PAIRS = 120;
+const RANK_PAIRS = 200;
 /** Ranking seeds: several independent samples of random walks, so a spot is chosen for the room, not for one sample. */
-const SEEDS = [101, 202, 303, 404];
-const ROUNDS = 4;
+const SEEDS = [101, 202, 303, 404, 505, 606]; // (never the space-metrics sample 12345: the choice must not fit the measurement)
+const GREEDY_SPOTS = 40, GREEDY_MS = 1500;
 const TURNS = (typeof process !== 'undefined' && process.env?.OMO_AK_TURNS === '2') ? [0, Math.PI / 2] : [0, Math.PI / 2, Math.PI, -Math.PI / 2];
 const PLANT_WALL_ONLY = !((typeof process !== 'undefined' && process.env?.OMO_AK_PLANTGRID) === '1');
 
@@ -93,17 +95,19 @@ export function kitGroupRules(world: WorldSpec, kit: StyleKit): KitGroupRules {
     const uses = others.map(e => useSpotAt(e)).filter((p): p is { x: number; z: number } => !!p);
     const fits = (g: KitGroup, t: Transform, places: ReadonlyMap<string, Transform>): boolean => {
         const { parts, visual } = groupRects(g, t);
-        if (!inside(visual, shellBox)) return false;
+        // Everything drawn stays inside the walls; baked furniture keeps 0.25 m off them too (no chair back in the glass).
+        const wallAir = g.decor === 'plant' || g.id.startsWith('decor:') ? 0 : WALL_AIR;
+        if (!inside(visual, { minX: shellBox.minX + wallAir, maxX: shellBox.maxX - wallAir, minZ: shellBox.minZ + wallAir, maxZ: shellBox.maxZ - wallAir })) return false;
         for (const p of parts) {
             if (!inside(p, walkPad)) return false;
             if (pointRectDistance(spawn, p) < SPAWN_GAP) return false;
             if (uses.some(u => pointRectDistance(u, p) < USE_GAP)) return false;
-            if (otherRects.some(o => rectGap(p, o) < GROUP_GAP - 1e-6)) return false;   // desks and screens: a full walkway
+            if (otherRects.some(o => g.id.startsWith('decor:') ? !gapOk(rectGap(p, o)) : rectGap(p, o) < GROUP_GAP - 1e-6)) return false;   // desks and screens: a full walkway (the world's own decor may also stand packed beside one; seats and use spots stay clear)
             if (fixedBlocks.some(o => !gapOk(rectGap(p, o)))) return false;
         }
         if (keep.some(k => overlaps(visual, k))) return false;
-        const air = g.decor === 'plant' ? PLANT_AIR : VISUAL_AIR; // a plant's leaves may come close to a wall piece; furniture keeps clear
-        if ([...otherRects, ...fixedBlocks, ...keep].some(o => rectGap(visual, o) < air - 1e-6)) return false;
+        const air = g.decor === 'plant' || g.id.startsWith('decor:') ? PLANT_AIR : VISUAL_AIR; // a plant's leaves (or a world decor box, its real size) may come close to a wall piece; baked furniture (rug, chairs) keeps clear
+        if (!g.id.startsWith('decor:') && [...otherRects, ...fixedBlocks, ...keep].some(o => rectGap(visual, o) < air - 1e-6)) return false; // a world decor box is its collider (checked above)
         for (const h of kit.groups) {
             if (h.id === g.id) continue;
             const ht = places.get(h.id); if (!ht) continue;
@@ -156,7 +160,7 @@ export function arrangeKitGroups(world: WorldSpec, kit: StyleKit, pinned: Readon
         const score = rank(rules.world(places));
         if (ok(score) && (!best || better(score, best.score))) best = { places, score };
     }
-    if (!curatedFits) best = greedy(kit, rules, pinned, before, left) ?? best; // no curated layout fits here (things in the way)
+    if (!curatedFits) { const g = greedy(kit, rules, pinned, before, left); if (g && ok(g.score) && (!best || better(g.score, best.score))) best = g; } // no curated layout fits here (things in the way)
     const placed = best?.places ?? now;
     // Then the world's own free-standing decor (plants, sofas the planner put on the kit's decor slots): each to the
     // wall spot that walks best round the groups' new places (decorMoves). Pinned things stay.
@@ -177,24 +181,27 @@ function decorPass(world: WorldSpec, kit: StyleKit, places: ReadonlyMap<string, 
     if (!items.length) return;
     let cur = world;
     const withAll = (w: WorldSpec): WorldSpec => kitGroupRules(w, kit).world(places);
-    let score = rank(withAll(cur));
+    const quick = rank; // the full ranking score (a coarse 1 m grid keeps it fast)
+    let score = quick(withAll(cur));
+    const t0 = Date.now();
     for (const e of items) {
+        if (Date.now() - t0 > 3 * GREEDY_MS) break;
         const r = entityLocalRect(e)!, hx = Math.max(-r.left, r.right), hz = Math.max(-r.front, r.back);
         const pseudo: KitGroup = { id: `decor:${e.id}`, label: e.id, decor: 'plant', home: { x: e.transform.x, z: e.transform.z }, parts: [{ x: 0, z: 0, hx, hz }], visual: { x: hx, z: hz }, decal: { file: '', width: 0, depth: 0 } };
         const without: WorldSpec = { ...cur, entities: cur.entities.filter(x => x.id !== e.id) };
         const rules = kitGroupRules(without, { ...kit, groups: [...kit.groups, pseudo] });
         const pl = new Map(places);
         let best: { t: Transform; s: WalkScore } | undefined;
-        for (const t of candidates(pseudo, { minX: -world.shell.width / 2, maxX: world.shell.width / 2, minZ: -world.shell.depth / 2, maxZ: world.shell.depth / 2 }, true, 0.5)) {
+        for (const t of candidates(pseudo, { minX: -world.shell.width / 2, maxX: world.shell.width / 2, minZ: -world.shell.depth / 2, maxZ: world.shell.depth / 2 }, e.kind === 'decor' && e.decor === 'plant', e.kind === 'decor' && e.decor === 'plant' ? 0.5 : 1)) { // plants by a wall; a sofa may stand free (facing the room)
             pl.set(pseudo.id, t);
             if (!rules.fits(pseudo, t, pl)) continue;
-            const w: WorldSpec = { ...without, entities: [...without.entities, { ...e, transform: { ...t, rotation: e.transform.rotation } }] };
-            const sc = rank(withAll(w));
+            const w: WorldSpec = { ...without, entities: [...without.entities, { ...e, transform: { ...t } }] }; // turned with its footprint (a sofa along a side wall)
+            const sc = quick(withAll(w));
             if (sc.unreached > score.unreached || sc.stuck > score.stuck) continue;
             if (!best || better(sc, best.s)) best = { t, s: sc };
         }
         if (!best || best.s.freedom < score.freedom + 0.005) continue;
-        const t = { x: best.t.x, z: best.t.z, rotation: e.transform.rotation };
+        const t = { x: best.t.x, z: best.t.z, rotation: best.t.rotation };
         moves.set(e.id, t); cur = { ...cur, entities: cur.entities.map(x => x.id === e.id ? { ...x, transform: t } as WorldEntity : x) }; score = best.s;
     }
 }
@@ -204,16 +211,23 @@ const sameSpot = (a: Transform, b: Transform): boolean => Math.abs(a.x - b.x) < 
 function greedy(kit: StyleKit, rules: KitGroupRules, pinned: ReadonlySet<string>, before: WalkScore, left: string[]): { places: Map<string, Transform>; score: WalkScore } | undefined {
     const order = [...kit.groups].sort((a, b) => (b.visual.x * b.visual.z) - (a.visual.x * a.visual.z));
     const placed = new Map(rules.places);
-    let cur = rank(rules.world(placed));
+    const quick = (w: WorldSpec): WalkScore => walkScore(w, 80, SEEDS[0]);
+    let cur = quick(rules.world(placed));
     let improved = true;
-    for (let round = 0; round < ROUNDS && improved; round++) for (const g of (improved = false, order)) {
+    // Bounded (a click must answer in about a second): one cheap score per spot, at most GREEDY_SPOTS spots per group,
+    // and the whole search stops after GREEDY_MS (the best found so far is kept).
+    const t0 = Date.now();
+    for (let round = 0; round < 2 && improved; round++) for (const g of (improved = false, order)) {
         if (pinned.has(kitGroupEntityId(g))) continue;
+        if (Date.now() - t0 > GREEDY_MS) break;
         const here = placed.get(g.id)!;
         let best: { t: Transform; score: WalkScore } | undefined = rules.fits(g, here, placed) ? { t: here, score: cur } : undefined;
-        for (const t of rules.candidates(g)) {
-            if (sameSpot(t, here) || !rules.fits(g, t, placed)) continue;
+        const all = rules.candidates(g).filter(t => !sameSpot(t, here) && rules.fits(g, t, placed));
+        const stride = Math.max(1, Math.ceil(all.length / GREEDY_SPOTS));
+        for (let i = 0; i < all.length; i += stride) {
+            const t = all[i];
             placed.set(g.id, t);
-            const score = rank(rules.world(placed));
+            const score = quick(rules.world(placed));
             placed.set(g.id, here);
             if (score.unreached > before.unreached || score.stuck > before.stuck) continue;
             if (!best || better(score, best.score)) best = { t, score };
@@ -222,7 +236,7 @@ function greedy(kit: StyleKit, rules: KitGroupRules, pinned: ReadonlySet<string>
         if (best.t !== here) improved = true;
         placed.set(g.id, best.t); cur = best.score;
     }
-    return { places: placed, score: cur };
+    return { places: placed, score: rank(rules.world(placed)) };
 }
 
 /** `world` with every kit group at `places` (entities added for groups away from home; scoring only). */
@@ -240,15 +254,15 @@ function withGroups(world: WorldSpec, kit: StyleKit, places: ReadonlyMap<string,
 function candidates(g: KitGroup, shell: Rect, wallOnly = false, step = STEP): Transform[] {
     const out: Transform[] = [{ x: g.home.x, z: g.home.z, rotation: 0 }];
     const r3 = (n: number): number => Math.round(n * 1000) / 1000;
-    for (const rotation of TURNS) {
+    for (const rotation of step > STEP ? TURNS.slice(0, 2) : TURNS) { // the decor pass: a box looks the same turned half round
         const turned = Math.abs(Math.sin(rotation)) > 0.5;
         const vx = turned ? g.visual.z : g.visual.x, vz = turned ? g.visual.x : g.visual.z;
         const lo = { x: shell.minX + vx + 0.05, z: shell.minZ + vz + 0.05 }, hi = { x: shell.maxX - vx - 0.05, z: shell.maxZ - vz - 0.05 };
         if (hi.x < lo.x || hi.z < lo.z) continue;
-        if (wallOnly && step !== STEP && rotation !== TURNS[0]) continue; // decor pass: one facing
         for (let x = lo.x; x <= hi.x + 1e-9; x += step) for (let z = lo.z; z <= hi.z + 1e-9; z += step) {
             const flush = Math.abs(x - lo.x) < step / 2 || Math.abs(x - hi.x) < step / 2 || Math.abs(z - lo.z) < step / 2 || Math.abs(z - hi.z) < step / 2;
-            if (flush || (!wallOnly && Math.round((x - lo.x) / 0.5) * 0.5 === r3(x - lo.x) && Math.round((z - lo.z) / 0.5) * 0.5 === r3(z - lo.z))) out.push({ x: r3(x), z: r3(z), rotation });
+            const grid = Math.max(0.5, step);
+            if (flush || (!wallOnly && Math.round((x - lo.x) / grid) * grid === r3(x - lo.x) && Math.round((z - lo.z) / grid) * grid === r3(z - lo.z))) out.push({ x: r3(x), z: r3(z), rotation });
         }
     }
     return out;
