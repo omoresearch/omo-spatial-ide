@@ -4,14 +4,6 @@
  "kits": {
   "skyline-penthouse": {
    "files": {
-    "room.glb": {
-     "size": 47577408,
-     "sha256": "4e203c5da5673654cccd1d670ed53528c4162f4de073826a2556178b8fbcd282"
-    },
-    "lm_floor.exr": {
-     "size": 923282,
-     "sha256": "01520e4dd52a2c3ee6b4b9f7ecc7bc0b50787c9a73d0dd7b6589df6207836ac9"
-    },
     "lm_arch.exr": {
      "size": 9809814,
      "sha256": "31be33d6d1859ad3af39e8fb1858d6eb126a4bbefb8364d719a89a821a7aab98"
@@ -19,10 +11,6 @@
     "lm_furn.exr": {
      "size": 5657599,
      "sha256": "35363c8a032746e85dfbaaeec8c6bcbbba8fb2f1361d0c22efb5d1e7c628c9db"
-    },
-    "ao_floor.png": {
-     "size": 291341,
-     "sha256": "839763f9ebc97cf3d8671d8451aea6d8f912118612488e18a8d102165093998a"
     },
     "ao_arch.png": {
      "size": 2484891,
@@ -51,6 +39,58 @@
     "props.json": {
      "size": 1180,
      "sha256": "cf2d153c811f96528c91858a6fffb36f7dc2570216c9fb51dd38f59609019639"
+    },
+    "room.glb": {
+     "size": 47574364,
+     "sha256": "8b0cf615fcff2c26a8019b0cdb2ea62c66f8a981b875ebab4bd7c3bf474a2707"
+    },
+    "lm_floor.exr": {
+     "size": 888110,
+     "sha256": "c5a2dad61f9c8493d10cdb578ec295e92e1f69c9c84649e0a7c60f41d2074925"
+    },
+    "ao_floor.png": {
+     "size": 225089,
+     "sha256": "8d92bd97e689015c7243c5e21b52dfe1652dbffbc6fa245c6f4a7052ba532e7b"
+    },
+    "decal_dining.png": {
+     "size": 204311,
+     "sha256": "01f956d91b5600b6237c0d93f57e752d66956fead50ca64af891f0d9aee7df71"
+    },
+    "decal_lounge.png": {
+     "size": 164010,
+     "sha256": "9e25234648c18d949554412d05b71a215b17c048cd049f9823098b5cbe421152"
+    },
+    "decal_plant1.png": {
+     "size": 6089,
+     "sha256": "0b748ab051969c2d2d5e9a4749ef91206590c9efba4cfa787455372019ee2389"
+    },
+    "decal_plant2.png": {
+     "size": 10171,
+     "sha256": "08fa1c0af743feb242e56cfc88d42e31e85ee5d1270142fe59757cec4c5d0eb8"
+    },
+    "decal_plant3.png": {
+     "size": 12521,
+     "sha256": "d56a30ced25f7336cc1b82474f695a38904660ad19ed97c926cb20d906d9b754"
+    },
+    "decal_plant4.png": {
+     "size": 11255,
+     "sha256": "5848edc34808962a8454becc5a6a2fbfbe9f6b394e5aee150af6e9189da8c71a"
+    },
+    "decal_plant5.png": {
+     "size": 11997,
+     "sha256": "0fd00d7ed678cf5c55743b7db4cb1f476c975510b340f56573e485ddb12b8388"
+    },
+    "decal_plant6.png": {
+     "size": 6280,
+     "sha256": "5a22ff3af0801ec66a43013f6c4dde7389ec96298deb8414c82c05ae7508a6ae"
+    },
+    "decal_plant7.png": {
+     "size": 9920,
+     "sha256": "c7f2b7f27b39d8e54c0e45447cec5cbb98f22c95b4a4b94a33795538c16104a5"
+    },
+    "decal_plant8.png": {
+     "size": 10594,
+     "sha256": "00ccc65d247fcd90ea7eaac9975afc774a21720f71772ed9f018b37cb8310a22"
     },
     "cc0/pachira_aquatica_01/pachira_aquatica_01.bin": {
      "size": 2036788,

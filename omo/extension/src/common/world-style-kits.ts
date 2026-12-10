@@ -34,6 +34,32 @@ export interface StyleKitProp {
 
 export interface KitBlock { x: number; z: number; hx: number; hz: number }
 
+/**
+ * arrange-kit-furniture — a piece of the baked kit furniture that can MOVE (kits v3: its own glTF node, its own
+ * lightmap/AO from the in-place bake, a baked contact-shadow decal; the floor is baked without it). It stands at
+ * `home` until the world holds a decor entity with `kitGroup: id` (id `kit-<id>`), which then says where it is.
+ * Old worlds (no such entity) keep every group at home: nothing to migrate.
+ */
+export interface KitGroup {
+    id: string;
+    label: string;
+    /** Decor kind of its entity (fallback look / words). */
+    decor: DecorKind;
+    /** World spot it was baked at (rotation 0). */
+    home: { x: number; z: number };
+    /** Walking colliders, local to the group's origin (rotation 0 = as baked). */
+    parts: readonly KitBlock[];
+    /** Half size of everything drawn (rug, canopy), local: it must stay inside the shell's walls. */
+    visual: { x: number; z: number };
+    /** glTF nodes (kits v3 room.glb) and lamps.json lights that move with it. */
+    nodes?: readonly string[];
+    lamps?: readonly string[];
+    /** Live CC0 prop it is (props.json index). */
+    prop?: number;
+    /** Contact-shadow decal file and its floor size (metres). */
+    decal: { file: string; width: number; depth: number };
+}
+
 export interface StyleKit {
     id: StyleKitId;
     label: string;
@@ -57,8 +83,12 @@ export interface StyleKit {
     dais: { x: number; z: number; width: number; depth: number; height: number };
     /** The baked desk monitor in desk-local space (the IDE's live station screen covers it exactly). */
     deskScreen: { y: number; z: number; width: number; height: number };
-    /** Floor rectangles of the baked furniture (world space, axis aligned) — extra walking colliders. */
+    /** Floor rectangles of the baked furniture that never moves (world space, axis aligned) — extra walking colliders. */
     blocks: readonly KitBlock[];
+    /** arrange-kit-furniture — baked furniture and live plants that auto-arrange (and build mode) may move. */
+    groups: readonly KitGroup[];
+    /** arrange-kit-furniture — curated open layouts (group id -> spot), found offline by scripts/kit-layout-search.cjs. */
+    layouts?: readonly Readonly<Record<string, Transform>>[];
     /** Free floor spots for extra decor in a kit world (world space). */
     decorSlots: readonly { x: number; z: number }[];
     /** The catalogue model a plain decor kind is drawn with in this kit (no entry: the procedural decor). */
@@ -123,19 +153,30 @@ export const STYLE_KITS: readonly StyleKit[] = [{
     deskScreen: { y: 1.21, z: -0.094, width: 0.69, height: 0.4 },
     // From the glTF accessor bounds (world = baked + offset). Desks themselves are IDE stations (their own footprint).
     blocks: [
-        { x: -4.5, z: -3.3, hx: 1.1, hz: 1.1 },      // dining table + 6 chairs
-        { x: 4.29, z: -3.47, hx: 0.61, hz: 0.57 },   // lounge chair
-        { x: 6.1, z: -3.35, hx: 0.55, hz: 0.55 },    // coffee table
-        { x: 7.9, z: -3.44, hx: 0.57, hz: 0.48 },    // armchair
-        { x: 6.0, z: -1.47, hx: 1.13, hz: 0.52 },    // sofa
-        { x: 6.0, z: -4.75, hx: 0.44, hz: 0.31 },    // ottoman
-        { x: 7.95, z: -1.45, hx: 0.28, hz: 0.23 }, { x: 4.3, z: -1.45, hx: 0.28, hz: 0.23 }, // side tables
         { x: 7.0, z: 4.65, hx: 1.6, hz: 1.35 },      // bar counter + stools
-        { x: -8.6, z: -4.8, hx: 0.4, hz: 1.05 },     // steel shelves (west wall, north)
-        // live CC0 plants (props.json)
-        { x: 3.35, z: -4.95, hx: 0.35, hz: 0.35 }, { x: -7.7, z: -5.35, hx: 0.35, hz: 0.35 }, { x: 8.3, z: -0.6, hx: 0.35, hz: 0.35 },
-        { x: -6.8, z: 1.0, hx: 0.35, hz: 0.35 }, { x: 4.0, z: 1.0, hx: 0.35, hz: 0.35 }, { x: -1.8, z: -4.95, hx: 0.35, hz: 0.35 },
-        { x: 4.95, z: 5.45, hx: 0.35, hz: 0.35 }, { x: -8.0, z: 5.0, hx: 0.35, hz: 0.35 }
+        { x: -8.6, z: -4.8, hx: 0.4, hz: 1.05 }      // steel shelves (west wall, north)
+    ],
+    // arrange-kit-furniture (kits v3): the dining set, the lounge set and the 8 live plants move. Parts are the old
+    // blocks (glTF accessor bounds), now relative to the group's home.
+    groups: [
+        { id: 'dining', label: 'Dining set', decor: 'rug', home: { x: -4.5, z: -3.3 }, parts: [{ x: 0, z: 0, hx: 1.1, hz: 1.1 }], visual: { x: 1.9, z: 1.4 },
+            nodes: ['LM_FURN__dining', 'LM_EMIT__dining'], lamps: ['DinePendLight0', 'DinePendLight1'], decal: { file: 'decal_dining.png', width: 3.1, depth: 3.1 } },
+        { id: 'lounge', label: 'Lounge', decor: 'sofa', home: { x: 6.075, z: -3.005 }, parts: [
+            { x: -1.785, z: -0.465, hx: 0.61, hz: 0.57 },  // lounge chair
+            { x: 0.025, z: -0.345, hx: 0.55, hz: 0.55 },   // coffee table
+            { x: 1.825, z: -0.435, hx: 0.57, hz: 0.48 },   // armchair
+            { x: -0.075, z: 1.535, hx: 1.13, hz: 0.52 },   // sofa
+            { x: -0.075, z: -1.745, hx: 0.44, hz: 0.31 },  // ottoman
+            { x: 1.875, z: 1.555, hx: 0.28, hz: 0.23 }, { x: -1.775, z: 1.555, hx: 0.28, hz: 0.23 } // side tables
+        ], visual: { x: 2.41, z: 2.06 }, nodes: ['LM_FURN__lounge', 'LM_EMIT__lounge'], lamps: ['FloorLamp1', 'TableLamp0', 'TableLamp1'], decal: { file: 'decal_lounge.png', width: 5.69, depth: 5.01 } },
+        ...([[1, 3.35, -4.95, 'Money tree'], [2, -7.7, -5.35, 'Potted plant'], [3, 8.3, -0.6, 'Leafy plant'], [4, -6.8, 1.0, 'Calathea'],
+            [5, 4.0, 1.0, 'Leafy plant'], [6, -1.8, -4.95, 'Money tree'], [7, 4.95, 5.45, 'Potted plant'], [8, -8.0, 5.0, 'Calathea']] as const).map(([i, x, z, label]) =>
+            ({ id: `plant-${i}`, label, decor: 'plant' as const, home: { x, z }, parts: [{ x: 0, z: 0, hx: 0.35, hz: 0.35 }], visual: { x: 0.5, z: 0.5 }, prop: i, decal: { file: `decal_plant${i}.png`, width: 1.6, depth: 1.6 } }))
+    ],
+    // arrange-kit-furniture: curated open layouts (scripts/kit-layout-search.cjs, then checked as the full arrange of both
+    // penthouse worlds). Auto-arrange tries each one that keeps the rules in the world at hand and keeps the best.
+    layouts: [
+        { 'dining': { x: 7.45, z: 0.45, rotation: Math.PI / 2 }, 'lounge': { x: 6.46, z: -3.89, rotation: Math.PI }, 'plant-1': { x: -8.45, z: 3.05, rotation: 0 }, 'plant-2': { x: -6.45, z: -5.45, rotation: 0 }, 'plant-3': { x: -5.7, z: -5.45, rotation: Math.PI }, 'plant-4': { x: 2.05, z: -5.45, rotation: 0 }, 'plant-5': { x: -8.45, z: 2.3, rotation: 0 }, 'plant-6': { x: -1.7, z: -5.45, rotation: Math.PI / 2 }, 'plant-7': { x: -3.95, z: -5.45, rotation: 0 }, 'plant-8': { x: 2.8, z: -5.45, rotation: 0 } }
     ],
     decorSlots: [{ x: 0.2, z: -4.4 }, { x: -3.6, z: 3.9 }, { x: 3.6, z: 3.9 }, { x: -7.2, z: -2.4 }],
     decorProps: { plant: 'potted_plant_01', sofa: 'sofa_02', bookshelf: 'steel_frame_shelves_03' },
@@ -191,6 +232,35 @@ export function propForPhrase(text: string): StyleKitProp | undefined {
 export function propEntity(id: string, prop: StyleKitProp, transform: Transform, label?: string): WorldEntity {
     return { id, kind: 'decor', decor: prop.fallback, prop: prop.id, transform, label: label ?? prop.label, ...(prop.scale !== undefined ? { scale: prop.scale } : {}) };
 }
+/** Entity id of a kit group. */
+export const kitGroupEntityId = (g: Pick<KitGroup, 'id'>): string => `kit-${g.id}`;
+/** The kit group a decor entity moves (any kit). */
+export function kitGroupOf(e: { kind: string; kitGroup?: string }): KitGroup | undefined {
+    if (e.kind !== 'decor' || !e.kitGroup) return undefined;
+    for (const k of STYLE_KITS) { const g = k.groups.find(x => x.id === e.kitGroup); if (g) return g; }
+    return undefined;
+}
+/** Bounding rectangle of a group's parts, local (left/right along x, front/back along z). */
+export function kitGroupRect(g: KitGroup): { left: number; right: number; front: number; back: number } {
+    return { left: Math.min(...g.parts.map(p => p.x - p.hx)), right: Math.max(...g.parts.map(p => p.x + p.hx)), front: Math.min(...g.parts.map(p => p.z - p.hz)), back: Math.max(...g.parts.map(p => p.z + p.hz)) };
+}
+/** Where each group of `kit` stands in `world`: its entity's transform, else home. */
+export function kitGroupPlaces(kit: StyleKit, world: Pick<WorldSpec, 'entities'>): Map<string, Transform> {
+    const out = new Map<string, Transform>();
+    for (const g of kit.groups) out.set(g.id, { x: g.home.x, z: g.home.z, rotation: 0 });
+    for (const e of world.entities) { const g = e.kind === 'decor' && e.kitGroup ? kit.groups.find(x => x.id === e.kitGroup) : undefined; if (g) out.set(g.id, { ...e.transform }); }
+    return out;
+}
+/** Walking colliders of the kit that are NOT entities: the fixed blocks plus every group still at home without an entity. */
+export function kitBlocksFor(kit: StyleKit, world: Pick<WorldSpec, 'entities'>): KitBlock[] {
+    const has = new Set(world.entities.flatMap(e => e.kind === 'decor' && e.kitGroup ? [e.kitGroup] : []));
+    return [...kit.blocks, ...kit.groups.filter(g => !has.has(g.id)).flatMap(g => g.parts.map(p => ({ x: g.home.x + p.x, z: g.home.z + p.z, hx: p.hx, hz: p.hz })))];
+}
+/** The decor entity that places a kit group at `transform`. */
+export function kitGroupEntity(g: KitGroup, transform: Transform): WorldEntity {
+    return { id: kitGroupEntityId(g), kind: 'decor', decor: g.decor, kitGroup: g.id, label: g.label, transform: { ...transform } };
+}
+
 /** Asset URL (served by the backend StyleKitAssets contribution). */
 export function kitAssetUrl(kit: StyleKitId, file: string): string { return `/omo-kits/${kit}/${file}`; }
 export function propAssetUrl(kit: StyleKitId, prop: string): string { return kitAssetUrl(kit, `cc0/${prop}/${prop}.gltf`); }

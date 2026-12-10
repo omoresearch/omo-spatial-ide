@@ -10,6 +10,7 @@ import type { PlayerPose } from '../common/player-state';
 import type { WorldEntity, WorldShell, WorldSpec, DecorKind, Rect } from '../common/world-model';
 import { roomRect, rooms } from '../common/world-model';
 import { roomWallRects } from './world-scene-rooms'; // w3:render
+import { kitGroupOf, kitGroupRect } from '../common/world-style-kits'; // arrange-kit-furniture
 
 /** A rectangle in entity-local floor space, before rotation and decor scale. */
 export interface LocalRect { left: number; right: number; front: number; back: number }
@@ -39,6 +40,7 @@ export function entityRect(entity: WorldEntity): LocalRect | undefined {
         case 'mirror': return { left: -1.3, right: 1.3, front: -WALL_PAD, back: WALL_PAD };
         case 'review-screen': return { left: -1.08, right: 1.08, front: -WALL_PAD, back: WALL_PAD };
         case 'decor': {
+            const group = kitGroupOf(entity); if (group) return kitGroupRect(group); // arrange-kit-furniture: bounds (footprints() uses its parts)
             const rect = DECOR_RECTS[entity.decor]; if (!rect) return undefined;
             const s = entity.scale ?? 1;
             return { left: rect.left * s, right: rect.right * s, front: rect.front * s, back: rect.back * s };
@@ -48,6 +50,8 @@ export function entityRect(entity: WorldEntity): LocalRect | undefined {
 export function footprints(world: WorldSpec): Footprint[] {
     const out: Footprint[] = [];
     for (const entity of world.entities) {
+        const group = kitGroupOf(entity); // arrange-kit-furniture: a kit group collides with each of its parts
+        if (group) { group.parts.forEach((p, i) => out.push({ id: `${entity.id}#${i}`, x: entity.transform.x, z: entity.transform.z, rotation: entity.transform.rotation, rect: { left: p.x - p.hx, right: p.x + p.hx, front: p.z - p.hz, back: p.z + p.hz } })); continue; }
         const rect = entityRect(entity);
         if (rect) out.push({ id: entity.id, x: entity.transform.x, z: entity.transform.z, rotation: entity.transform.rotation, rect });
     }

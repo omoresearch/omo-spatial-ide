@@ -44,7 +44,10 @@ for (const [name, world] of starters()) {
     assert.ok(after.narrowest >= 1.2, `narrowest walkway ${after.narrowest} m`);
     assert.ok(after.stuckTotal <= before.stuckTotal, `stuck ${before.stuckTotal} -> ${after.stuckTotal}`);
     assert.ok(after.freedom >= Math.min(freedomBar(world), before.freedom), `free movement ${before.freedom} -> ${after.freedom}`);
-    assert.equal(r.world.entities.length, world.entities.length, 'nothing added or removed');
+    // arrange-kit-furniture: a kit world may add one entity per kit furniture group it moves (kit-<group>); nothing else.
+    const added = r.world.entities.filter(e => !world.entities.some(x => x.id === e.id));
+    assert.ok(added.every(e => kits.kitGroupOf(e)), `only kit groups are added: ${added.map(e => e.id)}`);
+    assert.equal(r.world.entities.length - added.length, world.entities.length, 'nothing removed');
     const again = arrange.autoArrange(r.world);
     assert.equal(again.ok, true); assert.deepEqual(again.ok && again.ops, [], 'arranging twice changes nothing');
   });

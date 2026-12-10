@@ -6,8 +6,8 @@
  */
 import type { Rect, WorldSpec } from './world-model';
 import type { KitBlock } from './world-style-kits';
-import { activeKit } from './world-style-kits';
-import { allRoomWalls, blockRect, entityLocalRect, FloorPoint, homeOf, SpawnPose, useSpotAt, walkRect } from './space-footprints';
+import { activeKit, kitBlocksFor } from './world-style-kits';
+import { allRoomWalls, entityLocalParts, rotatedAabb, FloorPoint, homeOf, SpawnPose, useSpotAt, walkRect } from './space-footprints';
 
 export interface WalkScore { stuck: number; unreached: number; freedom: number; reachable: number }
 type Mover = (p: SpawnPose, forward: number, dt: number) => SpawnPose;
@@ -19,11 +19,10 @@ export function walkingOf(world: WorldSpec): { mover: Mover; blocked: (x: number
     const kit = activeKit(world);
     const fps: Fp[] = [];
     for (const e of world.entities) {
-        const lr = entityLocalRect(e), box = blockRect(e); if (!lr || !box) continue;
         const t = e.transform;
-        fps.push({ x: t.x, z: t.z, c: Math.cos(t.rotation), s: Math.sin(t.rotation), l: lr.left, r: lr.right, f: lr.front, b: lr.back, box });
+        for (const lr of entityLocalParts(e)) fps.push({ x: t.x, z: t.z, c: Math.cos(t.rotation), s: Math.sin(t.rotation), l: lr.left, r: lr.right, f: lr.front, b: lr.back, box: rotatedAabb(t.x, t.z, t.rotation, lr) }); // arrange-kit-furniture: every part
     }
-    for (const k of (kit?.blocks ?? []) as KitBlock[]) fps.push({ x: k.x, z: k.z, c: 1, s: 0, l: -k.hx, r: k.hx, f: -k.hz, b: k.hz, box: { minX: k.x - k.hx, maxX: k.x + k.hx, minZ: k.z - k.hz, maxZ: k.z + k.hz } });
+    for (const k of (kit ? kitBlocksFor(kit, world) : []) as KitBlock[]) fps.push({ x: k.x, z: k.z, c: 1, s: 0, l: -k.hx, r: k.hx, f: -k.hz, b: k.hz, box: { minX: k.x - k.hx, maxX: k.x + k.hx, minZ: k.z - k.hz, maxZ: k.z + k.hz } });
     const walls = allRoomWalls(world), b = walkRect(world.shell);
     const hit = (x: number, z: number): boolean => {
         for (const p of fps) {
@@ -82,15 +81,16 @@ const SCORES = new Map<string, WalkScore>();
 const scoreKey = (world: WorldSpec, pairs: number): string => `${pairs}|${world.shell.width}x${world.shell.depth}${world.shell.open ? 'o' : ''}|${world.entities.map(e => {
     const t = e.transform; return `${e.id}:${t.x},${t.z},${t.rotation}${e.kind === 'room' ? `,${e.width},${e.depth},${(e.doors ?? []).join('')}` : ''}`;
 }).join(';')}`;
-export function walkScore(world: WorldSpec, pairs = 200): WalkScore {
-    const key = scoreKey(world, pairs), hit = SCORES.get(key);
+export function walkScore(world: WorldSpec, pairs = 200, seed = 12345): WalkScore {
+    const key = `${seed}|${scoreKey(world, pairs)}`, hit = SCORES.get(key);
     if (hit) return hit;
-    const score = walkScoreOf(world, pairs);
+    const score = walkScoreOf(world, pairs, seed);
     if (SCORES.size >= 256) SCORES.delete(SCORES.keys().next().value as string);
     SCORES.set(key, score);
     return score;
 }
-function walkScoreOf(world: WorldSpec, pairs: number): WalkScore {
+/** `seed`: the random pairs (12345 = the same pairs as space-metrics; arrange-kit-furniture also ranks with other seeds so it does not fit one sample). */
+function walkScoreOf(world: WorldSpec, pairs: number, seed0: number): WalkScore {
     const { mover, blocked, home, bounds: b } = walkingOf(world);
     // Same grid as space-metrics measureSpace: 0.25 m cells, coarser on very large worlds.
     const cell = Math.max(0.25, Math.ceil(Math.sqrt((b.maxX - b.minX) * (b.maxZ - b.minZ) / 1e6) * 4) / 4);
@@ -126,7 +126,7 @@ function walkScoreOf(world: WorldSpec, pairs: number): WalkScore {
     }
     // Free movement: the same seeded pairs as space-metrics (cells in grid order).
     const cells: number[] = []; for (let k = 0; k < nx * nz; k++) if (seen[k]) cells.push(k);
-    let seed = 12345, clean = 0, tried = 0;
+    let seed = seed0, clean = 0, tried = 0;
     const rnd = (): number => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
     for (let k = 0; k < pairs && cells.length > 1; k++) {
         const a = cells[Math.floor(rnd() * cells.length)], z = cells[Math.floor(rnd() * cells.length)];
