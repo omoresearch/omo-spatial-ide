@@ -165,6 +165,11 @@ const KITS_REQUIRED = ['kits/skyline-penthouse/room.glb', 'kits/skyline-penthous
 function verifyPayload(stage) {
     const missing = PAYLOAD_REQUIRED.filter(rel => !fs.existsSync(path.join(stage, rel)));
     if (missing.length) throw new Error(`Package payload incomplete: ${missing.join(', ')}`);
+    if (process.env.OMO_REQUIRE_WORLDS === '1') { // World Director: the release carries the proof worlds (world-packs.lock.json)
+        const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'world-packs.lock.json'), 'utf8'));
+        const missing = Object.keys(lock.packs).flatMap(id => ['room.glb', 'pack.json'].map(f => `kits/worlds/${id}/${f}`)).filter(rel => !fs.existsSync(path.join(stage, rel)));
+        if (missing.length) throw new Error(`Package payload has no world packs (OMO_REQUIRE_WORLDS=1): ${missing.join(', ')}`);
+    }
     if (process.env.OMO_REQUIRE_KITS === '1') {
         const kitMissing = KITS_REQUIRED.filter(rel => !fs.existsSync(path.join(stage, rel)));
         if (kitMissing.length) throw new Error(`Package payload has no style kits (OMO_REQUIRE_KITS=1): ${kitMissing.join(', ')}`);
@@ -213,6 +218,41 @@ async function addRuntimes(stage, platformArch, opts) {
         fs.rmSync(tmp, { recursive: true, force: true });
     }
     return bundled;
+}
+
+/**
+ * r2: a macOS package must hold no Mach-O without the host's arch. Theia's filesystem (trash 7.2.0) ships an
+ * x86_64-only lib/backend/macos-trash; on Apple silicon that made macOS say "Omo Spatial IDE contains a component
+ * that will not work with a future macOS release". Swap in the pinned universal helper, then check every Mach-O.
+ */
+async function fixMacHelpers(stage, opts = {}) {
+    const { fetchPinned } = require(path.join(PACKAGING, 'fetch-pinned.cjs'));
+    const pin = opts.pin || JSON.parse(fs.readFileSync(path.join(PACKAGING, 'pins.json'), 'utf8'))['macos-trash'];
+    const target = path.join(stage, 'browser-app', 'lib', 'backend', 'macos-trash');
+    if (!fs.existsSync(target)) return undefined;
+    const archive = await (opts.fetch || fetchPinned)(pin);
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omo-trash-'));
+    try {
+        run('tar', ['-xzf', archive, '-C', tmp, pin.member]);
+        const src = path.join(tmp, pin.member);
+        const got = crypto.createHash('sha256').update(fs.readFileSync(src)).digest('hex');
+        if (got !== pin.binarySha256) throw new Error(`macos-trash sha256 mismatch: expected ${pin.binarySha256}, got ${got}`);
+        fs.copyFileSync(src, target);
+        fs.chmodSync(target, 0o755);
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+    return target;
+}
+
+/** The arch a macOS package must carry in every Mach-O (process.arch names -> Mach-O names). */
+const MACHO_ARCH = { arm64: 'arm64', x64: 'x86_64' };
+function verifyMachO(stage, platformArch) {
+    const [platform, arch] = platformArch.split('-');
+    if (platform !== 'darwin') return undefined;
+    const want = MACHO_ARCH[arch];
+    if (!want) throw new Error(`No Mach-O arch for ${platformArch}`);
+    return require(path.join(PACKAGING, 'macho-arch.cjs')).assertArch(stage, want);
 }
 
 function infoPlist(version) {
@@ -299,6 +339,9 @@ async function main() {
     stagePayload(stage, version, platformArch);
     verifyPayload(stage);
     const bundled = await addRuntimes(stage, platformArch, opts);
+    if (platformArch.startsWith('darwin')) await fixMacHelpers(stage);
+    const macho = verifyMachO(stage, platformArch);
+    if (macho) console.error(`Mach-O check: ${macho.length} file(s), all carry ${MACHO_ARCH[process.arch]}`);
     const result = { version, platform: platformArch, stage, bundled, artifacts: {} };
     const record = (kind, file) => { if (file) result.artifacts[kind] = { file, sha256: writeChecksum(file), bytes: fs.statSync(file).size }; };
     let icons;
@@ -325,4 +368,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { parseArgs, infoPlist, PAYLOAD_REQUIRED, KITS_REQUIRED };
+module.exports = { parseArgs, infoPlist, fixMacHelpers, verifyMachO, PAYLOAD_REQUIRED, KITS_REQUIRED };

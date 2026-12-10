@@ -13,7 +13,8 @@
  * If the store has `preview(proposal | undefined)` (build lane ghost preview), the console calls
  * it to highlight the proposed changes in the room; otherwise the preview is the op list only.
  */
-import { applyWorldOps, validateWorld, worldFromRoomV1, worldStorageKey } from '../common/world-model';
+import { inTypingBurst } from './key-burst'; // agent-devs fix 2
+import { applyWorldOps, readWorld, validateWorld, worldFromRoomV1, worldStorageKey } from '../common/world-model';
 import type { WorldProposal, WorldResult, WorldSpec } from '../common/world-model';
 import type { RoomState } from '../common/room-state';
 import type { WorldAdminHermesStatus, WorldAdminPlan, WorldAdminRequest, WorldAdminService } from '../common/world-admin-protocol';
@@ -48,7 +49,7 @@ export class LocalAdminWorldStore implements AdminWorldStore {
     private load(room: RoomState | undefined): WorldSpec | undefined {
         try {
             const raw = this.storage?.getItem(worldStorageKey(this.projectUri));
-            if (raw) { const parsed = validateWorld(JSON.parse(raw)); if (parsed.ok) return parsed.world; }
+            if (raw) { const parsed = readWorld(JSON.parse(raw)); if (parsed.ok) return parsed.world; }
         } catch { /* fall back to the v1 room */ }
         return room ? worldFromRoomV1(room) : undefined;
     }
@@ -294,6 +295,7 @@ export function bindAdminKeys(isWalking: () => boolean, inWorld: (target: EventT
         const anywhere = event.altKey && event.shiftKey && event.code === 'KeyH' && inWorld(event.target);
         const walking = !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'h' && isWalking();
         if (!anywhere && !walking) return;
+        if (walking && inTypingBurst(event)) return; // agent-devs fix 2: an h inside typed text is not the admin key
         event.preventDefault(); event.stopImmediatePropagation();
         window.dispatchEvent(new CustomEvent(ADMIN_TOGGLE_EVENT));
     };

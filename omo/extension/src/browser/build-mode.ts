@@ -13,13 +13,14 @@
  *
  * Nothing here starts an agent or sends input to a terminal: build clicks never reach a monitor.
  */
+import { noteKeyCommand } from './key-burst'; // agent-devs
 import type { RoomScene } from './room-scene';
 import type { FirstPersonControls } from './first-person-controls';
 import { sceneControls } from './focus-screen';
 import type { WorldStore, WorldStoreChange } from './world-store';
 import { entityTitle, describeChange } from './world-store';
 import type { WorldEntity, WorldOp, WorldSpec, StationConfig, Transform, RoomEntity, WallSide } from '../common/world-model';
-import { applyWorldOps, roomRect, ROOM_MIN, ROOM_MAX } from '../common/world-model';
+import { applyWorldOps, roomRect, ROOM_MIN, ROOM_MAX, WORLD_VERSION } from '../common/world-model';
 import { BuildLayer, GhostSpec, rendererApi, hasWorldRenderer, threeOf } from './build-scene';
 import { PaletteId, paletteItem, makeEntity, placement, footprint, normalizeRotation, defaultLinkTarget } from './build-catalog';
 import { growFor, roomFromDrag, quarterTurn, roomWalls, polygonHitsWalls, shrinkProblem, shellSizeOps } from './build-room'; // w3:build
@@ -171,7 +172,8 @@ export class BuildMode {
                 if (controls) {
                     controls.buildClick = (x, y) => this.state.active ? (this.click(x, y), true) : false;
                     controls.buildKey = event => this.handleKey(event);
-                    off.push(() => { if (controls.buildClick) controls.buildClick = undefined; if (controls.buildKey) controls.buildKey = undefined; });
+                    controls.buildActive = () => this.state.active; // agent-devs fix 2
+                    off.push(() => { if (controls.buildClick) controls.buildClick = undefined; if (controls.buildKey) controls.buildKey = undefined; controls.buildActive = undefined; });
                 }
                 this.bound = { scene, controls, off };
                 this.pushWorld(); this.markWrap(this.state.active);
@@ -415,7 +417,7 @@ export class BuildMode {
     /** Keys while build mode may act (walking, not typing, not attached). True = handled. */
     handleKey(event: KeyboardEvent): boolean {
         const k = event.key.toLowerCase(), plain = !event.ctrlKey && !event.metaKey && !event.altKey;
-        if (k === 'b' && plain && !event.shiftKey) { if (!event.repeat) this.toggle(); return true; }
+        if (k === 'b' && plain && !event.shiftKey) { if (!event.repeat) { this.toggle(); noteKeyCommand(event, () => this.toggle()); } return true; } // agent-devs: a typed "brew" undoes it
         if (!this.state.active) return false;
         if ((event.ctrlKey || event.metaKey) && !event.altKey && k === 'z') { if (!event.repeat) { if (event.shiftKey) this.redo(); else this.undo(); } return true; }
         if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && k === 'y') { if (!event.repeat) this.redo(); return true; }
@@ -705,7 +707,7 @@ export class BuildMode {
     diff(): string[] { const s = this.store; return s?.proposal ? describeChange(s.world, s.preview) : []; }
 }
 
-const emptyWorld: WorldSpec = { version: 2, name: 'World', shell: { theme: 'station', width: 12, depth: 10 }, entities: [], revision: 0 };
+const emptyWorld: WorldSpec = { version: WORLD_VERSION, name: 'World', shell: { theme: 'station', width: 12, depth: 10 }, entities: [], revision: 0 };
 
 /** Contract errors in words a person reads. */
 function friendly(error: string, world: WorldSpec): string {
