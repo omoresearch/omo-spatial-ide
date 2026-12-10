@@ -1,3 +1,4 @@
+import { commandJustFired, inTypingBurst, isTypedCharacter as isTypedLetter, noteKeyCommand } from './key-burst'; // agent-devs fix 2
 import * as THREE from 'three';
 import { advancePlayer, PLAYER_HOME, PlayerPose } from '../common/player-state';
 import type { RoomLayoutId } from '../common/player-state';
@@ -90,6 +91,9 @@ export class FirstPersonControls {
     buildClick?: (x: number, y: number) => boolean;
     /** A key while walking. True = build mode handled it (B toggles build mode). */
     buildKey?: (event: KeyboardEvent) => boolean;
+    /** True while build mode is open: its own tool keys are then not treated as stray typing (agent-devs fix 2). */
+    buildActive?: () => boolean;
+    private burstWarned = false;
     // w2:build end
     constructor(private canvas: HTMLCanvasElement, private camera: THREE.PerspectiveCamera,
         private interact: (x: number, y: number, modifiers?: { ctrlKey: boolean; metaKey: boolean }) => 'terminal' | 'code' | undefined,
@@ -171,6 +175,17 @@ export class FirstPersonControls {
                 event.preventDefault(); if (!this.copyOverride?.()) this.selection?.copy(); return;
             }
             const attached = this.attached;
+            // agent-devs fix 2: typing with no screen or text box focused. Drop command keys (B, G, L, F, ...) and say so once,
+            // instead of letting the letters of a command or chat line open build mode, immersive view or mouse look.
+            if (!this.typing && !attached && inTypingBurst(event) && !['w', 'a', 's', 'd'].includes(event.key.toLowerCase()) && !this.buildActive?.()) { // a b typed as the burst's first letter is undone by noteKeyCommand, so build mode is closed again here
+                event.preventDefault(); this.keys.clear();
+                if (!this.burstWarned) { this.burstWarned = true; this.message('Not typed anywhere: no screen is selected. Click a desk monitor (or press Enter for chat) first.'); }
+                return;
+            }
+            if (!inTypingBurst(event)) this.burstWarned = false;
+            // A letter right after a one-key command (the r of "brew" after b opened build mode) is held back: it is
+            // either the start of typing (and the command gets undone) or a second deliberate key after a pause.
+            if (!this.typing && !attached && isTypedLetter(event) && !['w', 'a', 's', 'd', 'b'].includes(event.key.toLowerCase()) && commandJustFired(event.timeStamp)) { event.preventDefault(); return; }
             if (!this.typing && !attached && this.buildKey?.(event)) { event.preventDefault(); this.keys.delete(event.key.toLowerCase()); return; } // w2:build
             // omo keys6 lane: Ctrl+Shift+W / N / E / R (or Alt+Shift+…) on the desk in use. Each only opens the desk's
             // existing explicit action: close asks first (Station Lock refuses), rename opens a prompt, reconnect re-attaches.
@@ -244,8 +259,8 @@ export class FirstPersonControls {
                 return;}
             if(key==='f'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&this.fullRequest){event.preventDefault();this.keys.clear();this.fullRequest();return;}
             // omo immersive lane: G while walking. Esc never leaves immersive, so walking away from a screen keeps it.
-            if(key==='g'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();this.keys.clear();if(!event.repeat)window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT));return;}
-            if(key==='l'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.repeat){event.preventDefault();this.setPointerLook(!this.lookEnabled);return;}
+            if(key==='g'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();this.keys.clear();if(!event.repeat){window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT));noteKeyCommand(event,()=>window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT)));}return;} // agent-devs: undone if "git…" was typed
+            if(key==='l'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.repeat){event.preventDefault();const was=this.lookEnabled;this.setPointerLook(!was);noteKeyCommand(event,()=>this.setPointerLook(was));return;}
             if(['w','a','s','d'].includes(key)){event.preventDefault();this.keys.add(key);}
             this.sprint=event.shiftKey; // w4:big — hold Shift to run (big worlds)
             if(event.key==='ArrowLeft'){event.preventDefault();this.pose.yaw+=0.07;}

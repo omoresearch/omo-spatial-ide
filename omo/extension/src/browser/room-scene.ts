@@ -47,6 +47,7 @@ import { HQ_ID } from '../common/hq-floors'; // HQ floors
 import { LIGHT_RIG } from './world-look'; // beauty:foundation
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'; // beauty:foundation
 import type { StyleKit } from '../common/world-style-kits'; // sky:merge M1
+import { watchContextLoss } from './context-loss'; // agent-devs fix 1
 export type { CodeReviewFrame } from '../common/code-review-preview';
 
 function safeTruecolor(value: RuntimeColorMetadata | undefined): RuntimeColorMetadata | undefined {
@@ -211,6 +212,8 @@ export interface RoomSceneOptions {
     onTextSelect: (station: TerminalWorkstation) => void;
     onCameraChange: (camera: RoomState['camera']) => void;
     onReady: () => void;
+    /** agent-devs fix 1: the WebGL context was lost (true) or restored by the browser (false). */
+    onContextLost?: (lost: boolean) => void;
     walk?: boolean;
     onInput: (text: string) => void;
     onPaste?: (text: string) => void;
@@ -332,6 +335,7 @@ export class RoomScene {
     private webSize = { width: 960, height: 600 };
     private pointer?: { x: number; y: number; startX: number; startY: number; dragged: boolean };
     private cleanup: Array<() => void> = [];
+    private contextLost = false; // agent-devs fix 1
     private peerAvatars = new Map<string,{root:THREE.Group;member:RoomMember}>();
     constructor(private host: HTMLElement, private options: RoomSceneOptions) {
         this.state = { ...options.camera };
@@ -365,6 +369,12 @@ export class RoomScene {
         canvas.setAttribute('aria-label', 'Interactive 3D room. Drag or use arrow keys to orbit. Scroll to zoom. Select a workstation to work.');
         canvas.tabIndex = 0;
         this.host.appendChild(canvas);
+        // agent-devs fix 1: a lost GPU context used to leave a black world that still swallowed keys. Stop drawing and
+        // taking keys, and tell the page (which shows a banner and a Reload button).
+        this.cleanup.push(watchContextLoss(canvas, {
+            lost: () => { this.contextLost = true; canvas.dataset.contextLost = 'true'; this.walker?.setEnabled(false); if (document.activeElement === canvas) canvas.blur(); this.options.onContextLost?.(true); },
+            restored: () => { canvas.dataset.contextLost = 'false'; this.options.onContextLost?.(false); }
+        }));
         const hemi = new THREE.HemisphereLight(colors.hemiSky, 0x283136, 2.3); this.scene.add(hemi);
         const sun = new THREE.DirectionalLight(colors.sun, 4);
         sun.position.set(-5, 12, 8); sun.castShadow = true;
@@ -1246,7 +1256,7 @@ export class RoomScene {
     }
     setNavigation(mode: 'walk' | 'overview'): void {
         this.navigation = mode; this.camera.fov = mode === 'walk' ? 65 : 38; this.camera.updateProjectionMatrix();
-        this.walker?.setEnabled(mode === 'walk');
+        this.walker?.setEnabled(mode === 'walk' && !this.contextLost); // agent-devs: no keys to a lost view
         this.cutRooms(); this.applyKitView(); // w3:render — rooms: full walls when walking, low cutaway walls in the overview; world-ui (3) kit cut-away + bloom
         if (this.world) { this.applyScaleView(); this.parkCheck.x = NaN; this.walked(this.walker?.pose ?? PLAYER_HOME); } // w3:render — overview: parked screens resume
         if (this.walker) this.smoother.snap(this.walker.pose);
@@ -1622,7 +1632,7 @@ export class RoomScene {
     private draw=():void=>{
         if(this.scheduled){cancelAnimationFrame(this.frame);this.scheduled=false;}
         this.frame=0;
-        if(this.disposed||!this.renderer)return;
+        if(this.disposed||!this.renderer||this.contextLost)return; // agent-devs fix 1: nothing to draw into
         const now=performance.now();
         const wasIdle=this.idle;
         // After an idle gap the elapsed time is not motion time: advance one nominal frame.
