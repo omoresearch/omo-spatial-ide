@@ -516,6 +516,9 @@ export class OmoWorldWidget extends ReactWidget {
         try {
             const r = await fetch(`/omo-kits/worlds/${encodeURIComponent(id)}/pack.json`); if (!r.ok) throw new Error(`That generated world is not installed (${r.status}).`);
             const pack = await r.json() as WorldPack;
+            // r2 (persona C): opened from Ctrl+K while Code review / Tasks was up, the world preview started underneath the
+            // review panel and the user saw no world until 'Back to world'. A generated world is a world view: show it.
+            if (this.worldView !== 'world') this.closeWorkspacePanels();
             this.proposeNewWorld(worldFromPack(pack), `the generated world “${pack.prompt.slice(0, 60)}”`, `Generated world “${pack.prompt.slice(0, 60)}” (${Math.round(pack.walkable_m2 ?? 0)} m² walkable)`);
         } catch (error) { this.error = error instanceof Error ? error.message : 'That generated world could not be opened.'; this.update(); }
     };

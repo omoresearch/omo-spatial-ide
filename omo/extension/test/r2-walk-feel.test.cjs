@@ -100,3 +100,17 @@ test('every closed starter world starts with all its desk monitors in view (befo
   }
   assert.deepEqual(got, want);
 });
+
+test('r2 bug hunt (persona E): the penthouse arrival is not pressed against the back wall (S walks 0.5 m+, all desks in view)', () => {
+  const kit = kits.STYLE_KITS.find(k => k.id === 'skyline-penthouse');
+  const world = templates.instantiateTemplate('nyc-skyscraper', { name: 'Penthouse' });
+  const { mover } = metrics.sceneWalking(world), home = kits.kitArrival(kit);
+  let p = { ...home }; for (let i = 0; i < 60; i++) p = mover(p, { forward: -1, right: 0 }, 1 / 60);
+  const back = Math.hypot(p.x - home.x, p.z - home.z);
+  assert.ok(back >= 0.5, `S for 1 s moved ${back.toFixed(2)} m (before: 0.05 m)`);
+  const half = Math.atan(Math.tan(65 / 2 * Math.PI / 180) * 1.6);
+  for (const d of kit.desks) {
+    const edge = Math.atan2(Math.abs(d.x - home.x) + 0.35, home.z - (d.z + kit.deskScreen.z));
+    assert.ok(edge < half, `desk at x ${d.x}: screen edge ${(edge * 180 / Math.PI).toFixed(1)} deg, view half ${(half * 180 / Math.PI).toFixed(1)}`);
+  }
+});

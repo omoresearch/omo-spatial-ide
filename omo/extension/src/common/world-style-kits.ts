@@ -154,7 +154,9 @@ export const STYLE_KITS: readonly StyleKit[] = [{
     // from the desk block (W did not move you) with two of the three desks out of view. It now arrives at the back of the
     // room on the middle desk's line, 4.5 m from the screens: all three desks are in a 16:10 walk view (65 deg vertical
     // fov = 91 deg across) and the floor ahead is clear. (From 4.3 m or nearer the outer desks leave the frame.)
-    arrival: { x: -1.4, z: 5.4, yaw: 0, pitch: -0.12 },
+    // r2 bug hunt (persona E): at z 5.4 the back wall was 0.05 m behind you (S did nothing, turning round showed a black
+    // wall: "feels stuck"). At z 4.9 there is 0.55 m behind and the outer screens still sit inside the view (43 of 45.5 deg).
+    arrival: { x: -1.4, z: 4.9, yaw: 0, pitch: -0.12 },
     dais: { x: 6.3, z: 3.6, width: 3.2, depth: 2.4, height: 0.18 },
     // Baked EmitScreen0..2: 0.69 x 0.40 m planes at y 1.01..1.41, baked z -5.10 (world 0.9) -> desk-local z -0.1.
     deskScreen: { y: 1.21, z: -0.094, width: 0.69, height: 0.4 },

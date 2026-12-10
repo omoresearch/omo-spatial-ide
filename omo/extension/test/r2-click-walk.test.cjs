@@ -57,3 +57,11 @@ test('room-scene: an out-of-reach click on a desk or web wall walks there when c
   assert.match(block, /this\.walker\.canWalkTo\(to\) && this\.walker\.walkTo\(to, 1100\)/);
   assert.match(block, /Walk closer to the workstation/);
 });
+
+test('r2 bug hunt (persona C): opening a generated world from Ctrl+K closes Code review / Tasks so the world shows', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'omo-world-widget.tsx'), 'utf8');
+  const i = src.indexOf('private openWorldPack = async');
+  assert.ok(i > 0);
+  const body = src.slice(i, src.indexOf('private closePalette', i));
+  assert.match(body, /if \(this\.worldView !== 'world'\) this\.closeWorkspacePanels\(\);\s*\n\s*this\.proposeNewWorld\(/);
+});
