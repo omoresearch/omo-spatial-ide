@@ -108,7 +108,7 @@ import { OmoPagesService } from '../common/omo-pages-protocol'; // promise-agent
 import { pageStateFrom, PAGE_REFRESH_MS } from '../common/omo-pages'; // promise-agent
 import { RuntimeSnapshot, ReturnRecord, returnRecord, sinceYouLeft } from '../common/omo-agent'; // promise-agent
 import { mergeStatus } from '../common/agent-status-signals'; // promise-agent
-import { worldFromPack } from '../common/world-pack'; // World Director
+import { worldFromPack, worldPackId } from '../common/world-pack'; // World Director
 import type { WorldPack } from '../common/world-pack'; // World Director
 // --- end w2:onboard ---
 
@@ -1151,6 +1151,9 @@ export class OmoWorldWidget extends ReactWidget {
     }); };
     private invalidatePresetRead(): void { this.presetReadEpoch++; this.presetLoading = false; }
     // w2:templates — the saved v2 world for this project, or the v1 room migrated (never written here).
+    /** r2 bug hunt (personas C, E): the name to show for where you are. A generated world (or any world whose name differs)
+     *  was still shown as the room's old name ("Quiet coding studio" in the lighthouse). World name first, room name fallback. */
+    private shownWorldName(): string { const w = this.currentWorldStore()?.world; return (w && worldPackId(w) ? w.name : '') || this.room?.projectName || ''; }
     private savedWorld(): WorldSpec | undefined {
         if (!this.project) return undefined;
         try { const raw = safeStorage()?.getItem(worldStorageKey(this.project.toString())); if (raw) { const checked = readWorld(JSON.parse(raw)); if (checked.ok) return checked.world; } } catch { /* fall back to the v1 room */ }
@@ -1272,7 +1275,7 @@ export class OmoWorldWidget extends ReactWidget {
         const taskSourceUri=this.project?.toString();
         return <main className={`omo-root omo-${theme}`} data-testid="omo-world" data-web-url={this.webState.surface?.url ?? ''} data-project-uri={this.project?.toString()||''} data-configured={this.room ? 'true' : 'false'} data-active-station={this.activeMode} data-immersive={String(this.immersive.mode.active)} data-first-minute={this.firstMinuteShown() ? 'true' : undefined}>
             {/* world-ui (mount hook): immersive = the ONE slim floating top bar, ⌘K palette and settings sheet. */}
-            {this.room && !this.configuring && this.immersive.mode.active && <WorldTopBar roomName={this.room.projectName} view={this.worldView} presence={this.presenceState} hud={this.hudHub} voice={this.voiceHub}
+            {this.room && !this.configuring && this.immersive.mode.active && <WorldTopBar roomName={this.shownWorldName()} view={this.worldView} presence={this.presenceState} hud={this.hudHub} voice={this.voiceHub}
                 error={this.error} onView={this.chooseView} onShare={() => this.openSheet('share')} onPalette={this.openPalette} onSettings={() => this.openSheet('room')}/>}
             {this.room && !this.configuring && <CommandPalette open={this.paletteOpen} commands={this.paletteOpen ? this.paletteCommands() : []} onClose={this.closePalette}/>}
             {this.room && !this.configuring && this.dataDialogOpen && <DataWorldDialog folderHint={this.project?.path.fsPath()} theme={this.currentWorldStore()?.world.shell.theme} openFolder={this.openDataFolder} onBuild={this.buildFromData} onClose={this.closeDataDialog}/>}{/* promise:share (L7) */}
@@ -1328,7 +1331,7 @@ export class OmoWorldWidget extends ReactWidget {
                     <p className="omo-privacy">Saved on this device. No account. No model calls.</p>
                 </div></section> : null}
                 <section className="omo-stage" aria-label="Spatial workspace">
-                    <div className="omo-stage-heading"><div><span className="omo-kicker">{THEMES[theme].eyebrow}</span><h2>{this.configuring ? THEMES[theme].title : this.room!.projectName}</h2><p>{this.configuring ? THEMES[theme].description : 'Same project. A different perspective.'}</p></div>
+                    <div className="omo-stage-heading"><div><span className="omo-kicker">{THEMES[theme].eyebrow}</span><h2>{this.configuring ? THEMES[theme].title : this.shownWorldName()}</h2><p>{this.configuring ? THEMES[theme].description : 'Same project. A different perspective.'}</p></div>
                         {!this.configuring && <button className="omo-outline" data-testid="edit-room" onClick={this.configure}>◌ Customise room</button>}
                     </div>
                     {this.room && !this.configuring && !this.immersive.mode.active && <div className="omo-console-dock" onPointerDownCapture={()=>this.worldScene?.releaseTyping()}>
@@ -1357,7 +1360,7 @@ export class OmoWorldWidget extends ReactWidget {
                 </section>
             </div>
             {/* world-ui: no raw project path in the chrome (it is in Settings → Room and the folder tooltip). */}
-            <footer className="omo-footer" data-project-path={this.project?.path.toString() ?? ''} /* migrating: world-ui hid the path text; tests read the owned project here */><span>◈ &nbsp; {this.configuring ? 'A workspace with a sense of place.' : this.room?.projectName}</span><span role={this.error ? 'alert' : 'status'} className={this.error ? 'omo-error' : ''}>{this.error || this.feedback || 'Built on Theia · Local first'}</span></footer>
+            <footer className="omo-footer" data-project-path={this.project?.path.toString() ?? ''} /* migrating: world-ui hid the path text; tests read the owned project here */><span>◈ &nbsp; {this.configuring ? 'A workspace with a sense of place.' : this.shownWorldName()}</span><span role={this.error ? 'alert' : 'status'} className={this.error ? 'omo-error' : ''}>{this.error || this.feedback || 'Built on Theia · Local first'}</span></footer>
         </main>;
     }
 }

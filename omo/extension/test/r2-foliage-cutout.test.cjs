@@ -66,3 +66,9 @@ test('r2 bug hunt (persona E, lighthouse 35 fps on a slow CPU): pack materials d
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'world-scene-director.ts'), 'utf8');
   assert.match(src, /if \(noTransmission\(m\)\) cutouts\+\+;/);
 });
+
+test('director loader: the cutouts counter is declared before any loop uses it (Kyoto failed to load: TDZ error)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'world-scene-director.ts'), 'utf8');
+  const decl = src.indexOf('let cutouts = 0'), first = src.indexOf('cutouts++');
+  assert.ok(decl > 0 && first > 0 && decl < first, `declared at ${decl}, first used at ${first}`);
+});

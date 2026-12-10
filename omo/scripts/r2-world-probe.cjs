@@ -124,6 +124,8 @@ setTimeout(() => { console.error('watchdog: 40 min, giving up'); process.exit(2)
         const ok = await waitFor(`['missing',${JSON.stringify(p.id)}].includes(${CANVAS}?.dataset.worldPack)`, 240000);
         await measure(p.id, ok === undefined ? null : (Date.now() - t0) / 1000, packT);
     }
-    results.push({ pageErrors: c.errors.slice(0, 10) }); save();
+    const missing = results.filter(r => r.worldPack === 'missing').map(r => r.world); // r2: a pack that fell back to the plain shell is a failed load, not a fast one
+    results.push({ pageErrors: c.errors.slice(0, 10), packsMissing: missing }); save();
+    if (missing.length) { console.error(`world packs not loaded: ${missing.join(', ')}`); c.close(); process.exit(3); }
     step('done'); c.close(); process.exit(0);
 })().catch(e => { console.error(e.stack || String(e)); process.exit(1); });

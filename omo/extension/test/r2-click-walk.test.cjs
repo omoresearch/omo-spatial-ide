@@ -72,3 +72,11 @@ test('r2 bug hunt (persona C blocker, round 1 #7): immersive shows the web wall 
   const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'world-chrome.css'), 'utf8');
   assert.match(css, /\.omo-web-float \{ position: absolute;/);
 });
+
+test('r2 bug hunt (personas C, E): top bar, heading and footer name the generated world you are in, not the old room', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'omo-world-widget.tsx'), 'utf8');
+  assert.match(src, /private shownWorldName\(\): string \{ const w = this\.currentWorldStore\(\)\?\.world; return \(w && worldPackId\(w\) \? w\.name : ''\) \|\| this\.room\?\.projectName \|\| ''; \}/);
+  assert.match(src, /<WorldTopBar roomName=\{this\.shownWorldName\(\)\}/);
+  assert.match(src, /<h2>\{this\.configuring \? THEMES\[theme\]\.title : this\.shownWorldName\(\)\}<\/h2>/);
+  assert.match(src, /'A workspace with a sense of place\.' : this\.shownWorldName\(\)\}/);
+});

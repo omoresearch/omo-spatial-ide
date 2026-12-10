@@ -90,6 +90,7 @@ export class DirectorPackLoader {
 
         const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e4); root.userData.packCut = cut; root.userData.packCeiling = pack.ceiling;
         const cache = new Map<string, THREE.Material>();
+        let cutouts = 0; // r2: plant cutouts + materials drawn without transmission (declared before the room loop uses it)
         let triangles = 0;
         room.traverse(node => {
             const mesh = node as THREE.Mesh; if (!mesh.isMesh) return;
@@ -124,7 +125,6 @@ export class DirectorPackLoader {
         // live plants: one glTF per url, cloned; Blender world matrix -> three: C * M * C^-1
         const urls = [...new Set(props.map(p => p.url))];
         const scenes = new Map(await Promise.all(urls.map(async u => [u, await load<{ scene: THREE.Group }>(this.gltf, this.url(u)).then(s => s.scene, () => undefined)] as const)));
-        let cutouts = 0;
         const C = new THREE.Matrix4().set(1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1), Ci = C.clone().invert();
         for (const p of props) {
             const src = scenes.get(p.url); if (!src) continue;
