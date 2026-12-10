@@ -205,7 +205,7 @@ test('room server world-guard keeps module, purpose, site and prop; new ops are 
 });
 
 // ------------------------------------------------------------------------------------------------ catalogue
-const LAB = '/home/harry/dev/omo-sky-lab/world-director/kits';
+const LAB = process.env.OMO_WD_LAB ? require('node:path').join(process.env.OMO_WD_LAB, 'kits') : require('node:path').resolve(__dirname, '../../../../omo-sky-lab/world-director/kits'); // sibling lab checkout (tests skip without it)
 const readJson = p => (fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : undefined);
 function labPack(kit) {
   const dir = path.join(LAB, kit);

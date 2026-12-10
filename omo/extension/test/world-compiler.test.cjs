@@ -17,7 +17,7 @@ const catalogue = require('../src/common/asset-catalogue.ts');
 const compiler = require('../src/common/world-compiler.ts');
 Module._extensions['.ts'] = loader;
 
-const LAB = '/home/harry/dev/omo-sky-lab/world-director';
+const LAB = process.env.OMO_WD_LAB || require('node:path').resolve(__dirname, '../../../../omo-sky-lab/world-director'); // sibling lab checkout (tests skip without it)
 const readJson = p => (fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : undefined);
 const haveLab = fs.existsSync(path.join(LAB, 'kits/coastal/kit.json'));
 function pack(kit) {
