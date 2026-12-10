@@ -129,7 +129,7 @@ export function deskViewSpawn(shell: WorldShell, entities: readonly WorldEntity[
  * spot with 0.5 m of clear floor round it, searching rings 0.25 m apart. A free home spot is returned unchanged.
  */
 export function freeSpawn(shell: WorldShell, entities: readonly WorldEntity[], home: PlayerPose): PlayerPose {
-    const blocks = footprints({ entities } as WorldSpec), walls = roomWalls({ entities } as WorldSpec), b = walkBounds(shell);
+    const blocks = footprints({ shell, entities } as WorldSpec), walls = roomWalls({ shell, entities } as WorldSpec), b = walkBounds(shell); // r2 bug hunt (persona D blocker): kitGroupOf reads world.shell (TypeError after Auto-arrange)
     const hit = (x: number, z: number, pad: number): boolean => x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ
         || blocks.some(f => inside(f, x, z, pad)) || walls.some(r => x > r.minX - pad && x < r.maxX + pad && z > r.minZ - pad && z < r.maxZ + pad);
     // r2: the first W press must move you. A spot is good when it is free AND the floor straight ahead is clear for
@@ -163,7 +163,7 @@ export function openPlazaHome(shell: WorldShell, entities: readonly WorldEntity[
     const lim = (v: number, h: number): number => Math.max(-h + 0.6, Math.min(h - 0.6, v));
     // 9 m out and 3 m to the side: the doorway, the room's corner and open ground beyond are all in view.
     // promise:onboarding — never inside another room (two rows facing a narrow street): step closer until the spot is free.
-    const inRoom = (px: number, pz: number): boolean => rooms({ entities } as WorldSpec).some(r => { const b = roomRect(r); return px > b.minX - 2.5 && px < b.maxX + 2.5 && pz > b.minZ - 2.5 && pz < b.maxZ + 2.5; });
+    const inRoom = (px: number, pz: number): boolean => rooms({ shell, entities } as WorldSpec).some(r => { const b = roomRect(r); return px > b.minX - 2.5 && px < b.maxX + 2.5 && pz > b.minZ - 2.5 && pz < b.maxZ + 2.5; });
     let x = 0, z = 0;
     search: for (const out of [13, 11, 9, 7, 5.5, 4]) for (const side of [5, 3, 0]) {
         x = lim(d.x + d.nx * out - d.nz * side, shell.width / 2); z = lim(d.z + d.nz * out + d.nx * side, shell.depth / 2);

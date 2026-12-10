@@ -37,8 +37,10 @@ export function ChatPanel(props: { hub: HudHub; view: HudView; chat: ChatState }
     const quiet = React.useRef(false);
     const toggleQuiet = React.useCallback((): void => { quiet.current = true; hub.chat.setOpen(!hub.chat.state.open); }, [hub]);
     React.useEffect(() => {
-        // agent-devs fix 2: while walking, Ctrl+Shift+M opens chat ready to type; over a screen it stays a quiet drawer.
-        const listener = (event: Event): void => { if ((event as CustomEvent<{ attached?: boolean }>).detail?.attached || hub.chat.state.open) { toggleQuiet(); return; } hub.chat.setOpen(true); hub.focusChat?.(); };
+        // r2 bug hunt (persona B blocker): over a screen this used to open a "quiet" drawer that left the keys on the shell, so
+        // a chat line typed next ran as a shell command on Enter. Ctrl+Shift+M now always moves the keys into the chat box
+        // (Esc or Ctrl+Shift+M in the box hands them back to the screen). Closing an open drawer from the screen stays quiet.
+        const listener = (): void => { if (hub.chat.state.open && document.activeElement !== input.current) { hub.chat.setOpen(true); hub.focusChat?.(); return; } if (hub.chat.state.open) { toggleQuiet(); return; } hub.chat.setOpen(true); hub.focusChat?.(); };
         window.addEventListener('omo:chat-toggle', listener);
         return () => window.removeEventListener('omo:chat-toggle', listener);
     }, [toggleQuiet, hub]);

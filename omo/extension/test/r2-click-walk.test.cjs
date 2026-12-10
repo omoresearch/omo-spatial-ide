@@ -80,3 +80,11 @@ test('r2 bug hunt (personas C, E): top bar, heading and footer name the generate
   assert.match(src, /<h2>\{this\.configuring \? THEMES\[theme\]\.title : this\.shownWorldName\(\)\}<\/h2>/);
   assert.match(src, /'A workspace with a sense of place\.' : this\.shownWorldName\(\)\}/);
 });
+
+test('r2 bug hunt (persona B blocker): Ctrl+Shift+M over a screen moves the keys into the chat box (a chat line never runs in the shell)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'chat-panel.tsx'), 'utf8');
+  const i = src.indexOf("window.addEventListener('omo:chat-toggle', listener)");
+  const listener = src.slice(src.lastIndexOf('const listener', i), i);
+  assert.doesNotMatch(listener, /detail\?\.attached/, 'attached no longer means a quiet drawer that leaves the keys on the shell');
+  assert.match(listener, /hub\.chat\.setOpen\(true\); hub\.focusChat\?\.\(\);/);
+});

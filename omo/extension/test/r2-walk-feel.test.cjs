@@ -114,3 +114,16 @@ test('r2 bug hunt (persona E): the penthouse arrival is not pressed against the 
     assert.ok(edge < half, `desk at x ${d.x}: screen edge ${(edge * 180 / Math.PI).toFixed(1)} deg, view half ${(half * 180 / Math.PI).toFixed(1)}`);
   }
 });
+
+test('r2 bug hunt (persona D blocker): a world with moved kit furniture (Auto-arrange) and a grown shell still gets a spawn', () => {
+  const world = templates.instantiateTemplate('nyc-skyscraper', { name: 'Penthouse' });
+  const kit = kits.activeKit(world); assert.ok(kit, 'penthouse kit world');
+  const g = kit.groups[0];
+  // Auto-arrange writes the kit's furniture as decor entities kit-<group>; build mode then grew the shell past the kit size
+  const moved = { ...world, entities: [...world.entities, { id: `kit-${g.id}`, kind: 'decor', decor: 'plant', kitGroup: g.id, label: g.id, transform: { x: 0, z: 0, rotation: 0 }, scale: 1 }] };
+  const grown = { ...moved, shell: { ...moved.shell, width: moved.shell.width + 17 } };
+  for (const w of [moved, grown]) {
+    let home; assert.doesNotThrow(() => { home = collision.worldHome(w.shell, w.entities); }, 'worldHome threw (TypeError reading theme)');
+    assert.ok(Number.isFinite(home.x) && Number.isFinite(home.z));
+  }
+});

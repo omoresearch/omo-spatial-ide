@@ -202,7 +202,7 @@ export class FirstPersonControls {
             if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyG') {
                 event.preventDefault(); if (!event.repeat) window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT)); return;
             }
-            // Ctrl+Shift+M: room chat as a drawer over the work area. Keys stay here until the chat box is clicked.
+            // Ctrl+Shift+M: room chat over the work area; the chat box takes the keys (r2: never type a chat line into the shell).
             if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === 'KeyM') {
                 event.preventDefault(); if (attached && this.focusState.full) this.setFull(false);
                 window.dispatchEvent(new CustomEvent('omo:chat-toggle', { detail: { attached } })); return;

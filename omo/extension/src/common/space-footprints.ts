@@ -155,7 +155,7 @@ export function plazaHome(shell: WorldShell, entities: readonly WorldEntity[]): 
     if (!doors.length) return undefined;
     const d = doors.find(x => x.room === 'home') ?? doors.reduce((a, b) => (Math.hypot(a.x, a.z) <= Math.hypot(b.x, b.z) ? a : b));
     const lim = (v: number, h: number): number => Math.max(-h + 0.6, Math.min(h - 0.6, v));
-    const inRoom = (px: number, pz: number): boolean => rooms({ entities } as WorldSpec).some(r => { const b = roomRect(r); return px > b.minX - 2.5 && px < b.maxX + 2.5 && pz > b.minZ - 2.5 && pz < b.maxZ + 2.5; });
+    const inRoom = (px: number, pz: number): boolean => rooms({ shell, entities } as WorldSpec).some(r => { const b = roomRect(r); return px > b.minX - 2.5 && px < b.maxX + 2.5 && pz > b.minZ - 2.5 && pz < b.maxZ + 2.5; });
     let x = 0, z = 0;
     search: for (const out of [13, 11, 9, 7, 5.5, 4]) for (const side of [5, 3, 0]) {
         x = lim(d.x + d.nx * out - d.nz * side, shell.width / 2); z = lim(d.z + d.nz * out + d.nx * side, shell.depth / 2);
@@ -211,7 +211,7 @@ function deskViewHome(shell: WorldShell, entities: readonly WorldEntity[], home:
 }
 /** freeSpawn of collision: the spot, or the nearest free one with clear floor ahead. */
 function freeHome(shell: WorldShell, entities: readonly WorldEntity[], home: SpawnPose): SpawnPose {
-    const walls = allRoomWalls({ entities } as WorldSpec), b = walkRect(shell);
+    const walls = allRoomWalls({ shell, entities } as WorldSpec), b = walkRect(shell);
     const hit = (x: number, z: number, pad: number): boolean => x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ
         || entities.some(e => insideRect(e, x, z, pad)) || walls.some(r => x > r.minX - pad && x < r.maxX + pad && z > r.minZ - pad && z < r.maxZ + pad);
     const ahead = (x: number, z: number): boolean => { for (let d = 0.1; d <= 1.5; d += 0.1) if (hit(x - Math.sin(home.yaw) * d, z - Math.cos(home.yaw) * d, 0)) return false; return true; }; // r2: = collision SPAWN_AHEAD
