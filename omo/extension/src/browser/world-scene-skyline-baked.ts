@@ -14,12 +14,12 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
 import type { StationEntity } from '../common/world-model';
-import type { StyleKit, StyleKitId } from '../common/world-style-kits';
+import type { KitGroup, StyleKit, StyleKitId } from '../common/world-style-kits';
 import { kitAssetUrl, propAssetUrl } from '../common/world-style-kits';
 import type { BuiltEntity } from './world-scene-entities';
 import { namePlate, rootFor } from './world-scene-entities';
 import { mesh as addMesh } from './world-scene-kit';
-import { adoptKitMaterial, CITY_PANO_CENTRE, look, lookHitBox, lookCityBackdrop, lookScreen, lookScreenOff, lookStatusLamp, prepareCityTextures } from './world-look';
+import { adoptKitMaterial, CITY_PANO_CENTRE, lookContactShadow, look, lookHitBox, lookCityBackdrop, lookScreen, lookScreenOff, lookStatusLamp, prepareCityTextures } from './world-look';
 
 /** Where the lab rendered the city panorama from (baked space). */
 const PANO_C = new THREE.Vector3(CITY_PANO_CENTRE.x, CITY_PANO_CENTRE.y, CITY_PANO_CENTRE.z);
@@ -161,9 +161,11 @@ export class SkylineKitLoader {
             load<THREE.Texture>(this.tex, this.url('ao_floor.png')), load<THREE.Texture>(this.tex, this.url('ao_arch.png')), load<THREE.Texture>(this.tex, this.url('ao_furn.png')),
             load<THREE.DataTexture>(this.exr, this.url('probe.exr')), load<THREE.Texture>(this.tex, this.url('city.jpg')), load<THREE.Texture>(this.tex, this.url('city_depth.png'))
         ]);
-        const [lamps, props] = await Promise.all([
+        const [lamps, props, decalTex] = await Promise.all([
             fetch(this.url('lamps.json')).then(r => r.ok ? r.json() as Promise<Array<{ pos: [number, number, number]; color: [number, number, number]; intensity: number; distance: number }>> : []),
-            fetch(this.url('props.json')).then(r => r.ok ? r.json() as Promise<Array<{ id: string; pos: [number, number, number]; rotY: number; scale: number }>> : [])
+            fetch(this.url('props.json')).then(r => r.ok ? r.json() as Promise<Array<{ id: string; pos: [number, number, number]; rotY: number; scale: number }>> : []),
+            // arrange-kit-furniture (kits v3): each movable group's baked contact shadow (missing file: no decal)
+            Promise.all(this.kit.groups.map(g => load<THREE.Texture>(this.tex, this.url(g.decal.file)).catch(() => undefined)))
         ]);
         const maps = bakedTextures([lmF, lmA, lmU], [aoF, aoA, aoU]);
         const env = bakedEnvironment(this.renderer, probe);
@@ -184,7 +186,7 @@ export class SkylineKitLoader {
         room.traverse(node => {
             const mesh = node as THREE.Mesh; if (!mesh.isMesh) return;
             let g: THREE.Object3D | null = mesh; while (g && !/^LM_/.test(g.name)) g = g.parent;
-            const grp = g ? g.name : '';
+            const grp = g ? g.name.replace(/__.*$/, '') : ''; // arrange-kit-furniture: split group nodes (LM_FURN__dining) keep their group's lightmap
             const m0 = mesh.material as THREE.MeshStandardMaterial;
             triangles += (mesh.geometry.index?.count ?? mesh.geometry.attributes.position.count) / 3;
             mesh.receiveShadow = false; mesh.castShadow = false;
@@ -198,9 +200,11 @@ export class SkylineKitLoader {
         });
         const hanging: THREE.Mesh[] = []; room.traverse(n => { const mesh = n as THREE.Mesh; if (mesh.isMesh && !mesh.userData.pendant) hanging.push(mesh); });
         for (const mesh of hanging) splitPendants(mesh, room); // world-ui r4 fix 1
+        const lampByName = new Map<string, THREE.PointLight>();
         for (const L of lamps) {
             const pl = new THREE.PointLight(new THREE.Color(...L.color), L.intensity * (/^DeskLamp/.test((L as { name?: string }).name ?? '') ? 0.45 : 0.8), L.distance, 2); // world-ui (1): desk lamps no longer burn the desk tops
             pl.position.set(...L.pos); baked.add(pl);
+            const name = (L as { name?: string }).name; if (name) lampByName.set(name, pl);
         }
         // Glass: a faint dark tint plus an additive reflection layer (north and east glass of the baked floor).
         const tint = look('glass.kit.tint').clone(), refl = look('glass.kit.reflect').clone(); // own copies: they get the kit's clipping plane
@@ -213,13 +217,51 @@ export class SkylineKitLoader {
         // Live CC0 props (plants, books) where the Blender build put them.
         const ids = [...new Set(props.map(p => p.id))];
         const scenes = new Map(await Promise.all(ids.map(async id => [id, await this.prop(id)] as const)));
+        const propObjects: THREE.Object3D[] = [];
         for (const p of props) {
-            const src = scenes.get(p.id); if (!src) continue;
+            const src = scenes.get(p.id); if (!src) { propObjects.push(new THREE.Group()); continue; }
             const o = src.clone(true); o.position.set(...p.pos); o.rotation.y = p.rotY; o.scale.setScalar(p.scale);
             o.traverse(n => { n.raycast = () => undefined; });
             keepInside(o, this.kit.shell.width, this.kit.shell.depth); // world-ui r4/5: no leaves through the walls
-            baked.add(o);
+            baked.add(o); propObjects.push(o);
         }
+        // arrange-kit-furniture — movable groups: a holder per group (pivot = the group's home, baked space) carrying its
+        // glTF nodes, lamps, live plant and contact-shadow decal. `placeGroups` moves the holders to the world's spots.
+        const holders = new Map<string, THREE.Group>();
+        this.kit.groups.forEach((g, gi) => {
+            const h = new THREE.Group(); h.name = `omo-kit-group:${g.id}`; h.userData.kitGroup = g.id;
+            const pivot = new THREE.Vector3(g.home.x - this.kit.offset.x, 0, g.home.z - this.kit.offset.z);
+            h.position.copy(pivot); baked.add(h); h.updateMatrixWorld(true);
+            const adopt = (o: THREE.Object3D | undefined): void => { if (o) h.attach(o); };
+            for (const n of g.nodes ?? []) adopt(room.getObjectByName(n));
+            for (const n of g.lamps ?? []) adopt(lampByName.get(n));
+            if (g.prop !== undefined) adopt(propObjects[g.prop]);
+            const tex = decalTex[gi];
+            if (tex) {
+                tex.colorSpace = THREE.NoColorSpace;
+                const m = lookContactShadow(tex); // beauty-lint: the one material path (world-look)
+                const d = new THREE.Mesh(new THREE.PlaneGeometry(g.decal.width, g.decal.depth), m);
+                d.rotation.x = -Math.PI / 2; d.position.set(0, 0.004, 0); d.renderOrder = 1; d.raycast = () => undefined; d.name = `omo-kit-decal:${g.id}`;
+                h.add(d);
+            }
+            h.userData.pivot = pivot.clone(); h.userData.nodes = h.children.length;
+            holders.set(g.id, h);
+        });
+        root.userData.kitGroupHolders = holders;
+        /** Move every group to `places` (world spots; missing = home). */
+        root.userData.placeGroups = (places: ReadonlyMap<string, { x: number; z: number; rotation: number }>): number => {
+            let moved = 0;
+            for (const g of this.kit.groups) {
+                const h = holders.get(g.id); if (!h) continue;
+                const t = places.get(g.id) ?? { x: g.home.x, z: g.home.z, rotation: 0 };
+                h.position.set(t.x - this.kit.offset.x, 0, t.z - this.kit.offset.z); h.rotation.set(0, t.rotation, 0);
+                // The shell is frozen (matrixAutoUpdate off): rebuild the holder's own matrix, then its subtree's world matrices.
+                h.updateMatrix(); h.traverse(n => { n.matrixWorldAutoUpdate = true; }); h.updateMatrixWorld(true);
+                h.traverse(n => { n.matrixWorldAutoUpdate = false; });
+                if (Math.abs(t.x - g.home.x) > 1e-6 || Math.abs(t.z - g.home.z) > 1e-6 || t.rotation !== 0) moved++;
+            }
+            return moved;
+        };
         // world-ui (3): one clipping plane on every baked material. Walking: far above the roof (no effect). Overview:
         // at 2.3 m, so the ceiling, roof, beams and pendants are cut away and the furnished floor is seen from above.
         const cut = new THREE.Plane(new THREE.Vector3(0, -1, 0), 1e4); root.userData.cutPlane = cut;

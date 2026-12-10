@@ -1,0 +1,22 @@
+..........................Hermes launch denied: an active Hermes turn lease is held.
+...Omo agent launch denied: the agent executable could not be started.
+..<frozen importlib._bootstrap>:74: ResourceWarning: unclosed database in <sqlite3.Connection object at 0x7cae0b6049a0>
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+................<repo>/omo/runtime/tests/test_owned_v3_regressions.py:646: ResourceWarning: unclosed file <_io.TextIOWrapper name='/proc/1357999/stat' mode='r' encoding='UTF-8'>
+  raw = open(f"/proc/{pid}/stat").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+......F............raw multi-byte prompt keeps output after resize: False
+.
+======================================================================
+FAIL: test_m1_zoom_failure_retry_shows_the_running_agent_not_busy_refusal (test_owned_v3_regressions.M1ZoomFailureTests.test_m1_zoom_failure_retry_shows_the_running_agent_not_busy_refusal)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "<repo>/omo/runtime/tests/test_owned_v3_regressions.py", line 627, in test_m1_zoom_failure_retry_shows_the_running_agent_not_busy_refusal
+    self.assertEqual(len(self.owned_starts(first)), 1)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: 0 != 1
+
+----------------------------------------------------------------------
+Ran 67 tests in 54.379s
+
+FAILED (failures=1)

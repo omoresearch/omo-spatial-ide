@@ -54,7 +54,7 @@ export interface WebWallEntity extends EntityBase { kind: 'web-wall'; width: num
 export interface MirrorEntity extends EntityBase { kind: 'mirror'; link: string }
 export interface ReviewScreenEntity extends EntityBase { kind: 'review-screen' }
 /** sky:merge — `prop` names a style-kit catalogue model (world-style-kits.ts KIT_PROPS); `decor` stays the fallback look + collision. */
-export interface DecorEntity extends EntityBase { kind: 'decor'; decor: DecorKind; scale?: number; prop?: string }
+export interface DecorEntity extends EntityBase { kind: 'decor'; decor: DecorKind; scale?: number; prop?: string; /** arrange-kit-furniture: the style-kit furniture group it places (world-style-kits KitGroup id) */ kitGroup?: string }
 /**
  * w3:expand — a room inside the world: its own floor, walls on all four sides and a doorway (a 1.6 m gap,
  * centred) in every side listed in `doors` (default ['front']). The transform is the room centre; rotation
@@ -148,7 +148,7 @@ export function validEntity(e: unknown, shell: WorldShell, floors: readonly Rect
         case 'web-wall': return finite(v.width, 0.8, 8) && finite(v.height, 0.6, 4) && finite(v.elevation, 0, 3) && (v.home === undefined || (typeof v.home === 'string' && /^https?:\/\//.test(v.home) && v.home.length <= 2048));
         case 'mirror': return WORLD_ID_RE.test(v.link);
         case 'review-screen': return true;
-        case 'decor': return ['plant', 'lamp', 'crystal', 'sofa', 'bookshelf', 'whiteboard', 'rug', 'window'].includes(v.decor) && (v.scale === undefined || finite(v.scale, 0.25, 4)) && (v.prop === undefined || (typeof v.prop === 'string' && /^[A-Za-z0-9_]{1,48}$/.test(v.prop))); // sky:merge prop
+        case 'decor': return ['plant', 'lamp', 'crystal', 'sofa', 'bookshelf', 'whiteboard', 'rug', 'window'].includes(v.decor) && (v.scale === undefined || finite(v.scale, 0.25, 4)) && (v.prop === undefined || (typeof v.prop === 'string' && /^[A-Za-z0-9_]{1,48}$/.test(v.prop))) && (v.kitGroup === undefined || (typeof v.kitGroup === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(v.kitGroup) && v.id === `kit-${v.kitGroup}`)); // one entity per group (ids are unique) // sky:merge prop; arrange-kit-furniture kitGroup
         case 'room': return validRoom(v);
         default: return false;
     }

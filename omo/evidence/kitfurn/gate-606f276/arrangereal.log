@@ -1,0 +1,14 @@
+PASS the world store key exists — "omo.world.v2:file://<scratch>/og/t4900/omo-arr-5qBJ4e/arr"
+PASS the desks really moved in the scene — {"before":{"terminal":{"x":0,"z":-1.4},"terminal-2":{"x":-3.6,"z":-0.4},"science":{"x":3.6,"z":-0.4}},"after":{"terminal":{"x":0,"z":-2.3},"terminal-2":{"x":-5,"z":-2.3},"science":{"x":5,"z":-2.3}}}
+PASS the arranged world was saved (one applied change, revision +1) — 1
+PASS free movement went up (0.453 -> 0.871)
+PASS stuck points went down (23 -> 1)
+PASS narrowest walkway >= 1.2 m (1 -> 1.5)
+PASS every desk and screen reachable — []
+PASS the pinned lamp did not move — {"x":-3.2,"z":2.6,"rotation":0}
+PASS the notice says what happened and how to undo — "Auto-arranged: Moved 11 things, grew the floor to 18 x 12 m. Walkways at least 1.4 m. Ctrl+Z puts everything back."
+PASS one Ctrl+Z restores every thing to its old place
+PASS the scene shows the old desk positions again
+PASS Shift+A in build mode auto-arranges
+PASS no page errors — []
+13/13 checks passed

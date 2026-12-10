@@ -14,7 +14,7 @@
  */
 import type { PlayerPose } from '../common/player-state';
 import type { WorldSpec, WorldEntity } from '../common/world-model';
-import { activeKit, StyleKit } from '../common/world-style-kits';
+import { activeKit, kitBlocksFor, StyleKit } from '../common/world-style-kits';
 import { Footprint, inside, roomWalls, walkBounds, worldHome, worldMover, footprints, WorldMover } from './world-scene-collision';
 
 export interface RouteResult {
@@ -43,12 +43,12 @@ export interface SpaceReport {
 }
 
 /** Kit furniture as footprints (the same list room-scene.ts hands the mover). */
-export function kitFootprints(kit: StyleKit | undefined): Footprint[] {
-    return kit ? kit.blocks.map((b, i) => ({ id: `kit-${i}`, x: b.x, z: b.z, rotation: 0, rect: { left: -b.hx, right: b.hx, front: -b.hz, back: b.hz } })) : [];
+export function kitFootprints(kit: StyleKit | undefined, world?: WorldSpec): Footprint[] {
+    return kit ? (world ? kitBlocksFor(kit, world) : kit.blocks).map((b, i) => ({ id: `kit-${i}`, x: b.x, z: b.z, rotation: 0, rect: { left: -b.hx, right: b.hx, front: -b.hz, back: b.hz } })) : [];
 }
 /** The mover and spawn the scene uses for this world. */
 export function sceneWalking(world: WorldSpec): { mover: WorldMover; home: PlayerPose; blocked: (x: number, z: number) => boolean } {
-    const kit = activeKit(world), extra = kitFootprints(kit);
+    const kit = activeKit(world), extra = kitFootprints(kit, world); // arrange-kit-furniture: groups without an entity stay at home
     const blocks = [...footprints(world), ...extra], walls = roomWalls(world), b = walkBounds(world.shell);
     const blocked = (x: number, z: number): boolean => x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ
         || blocks.some(f => inside(f, x, z)) || walls.some(r => x > r.minX && x < r.maxX && z > r.minZ && z < r.maxZ);

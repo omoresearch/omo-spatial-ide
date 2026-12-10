@@ -8,6 +8,7 @@
  */
 import type { DecorKind, Rect, RoomEntity, WallSide, WorldEntity, WorldShell, WorldSpec } from './world-model';
 import { roomRect, rooms } from './world-model';
+import { kitGroupOf, kitGroupRect } from './world-style-kits';
 
 /** A rectangle in entity-local floor space (before rotation): x from left to right, z from front to back. */
 export interface LocalRect { left: number; right: number; front: number; back: number }
@@ -38,12 +39,24 @@ export function entityLocalRect(entity: WorldEntity): LocalRect | undefined {
         case 'mirror': return { left: -1.3, right: 1.3, front: -WALL_PAD, back: WALL_PAD };
         case 'review-screen': return { left: -1.08, right: 1.08, front: -WALL_PAD, back: WALL_PAD };
         case 'decor': {
+            const group = kitGroupOf(entity); if (group) return kitGroupRect(group); // arrange-kit-furniture: the group's bounds (its parts collide)
             const rect = DECOR_RECTS[entity.decor]; if (!rect) return undefined;
             const s = entity.scale ?? 1;
             return { left: rect.left * s, right: rect.right * s, front: rect.front * s, back: rect.back * s };
         }
         default: return undefined;
     }
+}
+
+/** A decor entity's own rect, ignoring any kit group (the group's kit does not draw this world). */
+function plainDecorRect(entity: WorldEntity): LocalRect | undefined { return entity.kind === 'decor' ? entityLocalRect({ ...entity, kitGroup: undefined }) : undefined; }
+
+/** arrange-kit-furniture — the colliders an entity really has (local rects): a kit group's parts, else its one rect. */
+export function entityLocalParts(entity: WorldEntity, world?: WorldSpec): LocalRect[] {
+    const group = kitGroupOf(entity, world);
+    if (group) return group.parts.map(p => ({ left: p.x - p.hx, right: p.x + p.hx, front: p.z - p.hz, back: p.z + p.hz }));
+    if (world && entity.kind === 'decor' && entity.kitGroup) { const r = plainDecorRect(entity); return r ? [r] : []; } // not this world's kit: plain decor
+    const r = entityLocalRect(entity); return r ? [r] : [];
 }
 
 /** Entity-local point -> world point (THREE rotation.y convention, the inverse of collision's `local`). */
