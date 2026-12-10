@@ -165,6 +165,11 @@ const KITS_REQUIRED = ['kits/skyline-penthouse/room.glb', 'kits/skyline-penthous
 function verifyPayload(stage) {
     const missing = PAYLOAD_REQUIRED.filter(rel => !fs.existsSync(path.join(stage, rel)));
     if (missing.length) throw new Error(`Package payload incomplete: ${missing.join(', ')}`);
+    if (process.env.OMO_REQUIRE_WORLDS === '1') { // World Director: the release carries the proof worlds (world-packs.lock.json)
+        const lock = JSON.parse(fs.readFileSync(path.join(ROOT, 'world-packs.lock.json'), 'utf8'));
+        const missing = Object.keys(lock.packs).flatMap(id => ['room.glb', 'pack.json'].map(f => `kits/worlds/${id}/${f}`)).filter(rel => !fs.existsSync(path.join(stage, rel)));
+        if (missing.length) throw new Error(`Package payload has no world packs (OMO_REQUIRE_WORLDS=1): ${missing.join(', ')}`);
+    }
     if (process.env.OMO_REQUIRE_KITS === '1') {
         const kitMissing = KITS_REQUIRED.filter(rel => !fs.existsSync(path.join(stage, rel)));
         if (kitMissing.length) throw new Error(`Package payload has no style kits (OMO_REQUIRE_KITS=1): ${kitMissing.join(', ')}`);
