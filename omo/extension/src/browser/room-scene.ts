@@ -16,10 +16,10 @@ import { workstationLabelVisible, layoutLabels, declutterLabels, chipText, avoid
 import { PoseSmoother } from './movement-smoothing';
 // w2:render — the room is built from a WorldSpec (shared contract) by the world scene builders.
 import type { RoomEntity, WorldEntity, WorldSpec } from '../common/world-model';
-import { roomRect, validateWorld } from '../common/world-model';
+import { readWorld, roomRect } from '../common/world-model';
 import { buildShell, nearWall, shellColors } from './world-scene-shell';
 import type { OrbSpot } from './world-scene-shell';
-import { BuiltEntity, placeRoot, rootFor, buildDecorEntity, topicBoardLines, buildMirror, buildMonitorWall, buildReviewScreen, buildStation, buildWebWall, entityTitle, legacyRoomWorld } from './world-scene-entities';
+import { BuiltEntity, placeRoot, propAsDecor, rootFor, buildDecorEntity, topicBoardLines, buildMirror, buildMonitorWall, buildReviewScreen, buildStation, buildWebWall, entityTitle, legacyRoomWorld } from './world-scene-entities';
 import { disposeTree, freeze as freezeTree, refreeze } from './world-scene-kit';
 import { footprints, roomFootprints, worldHome, worldMover } from './world-scene-collision';
 import { buildRoom, setRoomCutaway } from './world-scene-rooms'; // w3:render
@@ -39,6 +39,9 @@ import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGro
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
 import { dressingBlocks, dressRoom, roomDressing } from './world-scene-dressing'; // beauty r2 (5): set-dressed rooms
 import { isKnownModule, ModuleRoomLoader, moduleBlocks } from './world-scene-module-room'; // room modules
+import { DirectorPackLoader } from './world-scene-director'; // World Director
+import type { LoadedPack } from './world-scene-director'; // World Director
+import { worldPackId } from '../common/world-pack'; // World Director
 import { fitLargeFloor, moduleRoomFootprints } from './world-scene-floor-hall'; /* space:rooms C */
 import { MODULES, pickModule } from '../common/room-modules'; // room modules
 import { arrivalPose, fadeGlide, floorAt, floorMover, FloorRail, floorVisibility, railEntries } from './world-scene-floors'; // HQ floors
@@ -296,6 +299,7 @@ export class RoomScene {
     /** sky:merge M1 — the baked style-kit shell: loader per kit, its loaded shell, and kits whose assets are missing. */
     private kitLoaders = new Map<string, SkylineKitLoader>();
     private moduleLoader?: ModuleRoomLoader; // room modules — the baked library/lounge/studio rooms
+    private packLoaders = new Map<string, DirectorPackLoader>(); private packs = new Map<string, LoadedPack>(); private packMissing = new Set<string>(); // World Director — generated world packs
     private moduleErrors: string[] = [];
     private rail?: FloorRail; // HQ floors — the left room rail
     private floorId = HQ_ID; // HQ floors — where the camera is
@@ -346,7 +350,7 @@ export class RoomScene {
     }
     private init(): void {
         // w2:render — the world to draw: the given WorldSpec, else the v1 room (same look as before).
-        const given = this.options.world ? validateWorld(this.options.world) : undefined;
+        const given = this.options.world ? readWorld(this.options.world) : undefined;
         if (given && !given.ok) this.options.onError(`This world could not be drawn: ${given.error} Showing the classic room.`);
         const world = given?.ok ? given.world : legacyRoomWorld({ theme: this.options.theme, layout: this.options.layout, kit: this.options.kit });
         const colors = world.shell.theme === 'skyline' ? SKYLINE_COLORS : shellColors(world.shell.theme === 'jungle'); // sky:render
@@ -544,7 +548,7 @@ export class RoomScene {
      */
     setWorld(world: WorldSpec): void {
         if (this.disposed || !this.renderer) return;
-        const result = validateWorld(world);
+        const result = readWorld(world);
         if (!result.ok) throw new Error(result.error);
         this.applyWorld(JSON.parse(JSON.stringify(result.world)));
     }
@@ -560,12 +564,13 @@ export class RoomScene {
         // Shell: rebuilt only when its size/theme or the footprints that hide ambient props change.
         // sky:merge M1 — a world that fits a style kit draws its baked shell once the kit has loaded (procedural shell until then / without kits/).
         const kit = activeKit(world), kitShell = kit ? this.kitShell(kit) : undefined;
-        const shellKey = JSON.stringify([world.shell, blocks, kitShell ? kit!.id : '']);
+        const packId = worldPackId(world), pack = packId ? this.packShell(packId) : undefined; /* World Director */
+        const shellKey = JSON.stringify([world.shell, blocks, kitShell ? kit!.id : '', pack ? `pack:${packId}` : '']);
         if (shellKey !== this.shellKey) {
             if (this.shellRoot) { this.worldRoot.remove(this.shellRoot); if (!this.shellRoot.userData.keep) disposeTree(this.shellRoot); }
-            this.shellRoot = kitShell ? kitShell.root : world.shell.theme === 'skyline' ? buildSkylineShell(world.shell, blocks, this.camera) : buildShell(world.shell, blocks, ORB); /* sky:render */ this.worldRoot.add(this.shellRoot); freezeTree(this.shellRoot); this.shellKey = shellKey;
+            this.shellRoot = pack ? pack.root : kitShell ? kitShell.root : world.shell.theme === 'skyline' ? buildSkylineShell(world.shell, blocks, this.camera) : buildShell(world.shell, blocks, ORB); /* sky:render */ this.worldRoot.add(this.shellRoot); freezeTree(this.shellRoot); this.shellKey = shellKey;
         }
-        if (this.skyFx) this.skyFx.useEnvironment(kitShell?.env); // sky:merge M1 — the kit's baked reflection probe replaces the generic room environment
+        if (this.skyFx) this.skyFx.useEnvironment(pack?.env ?? kitShell?.env); /* World Director: the pack's probe */ // sky:merge M1 — the kit's baked reflection probe replaces the generic room environment
         this.applyKitView(); // world-ui (1, 3)
         { const place = kitShell?.root.userData.placeGroups as ((p: Map<string, { x: number; z: number; rotation: number }>) => number) | undefined; // arrange-kit-furniture: the kit's furniture where the world puts it
             const n = place ? place(kitGroupPlaces(kit!, world)) : 0; this.renderer.domElement.dataset.kitGroupsMoved = String(n); if (place) this.renderer.shadowMap.needsUpdate = true;
@@ -614,8 +619,11 @@ export class RoomScene {
         if (this.walker) {
             const firstOpen = world.shell.open && (!previous || !previous.shell.open || this.homeKey !== world.name); // w3:look (6): a newly loaded open world starts in its plaza
             this.walker.mover = worldMover(world, [...(kitShell ? kitBlocksFor(kit!, world).map((b, i) => ({ id: `kit-${i}`, x: b.x, z: b.z, rotation: 0, rect: { left: -b.hx, right: b.hx, front: -b.hz, back: b.hz } })) : []), ...dressingBlocks({ ...world, entities: world.entities.filter(e => !(e.kind === 'room' && roomModule(e))) }), ...moduleRoomBlocks(world)]); // sky:merge M1 — baked furniture collides; room modules: the module's baked furniture
+            if (pack) this.walker.mover = worldMover(world, pack.blocks); /* World Director: pack walls (door gaps open) + big props collide */
             this.walker.eye = kitShell ? kit!.render.eye : undefined; // world-ui r4/2: the kit's eye height
             this.walker.home = kitShell ? { x: kit!.spawn.x, z: kit!.spawn.z, yaw: kit!.spawn.yaw, pitch: kit!.spawn.pitch ?? 0 } : worldHome(world.shell, world.entities);
+            if (pack) this.walker.home = { x: pack.spawn.x, z: pack.spawn.z, yaw: pack.spawn.yaw, pitch: pack.spawn.pitch }; /* World Director */
+            const firstPack = !!pack && this.homeKey !== `pack:${packId}`; if (firstPack) { this.homeKey = `pack:${packId}`; this.walker.pose = { ...this.walker.home }; this.walker.reset(); } /* World Director: arrive at the pack's entrance once */
             const firstKit = !!kitShell && this.homeKey !== `kit:${world.name}`; // world-ui (2): a kit world starts at the kit's desk view once
             if (firstOpen || firstKit) { this.homeKey = firstKit ? `kit:${world.name}` : world.name; this.walker.pose = { ...this.walker.home }; this.walker.reset(); }
             if (floorRooms(world).length) { const base = this.walker.mover, home = this.walker.home; const floorBase = worldMover({ ...world, shell: { ...world.shell, open: true, width: 1000, depth: 1000 } }, [...dressingBlocks({ ...world, entities: world.entities.filter(e => !(e.kind === 'room' && roomModule(e))) }), ...moduleRoomBlocks(world)]); this.walker.mover = floorMover(world, base, floorBase, () => ({ ...home }), () => queueMicrotask(() => this.floorChanged())); } // HQ floors
@@ -633,6 +641,7 @@ export class RoomScene {
         if (this.renderer) { this.rail ??= new FloorRail(this.host, id => this.goFloor(id)); } // HQ floors
         queueMicrotask(() => this.floorChanged()); // HQ floors: rail, visibility, city centre
         canvas.dataset.styleKit = kit ? (kitShell ? kit.id : this.kitMissing.has(kit.id) ? 'missing' : 'loading') : ''; // sky:merge M1 — test hook
+        canvas.dataset.worldPack = packId ? (pack ? packId : this.packMissing.has(packId) ? 'missing' : 'loading') : ''; /* World Director — test hook */
         canvas.dataset.kitStations = JSON.stringify(kitShell ? stations.filter(e => this.onKitAnchor(kit!, e)).map(e => e.id) : []);
         canvas.dataset.deskPositions = JSON.stringify(Object.fromEntries(stations.map(e => [e.id, { x: e.transform.x, z: e.transform.z }])));
         this.lastView[0] = NaN; this.renderer.shadowMap.needsUpdate = true;
@@ -848,6 +857,8 @@ export class RoomScene {
         if (!this.renderer || !this.world) return;
         const kit = activeKit(this.world), shell = kit ? this.kitShells.get(kit.id) : undefined, overview = this.navigation !== 'walk' && !this.solidView;
         this.renderer.localClippingEnabled = !!shell || !!this.moduleLoader?.used;
+        { const pid = worldPackId(this.world), pk = pid ? this.packs.get(pid) : undefined; /* World Director: overview = dollhouse cut under the ceiling */
+            if (pk) { this.renderer.localClippingEnabled = true; const c = pk.root.userData.packCut as THREE.Plane; c.constant = overview ? (pk.root.userData.packCeiling as number) - 0.3 : 1e4; } }
         if (this.moduleLoader) { this.moduleLoader.cut.constant = overview ? KIT_CUT : 1e4; this.moduleLoader.wallCut.constant = overview ? KIT_WALL_CUT : 1e4; } // room modules: the same dollhouse cut
         const cut = shell?.root.userData.cutPlane as THREE.Plane | undefined;
         if (cut) { const c = overview ? KIT_CUT : 1e4; if (cut.constant !== c) { cut.constant = c; this.renderer.shadowMap.needsUpdate = true; } }
@@ -883,6 +894,26 @@ export class RoomScene {
                 this.kitMissing.add(kit.id); this.kitLoaders.delete(kit.id);
                 console.warn(`[omo] style kit ${kit.id} not loaded, using the procedural shell:`, error instanceof Error ? error.message : error);
                 if (!this.disposed && this.world && activeKit(this.world)?.id === kit.id) this.renderer.domElement.dataset.styleKit = 'missing';
+            });
+        }
+        return undefined;
+    }
+    /** World Director — the loaded pack `id`, or undefined while it loads / when its files are missing (starts the load once). */
+    private packShell(id: string): LoadedPack | undefined {
+        const ready = this.packs.get(id);
+        if (ready || this.packMissing.has(id) || !this.renderer) return ready;
+        if (!this.packLoaders.has(id)) {
+            const loader = new DirectorPackLoader(this.renderer, id);
+            this.packLoaders.set(id, loader);
+            loader.pack().then(loaded => {
+                if (this.disposed) return;
+                this.packs.set(id, loaded);
+                const c = this.renderer.domElement; c.dataset.worldPackTriangles = String(loaded.triangles); c.dataset.worldPackMs = String(loaded.ms);
+                if (this.world && worldPackId(this.world) === id) this.applyWorld(this.world);
+            }, error => {
+                this.packMissing.add(id); this.packLoaders.delete(id);
+                console.warn(`[omo] world pack ${id} not loaded, using the procedural shell:`, error instanceof Error ? error.message : error);
+                if (!this.disposed && this.world && worldPackId(this.world) === id) this.renderer.domElement.dataset.worldPack = 'missing';
             });
         }
         return undefined;
@@ -966,6 +997,8 @@ export class RoomScene {
                 }
                 return built;
             }
+            // foundation:v3 — a catalogue prop is drawn as a decor fallback (plant look) until the runtime loads catalogue models (milestone 3).
+            case 'prop': { const built = buildDecorEntity(propAsDecor(entity), jungle); built.root.position.y = entity.y ?? 0; built.root.userData.asset = entity.asset; return built; }
         }
     }
     private linkedSurface(id: string): ScreenSurface {
