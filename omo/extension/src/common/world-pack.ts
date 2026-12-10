@@ -75,6 +75,8 @@ export function worldFromPack(pack: WorldPack, name = pack.prompt.slice(0, 60) |
     const [x0, y0, x1, y1] = pack.bounds;
     const width = Math.ceil(x1 - x0 + 12), depth = Math.ceil(y1 - y0 + 12);
     const entities: WorldEntity[] = [];
+    // ids carry the pack id: desks keep their own tmux session per world (a shared 'wd-desk-1' reattached another world's shell)
+    const pre = `wd-${pack.id}`.slice(0, 36).replace(/-+$/, '');
     let n = 0;
     for (const s of pack.screens) {
         // three.js pack space -> Blender: x = pos.x, y = -pos.z
@@ -84,12 +86,12 @@ export function worldFromPack(pack: WorldPack, name = pack.prompt.slice(0, 60) |
             n++;
             // the screen faces into the room along +Z rotated by rotY; the desk stands DESK_STANDOFF in front of it and faces it
             const fx = Math.sin(s.rotY), fz = Math.cos(s.rotY);
-            const d: StationEntity = { id: `wd-desk-${n}`, kind: 'station', label: roomName(pack, s.room, `Desk ${n}`),
+            const d: StationEntity = { id: `${pre}-desk-${n}`, kind: 'station', label: roomName(pack, s.room, `Desk ${n}`),
                 transform: { x: round(p.x + fx * DESK_STANDOFF), z: round(p.z + fz * DESK_STANDOFF), rotation: round(s.rotY) },
                 station: { name: roomName(pack, s.room, `Desk ${n}`).slice(0, 26), kind: 'shell', tabs: [{ name: 'Shell', kind: 'shell' }], locked: false } };
             entities.push(d);
         } else {
-            const w: WebWallEntity = { id: `wd-web-${s.id}`, kind: 'web-wall', label: roomName(pack, s.room, 'Web'),
+            const w: WebWallEntity = { id: `${pre}-web-${s.id}`.slice(0, 48), kind: 'web-wall', label: roomName(pack, s.room, 'Web'),
                 transform: { x: p.x, z: p.z, rotation: round(s.rotY) }, width: round(Math.min(4, s.size[0])), height: round(Math.min(2.4, s.size[1])),
                 elevation: round(Math.max(0.3, s.pos[1] - s.size[1] / 2)), ...(s.url && /^https?:\/\//.test(s.url) && s.url.length <= 2048 ? { home: s.url } : {}) }; // lab-local pages (/live/...) are not IDE web homes
             entities.push(w);

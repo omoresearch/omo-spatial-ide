@@ -80,7 +80,7 @@ const check = (name, pass, detail) => { checks.push({ name, pass: !!pass, detail
             // 2. anchors -> desks / web walls
             const ents = JSON.parse(await data('worldEntities') || '[]');
             const nT = pack.screens.filter(s => s.kind === 'terminal').length, nW = pack.screens.filter(s => s.kind === 'web').length;
-            r.desks = ents.filter(e => e.startsWith('wd-desk-')).length; r.webWalls = ents.filter(e => e.startsWith('wd-web-')).length;
+            r.desks = ents.filter(e => /^wd-.*-desk-\d+$/.test(e)).length; r.webWalls = ents.filter(e => /^wd-.*-web-/.test(e)).length;
             check(`${id}: ${nT} desks + ${nW} web walls on the generated anchors`, r.desks === nT && r.webWalls === nW, { desks: r.desks, web: r.webWalls });
             await page.$eval('[data-testid="build-exit"]', b => b.click()).catch(() => {}); await pause(800);   // leave build mode (the Apply flow opens it)
             await page.$eval('[data-testid="walk-mode"]', b => b.click()).catch(() => {});
@@ -102,7 +102,7 @@ const check = (name, pass, detail) => { checks.push({ name, pass: !!pass, detail
             check(`${id}: the player stays inside the world after 8 s of walking`, Math.abs(p2[0]) <= sh.width / 2 && Math.abs(p2[1]) <= sh.depth / 2, { p2, sh });
             // 4. a live desk: go to a desk monitor that is on screen (overview -> click it), Cancel the agent prompt, type
             const targets = JSON.parse(await data('stationTargets') || '{}');
-            const deskId = Object.keys(targets).find(k => k.startsWith('wd-desk-'));
+            const deskId = Object.keys(targets).find(k => k.startsWith(`wd-${id}`.slice(0, 36).replace(/-+$/, '') + '-desk-'));
             if (deskId) {
                 await page.evaluate(() => window.dispatchEvent(new CustomEvent('omo:palette-toggle')));
                 await page.waitForSelector(`[data-testid="palette-item"][data-command="desk-${deskId}"]`, { timeout: 10000 }).catch(() => {});
@@ -117,7 +117,9 @@ const check = (name, pass, detail) => { checks.push({ name, pass: !!pass, detail
                 await page.waitForFunction((c, id, m) => { const t = JSON.parse(document.querySelector(c)?.dataset.stationText || '{}')[id] || []; return t.some(l => l.trim() === m); }, { timeout: 25000 }, CANVAS, deskId, marker).catch(() => {});
                 const lines = JSON.parse(await data('stationText') || '{}')[deskId] || [];
                 r.terminal = lines.some(l => l.trim() === marker);
-                check(`${id}: desk ${deskId} runs a live shell (echo shows on the monitor)`, r.terminal, lines.slice(-4));
+                check(`${id}: desk ${deskId} runs a live shell (echo shows on the monitor)`, r.terminal, lines.filter(l => l.trim()).slice(-3));
+                const foreign = lines.filter(l => /wd-[a-z-]+-\d+/.test(l) && !l.includes(`wd-${id}-`));
+                check(`${id}: the desk's shell is its own (no other world's output on it)`, foreign.length === 0, foreign.slice(0, 2));
                 await shot('3-desk');
                 const ex = await page.$('[data-testid="focus-exit"]'); if (ex) { await ex.click(); await pause(1200); }
             } else check(`${id}: a desk is on screen to try`, false, Object.keys(targets));

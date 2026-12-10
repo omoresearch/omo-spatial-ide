@@ -39,6 +39,10 @@ test('every terminal anchor gets an IDE desk facing it; every web anchor gets a 
   assert.equal(webs[0].home, 'https://en.wikipedia.org/wiki/Japanese_tea_ceremony');
   assert.equal(webs[1].home, undefined, 'a lab-local page (relative URL) is not a web home the IDE accepts: dropped, the wall stays');
   assert.match(d.label, /Tea Hall/);
+  assert.equal(d.id, 'wd-fixture-court-desk-1', 'desk ids carry the pack id: another pack never reuses this desk\'s shell');
+  const other = wp.worldFromPack({ ...PACK, id: 'other-world' });
+  assert.ok(other.entities.every(e => !w.entities.some(x => x.id === e.id)), 'two packs share no entity id');
+  assert.ok(w.entities.every(e => model.WORLD_ID_RE.test(e.id)));
 });
 
 test('colliders: solid walls block except the door gap; glass blocks; cups do not block; rocks do', () => {
