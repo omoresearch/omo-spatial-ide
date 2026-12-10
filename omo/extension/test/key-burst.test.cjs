@@ -78,3 +78,39 @@ test('walking: command letters inside typed text are dropped with one message; W
         c.dispose();
     } finally { f.restore(); }
 });
+
+// Review (d23b381d9) major: the b of "brew" opened build mode before the burst was known, then "r", "m", Backspace
+// became rotate / move / remove. The command fired by a burst's first letters must be undone, and no build tool runs.
+test('typing "brew rm -rf vim" in the walking world leaves build mode closed and runs no build tool', () => {
+    const f = fresh(); try {
+        for (const m of ['build-mode.js']) delete require.cache[lib(m)];
+        const { FirstPersonControls } = require(lib('first-person-controls.js'));
+        const { noteKeyCommand } = require(lib('key-burst.js'));
+        const c = new FirstPersonControls(f.canvas, new THREE.PerspectiveCamera(), () => undefined, () => {}, () => {});
+        c.setEnabled(true);
+        let active = false; const actions = [];
+        c.buildActive = () => active;
+        c.buildKey = e => { const k = e.key.toLowerCase();
+            if (k === 'b') { active = !active; actions.push(`toggle->${active}`); noteKeyCommand(e, () => { active = !active; actions.push(`undo->${active}`); }); return true; }
+            if (!active) return false; actions.push(k); return true; };
+        let t = typeText(f.canvas, 'brew rm -rf vim', 1000); key(f.canvas, 'Backspace', t);
+        assert.equal(active, false, 'build mode must be closed again');
+        assert.deepEqual(actions.filter(a => !/^toggle|^undo/.test(a)), [], `no build tool may run: ${actions}`);
+        c.dispose();
+    } finally { f.restore(); }
+});
+test('a typed "git log" does not leave the immersive view toggled; a held V never counts as typing', () => {
+    const f = fresh(); try {
+        const { FirstPersonControls } = require(lib('first-person-controls.js'));
+        const { inTypingBurst } = require(lib('key-burst.js'));
+        const c = new FirstPersonControls(f.canvas, new THREE.PerspectiveCamera(), () => undefined, () => {}, () => {});
+        c.setEnabled(true);
+        let immersive = 0; global.window.addEventListener('omo:immersive-toggle', () => immersive++);
+        typeText(f.canvas, 'git log', 1000);
+        assert.equal(immersive % 2, 0, `immersive toggled ${immersive} times: it must end where it started`);
+        const held = (k, at) => { const e = new Event('keydown'); Object.defineProperties(e, { key: { value: k }, timeStamp: { value: at }, ctrlKey: { value: false }, metaKey: { value: false }, altKey: { value: false }, repeat: { value: true } }); return e; };
+        key(f.canvas, 'm', 9000); key(f.canvas, 'x', 9050);
+        assert.equal(inTypingBurst(held('v', 9100)), false, 'auto-repeat is never typing');
+        c.dispose();
+    } finally { f.restore(); }
+});

@@ -36,15 +36,35 @@ function record(event: KeyboardEvent): void {
     else if (!['Enter', 'Backspace', 'Shift', 'CapsLock'].includes(event.key)) times = [];
 }
 
-/** True when this key (a typed character, Enter or Backspace) arrives inside a typing burst. */
+/** True when this key (a typed character, Enter or Backspace) arrives inside a typing burst. Held keys never are. */
 export function inTypingBurst(event: KeyboardEvent): boolean {
     record(event);
+    if (event.repeat) return false;
     if (!(isTypedCharacter(event) || event.key === 'Enter' || event.key === 'Backspace')) return false;
-    return burstAt === event.timeStamp;
+    const burst = burstAt === event.timeStamp;
+    if (burst) undoRecentCommands(event.timeStamp);
+    return burst;
+}
+
+/**
+ * The first one or two letters of a typed word arrive before the burst is known, so they may already have run a
+ * one-key command (the b of "brew" opening build mode, the g of "git" the immersive view). Each such command
+ * registers how to undo itself; when a burst starts within BURST_MS * 2 of it, it is undone once.
+ */
+let recent: Array<{ at: number; undo: () => void }> = [];
+export function noteKeyCommand(event: KeyboardEvent, undo: () => void): void {
+    if (!isTypedCharacter(event) || event.repeat) return;
+    recent = [...recent.filter(r => event.timeStamp - r.at < BURST_MS * 2), { at: event.timeStamp, undo }];
+}
+/** True while a one-key command fired less than BURST_MS ago: the next letters may still turn out to be typing. */
+export function commandJustFired(now: number): boolean { return recent.some(r => now - r.at < BURST_MS); }
+function undoRecentCommands(now: number): void {
+    const due = recent.filter(r => now - r.at < BURST_MS * 2); recent = [];
+    for (const r of due.reverse()) { try { r.undo(); } catch { /* never break typing */ } }
 }
 
 /** Tests only: forget earlier keys. */
-export function resetKeyBurst(): void { times = []; lastEvent = undefined; burstAt = undefined; }
+export function resetKeyBurst(): void { times = []; lastEvent = undefined; burstAt = undefined; recent = []; }
 
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('keydown', event => record(event as KeyboardEvent), true);

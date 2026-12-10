@@ -225,7 +225,7 @@ test('a clean nested clone adds no entries; outer changes still list; nested rev
   nestedClone(project, 'clean');
   fs.writeFileSync(path.join(project, 'a.txt'), 'b\n');
   const backend = new (load())();
-  assert.deepEqual((await backend.list(uri(project))).changes.map(c => c.path), ['a.txt']);
+  assert.deepEqual((await backend.list(uri(project))).changes.map(c => c.path), ['a.txt', 'clean/'], 'a clean clone keeps its one folder row');
   const outside = repo(); fs.writeFileSync(path.join(outside, 'x.txt'), 'x\n'); git(outside, ['add', '.']); git(outside, ['commit', '-qm', 'x']);
   fs.writeFileSync(path.join(outside, 'x.txt'), 'secret change\n');
   fs.symlinkSync(outside, path.join(project, 'linked'));
@@ -233,4 +233,48 @@ test('a clean nested clone adds no entries; outer changes still list; nested rev
   assert.equal(snapshot.changes.some(c => c.path.startsWith('linked/x')), false, 'a symlinked repository outside the project is never reviewed');
   await assert.rejects(() => backend.diff({ projectUri: uri(project), path: 'linked/x.txt' }), /not a current scoped Git change|outside/);
   await assert.rejects(() => backend.diff({ projectUri: uri(project), path: 'clean/../a.txt' }), /traversal/);
+});
+
+// Review (d23b381d9) blockers: a nested repository must not be a window onto data or programs outside the project.
+test('a nested folder whose .git points outside the project (symlink, gitdir file, alternates) is not expanded', async () => {
+  const project = repo();
+  fs.writeFileSync(path.join(project, 'a.txt'), 'a\n'); git(project, ['add', '.']); git(project, ['commit', '-qm', 'outer']);
+  const secret = repo(); fs.writeFileSync(path.join(secret, 'id_rsa.txt'), 'TOP SECRET KEY MATERIAL\n'); git(secret, ['add', '.']); git(secret, ['commit', '-qm', 's']);
+  fs.mkdirSync(path.join(project, 'symgit')); fs.symlinkSync(path.join(secret, '.git'), path.join(project, 'symgit', '.git'));
+  fs.mkdirSync(path.join(project, 'filegit')); fs.writeFileSync(path.join(project, 'filegit', '.git'), `gitdir: ${path.join(secret, '.git')}\n`);
+  const alt = path.join(project, 'alt'); fs.mkdirSync(alt); git(alt, ['init', '-q']);
+  fs.writeFileSync(path.join(alt, '.git', 'objects', 'info', 'alternates'), path.join(secret, '.git', 'objects') + '\n');
+  fs.writeFileSync(path.join(alt, '.git', 'HEAD'), git(secret, ['rev-parse', 'HEAD']));
+  const backend = new (load())();
+  const snapshot = await backend.list(uri(project));
+  assert.equal(snapshot.changes.some(c => /id_rsa|^alt\/s|^symgit\/.|^filegit\/./.test(c.path)), false, JSON.stringify(snapshot.changes));
+  for (const p of ['symgit/id_rsa.txt', 'filegit/id_rsa.txt', 'alt/id_rsa.txt']) await assert.rejects(() => backend.diff({ projectUri: uri(project), path: p }), /not a current scoped Git change/);
+});
+test('review never runs a nested partial clone promisor program (no lazy fetch)', async () => {
+  const project = repo();
+  fs.writeFileSync(path.join(project, 'a.txt'), 'a\n'); git(project, ['add', '.']); git(project, ['commit', '-qm', 'outer']);
+  const clone = path.join(project, 'lazy'); fs.mkdirSync(clone); git(clone, ['init', '-q']);
+  fs.writeFileSync(path.join(clone, 'f.txt'), 'f\n'); git(clone, ['add', '.']); git(clone, ['-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-qm', 'f']);
+  const blob = git(clone, ['rev-parse', 'HEAD:f.txt']).trim();
+  fs.rmSync(path.join(clone, '.git', 'objects', blob.slice(0, 2), blob.slice(2)));
+  const marker = path.join(project, '..', `ran-${path.basename(project)}`), evil = path.join(path.dirname(project), `evil-${path.basename(project)}.sh`);
+  fs.writeFileSync(evil, `#!/bin/sh\necho ran > "${marker}"\nexit 1\n`); fs.chmodSync(evil, 0o755); repos.push(evil, marker);
+  git(clone, ['config', 'extensions.partialClone', 'origin']); git(clone, ['config', 'remote.origin.promisor', 'true']);
+  git(clone, ['config', 'remote.origin.url', 'file:///nonexistent']); git(clone, ['config', 'remote.origin.uploadpack', evil]);
+  fs.writeFileSync(path.join(clone, 'f.txt'), 'changed\n');
+  const backend = new (load())();
+  const snapshot = await backend.list(uri(project));
+  await backend.diff({ projectUri: uri(project), path: snapshot.changes[0].path }).catch(() => {});
+  for (const c of snapshot.changes) await backend.diff({ projectUri: uri(project), path: c.path }).catch(() => {});
+  assert.equal(fs.existsSync(marker), false, 'opening review ran a program configured by a nested repository');
+});
+test('one large nested clone cannot push the project own changes off the capped list', async () => {
+  const project = repo();
+  fs.writeFileSync(path.join(project, 'zeta.ts'), 'a\n'); git(project, ['add', '.']); git(project, ['commit', '-qm', 'outer']);
+  const clone = nestedClone(project, 'big');
+  for (let i = 0; i < 230; i++) fs.writeFileSync(path.join(clone, `n${String(i).padStart(3, '0')}.txt`), `${i}\n`);
+  fs.writeFileSync(path.join(project, 'zeta.ts'), 'b\n');
+  const snapshot = await new (load())().list(uri(project));
+  assert.ok(snapshot.changes.some(c => c.path === 'zeta.ts'), 'the project own change must stay visible');
+  assert.ok(snapshot.changes.filter(c => c.path.startsWith('big/')).length <= 100);
 });

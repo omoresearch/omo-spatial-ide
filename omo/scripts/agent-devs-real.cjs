@@ -78,6 +78,11 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
         check('typed command with no screen selected: Shape, admin planner and build mode stay closed', !afterTyping.shape && !afterTyping.admin && !afterTyping.build, afterTyping);
         check('the footer says nothing was typed anywhere', /Not typed anywhere/.test(await footer()), await footer());
         await shot('1-typed-nowhere');
+        // Review finding: the b of "brew" used to open build mode, and the rest of the word then ran build tools.
+        await pause(1500); await page.$eval(CANVAS, c => c.focus());
+        await page.keyboard.type('brew rm -rf vim', { delay: 70 }); await page.keyboard.press('Backspace'); await pause(900);
+        const brew = await open();
+        check('typed "brew rm -rf vim": build mode ends closed (its b was undone), no Shape/admin', !brew.build && !brew.shape && !brew.admin, brew);
         await pause(1500); await page.$eval(CANVAS, c => c.focus()); await page.keyboard.press(' '); await pause(1200);
         const lone = await open();
         check('a lone Space after a pause still opens Shape', lone.shape, lone);

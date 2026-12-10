@@ -13,6 +13,7 @@
  *
  * Nothing here starts an agent or sends input to a terminal: build clicks never reach a monitor.
  */
+import { noteKeyCommand } from './key-burst'; // agent-devs
 import type { RoomScene } from './room-scene';
 import type { FirstPersonControls } from './first-person-controls';
 import { sceneControls } from './focus-screen';
@@ -416,7 +417,7 @@ export class BuildMode {
     /** Keys while build mode may act (walking, not typing, not attached). True = handled. */
     handleKey(event: KeyboardEvent): boolean {
         const k = event.key.toLowerCase(), plain = !event.ctrlKey && !event.metaKey && !event.altKey;
-        if (k === 'b' && plain && !event.shiftKey) { if (!event.repeat) this.toggle(); return true; }
+        if (k === 'b' && plain && !event.shiftKey) { if (!event.repeat) { this.toggle(); noteKeyCommand(event, () => this.toggle()); } return true; } // agent-devs: a typed "brew" undoes it
         if (!this.state.active) return false;
         if ((event.ctrlKey || event.metaKey) && !event.altKey && k === 'z') { if (!event.repeat) { if (event.shiftKey) this.redo(); else this.undo(); } return true; }
         if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && k === 'y') { if (!event.repeat) this.redo(); return true; }
