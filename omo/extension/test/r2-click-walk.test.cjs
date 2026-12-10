@@ -65,3 +65,10 @@ test('r2 bug hunt (persona C): opening a generated world from Ctrl+K closes Code
   const body = src.slice(i, src.indexOf('private closePalette', i));
   assert.match(body, /if \(this\.worldView !== 'world'\) this\.closeWorkspacePanels\(\);\s*\n\s*this\.proposeNewWorld\(/);
 });
+
+test('r2 bug hunt (persona C blocker, round 1 #7): immersive shows the web wall address strip when the web wall is active', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'omo-world-widget.tsx'), 'utf8');
+  assert.match(src, /this\.immersive\.mode\.active && this\.activeMode === 'web'\s*\n\s*&& <div className="omo-web-float" data-testid="web-float".{0,120}><WebSurfaceStrip /);
+  const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'world-chrome.css'), 'utf8');
+  assert.match(css, /\.omo-web-float \{ position: absolute;/);
+});
