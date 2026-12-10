@@ -160,6 +160,22 @@
    ],
    "room": "r1",
    "url": "https://en.wikipedia.org/wiki/Japanese_tea_ceremony"
+  },
+  {
+   "id": "w7",
+   "kind": "web",
+   "pos": [
+    22.39,
+    1.6,
+    -11.695
+   ],
+   "rotY": -1.571,
+   "size": [
+    3.2,
+    1.8
+   ],
+   "room": "r1",
+   "url": "/live/docs.html"
   }
  ],
  "glass": [

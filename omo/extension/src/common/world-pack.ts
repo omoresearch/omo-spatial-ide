@@ -91,7 +91,7 @@ export function worldFromPack(pack: WorldPack, name = pack.prompt.slice(0, 60) |
         } else {
             const w: WebWallEntity = { id: `wd-web-${s.id}`, kind: 'web-wall', label: roomName(pack, s.room, 'Web'),
                 transform: { x: p.x, z: p.z, rotation: round(s.rotY) }, width: round(Math.min(4, s.size[0])), height: round(Math.min(2.4, s.size[1])),
-                elevation: round(Math.max(0.3, s.pos[1] - s.size[1] / 2)), ...(s.url ? { home: s.url } : {}) };
+                elevation: round(Math.max(0.3, s.pos[1] - s.size[1] / 2)), ...(s.url && /^https?:\/\//.test(s.url) && s.url.length <= 2048 ? { home: s.url } : {}) }; // lab-local pages (/live/...) are not IDE web homes
             entities.push(w);
         }
     }

@@ -30,13 +30,14 @@ test('a world pack becomes a valid v3 world drawn with its pack (site.kit wd-<id
 test('every terminal anchor gets an IDE desk facing it; every web anchor gets a web wall with its page', () => {
   const w = wp.worldFromPack(PACK);
   const desks = w.entities.filter(e => e.kind === 'station'), webs = w.entities.filter(e => e.kind === 'web-wall');
-  assert.equal(desks.length, 1); assert.equal(webs.length, 1);
+  assert.equal(desks.length, 1); assert.equal(webs.length, 2);
   // anchor t1 at Blender (14.045, 14.11) -> IDE (14.045 - 11.25, -(14.11 - 10.5)) = (2.795, -3.61); desk 1.1 m in front (+Z rotated by PI)
   const d = desks[0];
   assert.ok(Math.abs(d.transform.x - 2.795) < 0.01, `desk x ${d.transform.x}`);
   assert.ok(Math.abs(d.transform.z - (-3.61 - 1.1)) < 0.01, `desk z ${d.transform.z}`);
   assert.equal(d.station.tabs[0].kind, 'shell', 'desks start as plain shells (no agent auto-start)');
   assert.equal(webs[0].home, 'https://en.wikipedia.org/wiki/Japanese_tea_ceremony');
+  assert.equal(webs[1].home, undefined, 'a lab-local page (relative URL) is not a web home the IDE accepts: dropped, the wall stays');
   assert.match(d.label, /Tea Hall/);
 });
 
@@ -61,4 +62,13 @@ test('replacing a world with a pack world keeps the site (the baked pack draws),
   assert.equal(r.world.site?.kit, 'wd-fixture-court');
   assert.equal(r.world.entities.length, target.entities.length);
   assert.ok(plan.steps.includes('Draw the generated world “fixture-court”'), plan.steps.join(' | '));
+});
+
+test('every installed pack (omo/kits/worlds/*) turns into a valid world', () => {
+  const dir = path.join(__dirname, '..', '..', 'kits', 'worlds');
+  const ids = fs.existsSync(dir) ? fs.readdirSync(dir).filter(d => fs.existsSync(path.join(dir, d, 'pack.json'))) : [];
+  for (const id of ids) {
+    const w = wp.worldFromPack(JSON.parse(fs.readFileSync(path.join(dir, id, 'pack.json'), 'utf8')));
+    const v = model.validateWorld(w); assert.ok(v.ok, `${id}: ${v.error}`);
+  }
 });
