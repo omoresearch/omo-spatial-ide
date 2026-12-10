@@ -33,25 +33,23 @@ export function ChatPanel(props: { hub: HudHub; view: HudView; chat: ChatState }
         return () => { hub.focusChat = undefined; };
     }, [hub]);
     React.useEffect(() => { if (log.current) log.current.scrollTop = log.current.scrollHeight; }, [chat.lines.length, chat.open]);
-    // Attached: open/close without taking the keys; the drawer takes them only when its box is clicked.
-    const quiet = React.useRef(false);
-    const toggleQuiet = React.useCallback((): void => { quiet.current = true; hub.chat.setOpen(!hub.chat.state.open); }, [hub]);
     React.useEffect(() => {
         // r2 bug hunt (persona B blocker): over a screen this used to open a "quiet" drawer that left the keys on the shell, so
         // a chat line typed next ran as a shell command on Enter. Ctrl+Shift+M now always moves the keys into the chat box
-        // (Esc or Ctrl+Shift+M in the box hands them back to the screen). Closing an open drawer from the screen stays quiet.
-        const listener = (): void => { if (hub.chat.state.open && document.activeElement !== input.current) { hub.chat.setOpen(true); hub.focusChat?.(); return; } if (hub.chat.state.open) { toggleQuiet(); return; } hub.chat.setOpen(true); hub.focusChat?.(); };
+        // (Esc or Ctrl+Shift+M in the box closes it and hands the keys back to the screen).
+        const listener = (): void => { hub.chat.setOpen(true); hub.focusChat?.(); }; // (the chat box's own Ctrl+Shift+M / Esc closes it)
         window.addEventListener('omo:chat-toggle', listener);
         return () => window.removeEventListener('omo:chat-toggle', listener);
-    }, [toggleQuiet, hub]);
-    // Opening the panel means the user wants to type: focus the box once it exists (not for a quiet drawer open).
-    React.useEffect(() => { if (chat.open && !quiet.current) input.current?.focus(); quiet.current = false; }, [chat.open]);
+    }, [hub]);
+    // Opening the panel means the user wants to type: focus the box once it exists.
+    React.useEffect(() => { if (chat.open) input.current?.focus(); }, [chat.open]);
     const keepKeys = (event: React.MouseEvent): void => { if (attachedNow()) event.preventDefault(); };
     const self = view.members.find(m => m.id === view.selfId);
     const submit = (event: React.FormEvent): void => { event.preventDefault(); void hub.chat.submit(text).then(ok => { if (ok) setText(''); }); };
     const others = view.members.filter(m => m.id !== view.selfId);
-    if (!chat.open) return <button type="button" className="omo-chat-toggle" data-testid="chat-open" onMouseDown={keepKeys}
-        onClick={() => { if (attachedNow()) { toggleQuiet(); return; } hub.chat.setOpen(true); hub.focusChat?.(); }} title="Room chat (Enter · Ctrl+Shift+M over a screen)">
+    // r2 review: the Chat button over a screen opened a quiet drawer too (keys stayed on the shell). It opens chat ready to type.
+    if (!chat.open) return <button type="button" className="omo-chat-toggle" data-testid="chat-open"
+        onClick={() => { hub.chat.setOpen(true); hub.focusChat?.(); }} title="Room chat (Enter · Ctrl+Shift+M over a screen)">
         <Icon name="chat" size={15} /><span className="omo-chat-toggle-label">Chat</span>{chat.unread > 0 && <strong data-testid="chat-unread">{chat.unread}</strong>}
     </button>;
     return <section className="omo-chat-panel" data-testid="chat-panel" aria-label="Room chat">

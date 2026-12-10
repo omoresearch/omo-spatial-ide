@@ -214,7 +214,7 @@ function freeHome(shell: WorldShell, entities: readonly WorldEntity[], home: Spa
     const walls = allRoomWalls({ shell, entities } as WorldSpec), b = walkRect(shell);
     const hit = (x: number, z: number, pad: number): boolean => x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ
         || entities.some(e => insideRect(e, x, z, pad)) || walls.some(r => x > r.minX - pad && x < r.maxX + pad && z > r.minZ - pad && z < r.maxZ + pad);
-    const ahead = (x: number, z: number): boolean => { for (let d = 0.1; d <= 1.5; d += 0.1) if (hit(x - Math.sin(home.yaw) * d, z - Math.cos(home.yaw) * d, 0)) return false; return true; }; // r2: = collision SPAWN_AHEAD
+    const ahead = (x: number, z: number): boolean => { for (let i = 1, d = 0.1; i <= 15; i++, d = i / 10) if (hit(x - Math.sin(home.yaw) * d, z - Math.cos(home.yaw) * d, 0)) return false; return true; }; // r2: = collision SPAWN_AHEAD
     if (!hit(home.x, home.z, 0) && ahead(home.x, home.z)) return home;
     let fallback: SpawnPose | undefined;
     for (let ring = 1; ring <= 40; ring++) {

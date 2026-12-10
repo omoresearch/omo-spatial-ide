@@ -706,7 +706,7 @@ export class OmoWorldWidget extends ReactWidget {
                 {this.dockPieces(taskSourceUri, 'desks')}</div>,
             agents: <div className="omo-sheet-section" data-testid="sheet-agents">{this.dockPieces(taskSourceUri, 'agents')}</div>,
             room: <div className="omo-sheet-section" data-testid="sheet-room">
-                <dl className="omo-sheet-facts"><dt>Room</dt><dd>{this.room?.projectName}</dd><dt>Project folder</dt><dd title={this.project?.path.toString()}>{this.project?.path.toString() ?? 'No folder'}</dd></dl>
+                <dl className="omo-sheet-facts"><dt>Room</dt><dd>{this.shownWorldName()}</dd><dt>Project folder</dt><dd title={this.project?.path.toString()}>{this.project?.path.toString() ?? 'No folder'}</dd></dl>
                 <button type="button" className="omo-sheet-row-button" data-testid="sheet-customise" onClick={() => { this.sheet = undefined; this.configure(); }}>Customise room</button>
                 <button type="button" className="omo-sheet-row-button" data-testid="sheet-immersive" onClick={() => { this.sheet = undefined; this.leaveImmersive(); }}>Show the IDE (leave immersive) <kbd>G</kbd></button>
                 <button type="button" className="omo-sheet-row-button" data-testid="sheet-keys" onClick={() => window.dispatchEvent(new CustomEvent('omo:keys-help'))}>Keyboard shortcuts <kbd>F1</kbd></button>

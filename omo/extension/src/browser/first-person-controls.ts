@@ -356,21 +356,26 @@ export class FirstPersonControls {
     }
     /**
      * r2 (round-2 bug hunt, personas A/C/E: "clicking a desk screen from the start spot does nothing"): can the player walk
-     * the straight line from here to `pose` under the world's own collision (mover)? Steps 0.1 s at a time facing the
-     * target; true when it ends within 0.3 m. No mover (classic v1 room) = the old free walk = reachable.
+     * the straight line from here to `pose` under the world's own collision (mover), with no sliding? No mover (classic v1
+     * room) = the old free walk = reachable.
      */
     canWalkTo(pose: PlayerPose, maxM = 14): boolean {
         if (!this.mover) return true;
-        let p: PlayerPose = { ...this.pose };
-        const d0 = Math.hypot(pose.x - p.x, pose.z - p.z); if (d0 > maxM) return false;
-        for (let i = 0; i < 200; i++) {
-            const dx = pose.x - p.x, dz = pose.z - p.z, d = Math.hypot(dx, dz);
-            if (d < 0.3) return true;
-            const q = this.mover({ ...p, yaw: Math.atan2(-dx, -dz) }, { forward: 1, right: 0 }, Math.min(0.1, d / 2.7));
-            if (Math.hypot(q.x - p.x, q.z - p.z) < 0.01) return false; // stopped by a wall or furniture
-            p = q;
+        const p0 = this.pose, dx = pose.x - p0.x, dz = pose.z - p0.z, d = Math.hypot(dx, dz);
+        if (d > maxM) return false;
+        if (d < 0.3) return true;
+        // walkTo glides the camera in a straight line, so the straight line itself must be walkable: every 0.1 m step along
+        // it moves the full step under the world's mover (a slide along furniture = blocked; review r2: a sliding path passed
+        // while the glide went through a desk).
+        const yaw = Math.atan2(-dx, -dz), n = Math.ceil(d / 0.1), step = d / n;
+        let p: PlayerPose = { ...p0, yaw };
+        for (let i = 0; i < n; i++) {
+            const want = { x: p0.x + dx * (i + 1) / n, z: p0.z + dz * (i + 1) / n };
+            const q = this.mover(p, { forward: 1, right: 0 }, step / 2.7);
+            if (Math.hypot(q.x - want.x, q.z - want.z) > 0.02) return false;
+            p = { ...q, yaw };
         }
-        return false;
+        return true;
     }
     /** Ease back to the exact walking pose. */
     detach(): void {

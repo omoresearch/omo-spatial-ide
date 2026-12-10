@@ -1534,7 +1534,12 @@ export class RoomScene {
                 // and on a clear straight walk is walked to (a short glide to where you stand to use it); click again to use it.
                 const ent = this.entities.get(id)?.entity, w = this.world;
                 if (ent && w && (ent.kind === 'station' || ent.kind === 'web-wall') && this.walker) {
-                    const to = placePose(ent, w);
+                    // the stand spot must be inside the use reach (review r2: a 5 m web wall's placePose stands 4 m back, so the
+                    // second click was still too far and the walk repeated forever): pull it towards the screen to 2.9 m
+                    const p0 = placePose(ent, w), eye = this.camera.position.y, dy = center.y - eye;
+                    const flat = Math.hypot(p0.x - center.x, p0.z - center.z), maxFlat = Math.sqrt(Math.max(0.25, 2.9 * 2.9 - dy * dy));
+                    const k = flat > maxFlat ? maxFlat / flat : 1;
+                    const to = { ...p0, x: center.x + (p0.x - center.x) * k, z: center.z + (p0.z - center.z) * k };
                     if (this.walker.canWalkTo(to) && this.walker.walkTo(to, 1100)) { this.renderer.domElement.dataset.clickWalk = id; this.options.onMessage('Walking to the screen. Click it again to use it.'); return; }
                 }
                 this.options.onMessage('Walk closer to the workstation.');return;}

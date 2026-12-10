@@ -134,7 +134,7 @@ export function freeSpawn(shell: WorldShell, entities: readonly WorldEntity[], h
         || blocks.some(f => inside(f, x, z, pad)) || walls.some(r => x > r.minX - pad && x < r.maxX + pad && z > r.minZ - pad && z < r.maxZ + pad);
     // r2: the first W press must move you. A spot is good when it is free AND the floor straight ahead is clear for
     // SPAWN_AHEAD m (Agent lab's lamp and Jungle's crystal stood 0.2 m in front of the old spot: "it feels stuck").
-    const ahead = (x: number, z: number): boolean => { for (let d = 0.1; d <= SPAWN_AHEAD; d += 0.1) if (hit(x - Math.sin(home.yaw) * d, z - Math.cos(home.yaw) * d, 0)) return false; return true; };
+    const ahead = (x: number, z: number): boolean => { for (let i = 1, d = 0.1; i <= Math.round(SPAWN_AHEAD * 10); i++, d = i / 10) if (hit(x - Math.sin(home.yaw) * d, z - Math.cos(home.yaw) * d, 0)) return false; return true; };
     if (!hit(home.x, home.z, 0) && ahead(home.x, home.z)) return home;
     let fallback: PlayerPose | undefined;
     for (let ring = 1; ring <= 40; ring++) {

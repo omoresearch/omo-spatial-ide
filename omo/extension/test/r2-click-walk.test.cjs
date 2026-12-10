@@ -52,7 +52,7 @@ test('room-scene: an out-of-reach click on a desk or web wall walks there when c
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'room-scene.ts'), 'utf8');
   const i = src.indexOf("this.camera.position.distanceTo(center)>3.2");
   assert.ok(i > 0);
-  const block = src.slice(i, i + 900);
+  const block = src.slice(i, i + 1600);
   assert.match(block, /ent\.kind === 'station' \|\| ent\.kind === 'web-wall'/);
   assert.match(block, /this\.walker\.canWalkTo\(to\) && this\.walker\.walkTo\(to, 1100\)/);
   assert.match(block, /Walk closer to the workstation/);
@@ -81,12 +81,14 @@ test('r2 bug hunt (personas C, E): top bar, heading and footer name the generate
   assert.match(src, /'A workspace with a sense of place\.' : this\.shownWorldName\(\)\}/);
 });
 
-test('r2 bug hunt (persona B blocker): Ctrl+Shift+M over a screen moves the keys into the chat box (a chat line never runs in the shell)', () => {
+test('r2 bug hunt (persona B blocker): Ctrl+Shift+M or the Chat button over a screen moves the keys into the chat box', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'chat-panel.tsx'), 'utf8');
+  assert.doesNotMatch(src, /toggleQuiet|quiet\.current/, 'no quiet (keys-stay-on-the-shell) open left');
+  const open = src.slice(src.indexOf('data-testid="chat-open"'), src.indexOf('</button>', src.indexOf('data-testid="chat-open"')));
+  assert.doesNotMatch(open, /keepKeys/, 'the open button no longer keeps the keys on the canvas');
+  assert.match(open, /onClick=\{\(\) => \{ hub\.chat\.setOpen\(true\); hub\.focusChat\?\.\(\); \}\}/);
   const i = src.indexOf("window.addEventListener('omo:chat-toggle', listener)");
-  const listener = src.slice(src.lastIndexOf('const listener', i), i);
-  assert.doesNotMatch(listener, /detail\?\.attached/, 'attached no longer means a quiet drawer that leaves the keys on the shell');
-  assert.match(listener, /hub\.chat\.setOpen\(true\); hub\.focusChat\?\.\(\);/);
+  assert.match(src.slice(src.lastIndexOf('const listener', i), i), /const listener = \(\): void => \{ hub\.chat\.setOpen\(true\); hub\.focusChat\?\.\(\); \};/);
 });
 
 test('r2 bug hunt (persona D): the palette puts the exact desk name first ("Studio 2 desk 2" no longer opens "Studio desk 2")', () => {
@@ -100,4 +102,33 @@ test('r2 bug hunt (persona D): the palette puts the exact desk name first ("Stud
 test('r2 bug hunt (persona D): floor rail tooltips name the real keys (0 = HQ, 1..9 = floors)', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'world-scene-floors.ts'), 'utf8');
   assert.match(src, /i <= 9 \? `  \(Ctrl\+\$\{i\}\)` : ''/);
+});
+
+test('review r2: canWalkTo refuses a straight glide that would pass through a desk even when a sliding walk gets there', () => {
+  const world = { version: 3, name: 'w', shell: { theme: 'station', width: 16, depth: 16 }, entities: [station('d1', -3, 0)], revision: 0 };
+  const { c, close } = rig(world);
+  try {
+    c.pose = { x: -4, z: 5, yaw: 0, pitch: 0 };
+    assert.equal(c.canWalkTo({ x: 0.5, z: -3, yaw: 0, pitch: 0 }), false, 'straight line crosses desk d1');
+    c.pose = { x: 2, z: 5, yaw: 0, pitch: 0 };
+    assert.equal(c.canWalkTo({ x: 2, z: -3, yaw: 0, pitch: 0 }), true, 'a clear line beside the desk');
+  } finally { close(); }
+});
+
+test('review r2: the click-walk stand spot is pulled inside the 3.2 m use reach (a 5-8 m web wall stood 3.9-4.4 m back)', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'room-scene.ts'), 'utf8');
+  const i = src.indexOf("this.camera.position.distanceTo(center)>3.2");
+  const block = src.slice(i, i + 1600);
+  assert.match(block, /maxFlat = Math\.sqrt\(Math\.max\(0\.25, 2\.9 \* 2\.9 - dy \* dy\)\)/);
+  // the same maths on the widest web wall the model allows: stand spot inside the reach
+  const { placePose } = require('../lib/common/omo-agent.js');
+  for (const width of [4.2, 5, 8]) {
+    const wall = { id: 'web', kind: 'web-wall', label: 'Web', transform: { x: 0, z: -5, rotation: 0 }, width, height: 2.4, elevation: 0.4 };
+    const w = { version: 3, name: 'w', shell: { theme: 'station', width: 20, depth: 20 }, entities: [wall], revision: 0 };
+    const p0 = placePose(wall, w), centre = { x: 0, y: 0.4 + 1.2, z: -5 }, eye = 1.6, dy = centre.y - eye;
+    const flat = Math.hypot(p0.x - centre.x, p0.z - centre.z), maxFlat = Math.sqrt(Math.max(0.25, 2.9 * 2.9 - dy * dy)), k = flat > maxFlat ? maxFlat / flat : 1;
+    const to = { x: centre.x + (p0.x - centre.x) * k, z: centre.z + (p0.z - centre.z) * k };
+    const dist = Math.hypot(to.x - centre.x, eye - centre.y, to.z - centre.z);
+    assert.ok(dist <= 3.2, `width ${width}: ${dist.toFixed(2)} m from the screen (before ${Math.hypot(flat, dy).toFixed(2)})`);
+  }
 });
