@@ -13,6 +13,7 @@
  * If the store has `preview(proposal | undefined)` (build lane ghost preview), the console calls
  * it to highlight the proposed changes in the room; otherwise the preview is the op list only.
  */
+import { inTypingBurst } from './key-burst'; // agent-devs fix 2
 import { applyWorldOps, validateWorld, worldFromRoomV1, worldStorageKey } from '../common/world-model';
 import type { WorldProposal, WorldResult, WorldSpec } from '../common/world-model';
 import type { RoomState } from '../common/room-state';
@@ -294,6 +295,7 @@ export function bindAdminKeys(isWalking: () => boolean, inWorld: (target: EventT
         const anywhere = event.altKey && event.shiftKey && event.code === 'KeyH' && inWorld(event.target);
         const walking = !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'h' && isWalking();
         if (!anywhere && !walking) return;
+        if (walking && inTypingBurst(event)) return; // agent-devs fix 2: an h inside typed text is not the admin key
         event.preventDefault(); event.stopImmediatePropagation();
         window.dispatchEvent(new CustomEvent(ADMIN_TOGGLE_EVENT));
     };

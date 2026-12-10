@@ -171,7 +171,8 @@ export class BuildMode {
                 if (controls) {
                     controls.buildClick = (x, y) => this.state.active ? (this.click(x, y), true) : false;
                     controls.buildKey = event => this.handleKey(event);
-                    off.push(() => { if (controls.buildClick) controls.buildClick = undefined; if (controls.buildKey) controls.buildKey = undefined; });
+                    controls.buildActive = () => this.state.active; // agent-devs fix 2
+                    off.push(() => { if (controls.buildClick) controls.buildClick = undefined; if (controls.buildKey) controls.buildKey = undefined; controls.buildActive = undefined; });
                 }
                 this.bound = { scene, controls, off };
                 this.pushWorld(); this.markWrap(this.state.active);

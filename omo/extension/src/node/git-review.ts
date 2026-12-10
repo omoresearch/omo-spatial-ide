@@ -164,6 +164,36 @@ function editorUri(projectDir: string, relativePath: string): string | undefined
     }
 }
 
+interface ScopedChange { path: string; status: string; nested?: { dir: string; path: string; head?: string } }
+
+/**
+ * agent-devs fix 3: the changes inside a Git repository that sits in an untracked project folder (e.g. a `git clone`
+ * typed at a desk). Undefined when the folder is not exactly its own repository root, is reached through a symlink,
+ * or resolves outside the project; the outer "?? folder/" entry is then kept as before. Paths are reported
+ * project-relative (`morgan/index.js`); the diff runs inside the nested repository. Read-only, one level deep.
+ */
+async function nestedRepositoryChanges(projectDir: string, folder: string): Promise<ScopedChange[] | undefined> {
+    const relative = folder.replace(/\/+$/, '');
+    if (!relative || pathParts(relative).some(part => part === '..' || part === '.' || part === '.git')) return undefined;
+    const dir = path.join(projectDir, relative);
+    try {
+        let current = projectDir;
+        for (const part of pathParts(relative)) { current = path.join(current, part); if (fs.lstatSync(current).isSymbolicLink()) return undefined; }
+        if (!fs.lstatSync(dir).isDirectory() || !fs.existsSync(path.join(dir, '.git'))) return undefined;
+        if (!inside(projectDir, fs.realpathSync(dir))) return undefined;
+        const top = utf8((await runGit(dir, ['rev-parse', '--show-toplevel'])).stdout, 'Git repository root').replace(/\n$/, '');
+        if (fs.realpathSync(top) !== fs.realpathSync(dir)) return undefined;
+        let head: string | undefined;
+        try { head = utf8((await runGit(dir, ['rev-parse', '--verify', 'HEAD'])).stdout, 'Git HEAD').trim() || undefined; }
+        catch (error) { if (!(error instanceof GitCommandError) || error.exitCode !== 128) throw error; }
+        const status = await runGit(dir, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignore-submodules=all', '--no-renames', '--', '.']);
+        const prefix = relative.split(path.sep).join('/');
+        return parseStatus(status.stdout).map(change => ({ path: `${prefix}/${change.path}`, status: change.status, nested: { dir, path: change.path, ...(head ? { head } : {}) } }));
+    } catch {
+        return undefined;
+    }
+}
+
 function parseStatus(buffer: Buffer): Array<{ path: string; status: string }> {
     const text = utf8(buffer, 'Git status');
     const records = text.split('\0');
@@ -210,7 +240,7 @@ export class GitReviewBackend implements GitReviewService {
         return { projectDir, projectUri, gitRoot };
     }
 
-    private async status(projectUri: unknown): Promise<{ projectDir: string; projectUri: string; branch: string; head?: string; changes: Array<{ path: string; status: string }> }> {
+    private async status(projectUri: unknown): Promise<{ projectDir: string; projectUri: string; branch: string; head?: string; changes: ScopedChange[] }> {
         const repository = await this.repository(projectUri);
         const branchResult = await runGit(repository.projectDir, ['branch', '--show-current']);
         const branch = utf8(branchResult.stdout, 'Git branch').trim() || 'detached HEAD';
@@ -228,7 +258,14 @@ export class GitReviewBackend implements GitReviewService {
             const marker = `${prefix}/`;
             return change.path.startsWith(marker) ? [{ ...change, path: change.path.slice(marker.length) }] : [];
         });
-        return { projectDir: repository.projectDir, projectUri: repository.projectUri, branch, head, changes: scopedChanges };
+        // agent-devs fix 3: a repository cloned inside the project shows up in the outer status as ONE untracked
+        // folder ("?? morgan/"). Review the files changed inside that clone instead (read-only, one level deep).
+        const changes: ScopedChange[] = [];
+        for (const change of scopedChanges) {
+            const nested = change.status === '??' && change.path.endsWith('/') ? await nestedRepositoryChanges(repository.projectDir, change.path) : undefined;
+            if (nested) changes.push(...nested); else changes.push(change);
+        }
+        return { projectDir: repository.projectDir, projectUri: repository.projectUri, branch, head, changes };
     }
 
     async list(projectUri: string): Promise<GitReviewSnapshot> {
@@ -241,7 +278,7 @@ export class GitReviewBackend implements GitReviewService {
                 // An unsafe symlink is still visible as a status item, but it
                 // cannot receive an editor URI or be selected for a diff.
             }
-            return uri ? { ...change, uri } : { ...change };
+            return uri ? { path: change.path, status: change.status, uri } : { path: change.path, status: change.status };
         });
         return {
             projectUri: result.projectUri,
@@ -261,10 +298,14 @@ export class GitReviewBackend implements GitReviewService {
             throw new Error('path is not a current scoped Git change; refresh the review');
         }
         assertConfined(result.projectDir, relativePath);
-        const command = result.head && !change.status.startsWith('??')
-            ? ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--binary', 'HEAD', '--', relativePath]
-            : ['diff', '--no-index', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--binary', '--', process.platform === 'win32' ? 'NUL' : '/dev/null', relativePath];
-        const diffResult = await runGit(result.projectDir, command, [0, 1]);
+        // A change inside a nested clone is diffed in that clone, against that clone's own HEAD.
+        const gitDir = change.nested ? change.nested.dir : result.projectDir;
+        const gitPath = change.nested ? change.nested.path : relativePath;
+        const head = change.nested ? change.nested.head : result.head;
+        const command = head && !change.status.startsWith('??')
+            ? ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--binary', 'HEAD', '--', gitPath]
+            : ['diff', '--no-index', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--binary', '--', process.platform === 'win32' ? 'NUL' : '/dev/null', gitPath];
+        const diffResult = await runGit(gitDir, command, [0, 1]);
         if (diffResult.stdout.byteLength > PATCH_MAX_BYTES) {
             throw new Error('diff is too large (the returned patch limit is 256 KiB)');
         }

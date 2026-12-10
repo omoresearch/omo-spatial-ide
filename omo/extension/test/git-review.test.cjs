@@ -187,3 +187,50 @@ test('inherited Git directory and index overrides cannot redirect the requested 
 test('non-UTF-8 file content is refused rather than replaced with guessed characters', async () => {
   const dir=repo();fs.writeFileSync(path.join(dir,'raw.txt'),Buffer.from([0xff,0xfe,0x0a]));await assert.rejects(()=>new (load())().diff({projectUri:uri(dir),path:'raw.txt'}),/UTF-8|binary|non-text/);
 });
+
+// agent-devs fix 3: a repository cloned INSIDE the project (the solo-dev flow: `git clone` at a desk) is reviewable.
+// Before: the outer status showed one opaque "?? clone/" entry whose diff said "No net working-tree difference".
+function nestedClone(project, name) {
+  const upstream = repo();
+  fs.writeFileSync(path.join(upstream, 'index.js'), 'module.exports = 1;\n');
+  fs.mkdirSync(path.join(upstream, 'lib')); fs.writeFileSync(path.join(upstream, 'lib', 'util.js'), 'old\n');
+  git(upstream, ['add', '.']); git(upstream, ['commit', '-qm', 'upstream']);
+  const clone = path.join(project, name);
+  execFileSync('git', ['clone', '-q', upstream, clone], { stdio: 'ignore' });
+  return clone;
+}
+test('lists and diffs edits inside a repository cloned into the project instead of one opaque untracked folder', async () => {
+  const project = repo();
+  fs.writeFileSync(path.join(project, 'README.md'), 'outer\n'); git(project, ['add', '.']); git(project, ['commit', '-qm', 'outer']);
+  const clone = nestedClone(project, 'morgan');
+  fs.writeFileSync(path.join(clone, 'index.js'), 'module.exports = 2;\n');
+  fs.writeFileSync(path.join(clone, 'lib', 'util.js'), 'new\n');
+  fs.writeFileSync(path.join(clone, 'added.txt'), 'brand new\n');
+  const backend = new (load())();
+  const snapshot = await backend.list(uri(project));
+  const paths = snapshot.changes.map(change => change.path).sort();
+  assert.deepEqual(paths, ['morgan/added.txt', 'morgan/index.js', 'morgan/lib/util.js']);
+  assert.equal(snapshot.changes.find(c => c.path === 'morgan/index.js').status, ' M');
+  assert.equal(snapshot.changes.find(c => c.path === 'morgan/added.txt').status, '??');
+  const patch = await backend.diff({ projectUri: uri(project), path: 'morgan/index.js' });
+  assert.match(patch.patch, /-module\.exports = 1;/); assert.match(patch.patch, /\+module\.exports = 2;/);
+  const added = await backend.diff({ projectUri: uri(project), path: 'morgan/added.txt' });
+  assert.match(added.patch, /\+brand new/);
+  // Read-only: the nested repository's index and HEAD are untouched.
+  assert.equal(git(clone, ['status', '--porcelain']).includes('A '), false);
+});
+test('a clean nested clone adds no entries; outer changes still list; nested review refuses traversal and symlinked clones', async () => {
+  const project = repo();
+  fs.writeFileSync(path.join(project, 'a.txt'), 'a\n'); git(project, ['add', '.']); git(project, ['commit', '-qm', 'outer']);
+  nestedClone(project, 'clean');
+  fs.writeFileSync(path.join(project, 'a.txt'), 'b\n');
+  const backend = new (load())();
+  assert.deepEqual((await backend.list(uri(project))).changes.map(c => c.path), ['a.txt']);
+  const outside = repo(); fs.writeFileSync(path.join(outside, 'x.txt'), 'x\n'); git(outside, ['add', '.']); git(outside, ['commit', '-qm', 'x']);
+  fs.writeFileSync(path.join(outside, 'x.txt'), 'secret change\n');
+  fs.symlinkSync(outside, path.join(project, 'linked'));
+  const snapshot = await backend.list(uri(project));
+  assert.equal(snapshot.changes.some(c => c.path.startsWith('linked/x')), false, 'a symlinked repository outside the project is never reviewed');
+  await assert.rejects(() => backend.diff({ projectUri: uri(project), path: 'linked/x.txt' }), /not a current scoped Git change|outside/);
+  await assert.rejects(() => backend.diff({ projectUri: uri(project), path: 'clean/../a.txt' }), /traversal/);
+});
