@@ -561,7 +561,7 @@ export class RoomScene {
             const n = place ? place(kitGroupPlaces(kit!, world)) : 0; this.renderer.domElement.dataset.kitGroupsMoved = String(n); if (place) this.renderer.shadowMap.needsUpdate = true;
             // Test hook: where each group's holder REALLY is in the scene (its world matrix, world metres), not where it was asked to be.
             const holders = kitShell?.root.userData.kitGroupHolders as Map<string, THREE.Object3D> | undefined, v = new THREE.Vector3();
-            this.renderer.domElement.dataset.kitGroupScene = holders ? JSON.stringify(Object.fromEntries([...holders].map(([id, h]) => { v.setFromMatrixPosition(h.matrixWorld); const p = h.userData.pivot as THREE.Vector3; return [id, { x: +(v.x).toFixed(3), z: +(v.z).toFixed(3) }]; void p; }))) : ''; }
+            this.renderer.domElement.dataset.kitGroupScene = holders ? JSON.stringify(Object.fromEntries([...holders].map(([id, h]) => { v.setFromMatrixPosition(h.matrixWorld); return [id, { x: +(v.x).toFixed(3), z: +(v.z).toFixed(3) }]; }))) : ''; }
         this.applyBackdrop(); // promise:onboarding
         const pk = pathsKey(world.shell, world.entities); // w3:look (7) — plaza, paths, lamps (open worlds)
         if (pk !== this.pathsKey) {
@@ -907,7 +907,7 @@ export class RoomScene {
             case 'mirror': return buildMirror(entity, entity.id === 'mirror' ? this.mirrorTexture! : this.linkedSurface(entity.id).texture, standing);
             case 'monitor-wall': return buildMonitorWall(entity, this.linkedSurface(entity.id).texture, standing);
             case 'decor': {
-                if (kitGroupOf(entity) && worldKit) { const root = rootFor(entity); root.userData.kitGroup = entity.kitGroup; return { root }; } // arrange-kit-furniture: the kit shell draws (and moves) it; without the kit assets it is drawn as its decor kind
+                if (worldKit && worldKit.groups.some(g => g.id === entity.kitGroup) && kitGroupOf(entity)) { const root = rootFor(entity); root.userData.kitGroup = entity.kitGroup; return { root }; } // arrange-kit-furniture: the kit shell draws (and moves) it; without the kit assets it is drawn as its decor kind
                 const built = buildDecorEntity(entity, jungle, boardLines);
                 // beauty:foundation — in EVERY world a decor kind is drawn with real CC0 kit furniture once it loads (the
                 // look-material stand-in shows meanwhile). sky:merge M1 — a kit world's own catalogue choice still wins.

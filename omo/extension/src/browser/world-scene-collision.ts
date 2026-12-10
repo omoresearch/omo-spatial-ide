@@ -50,9 +50,9 @@ export function entityRect(entity: WorldEntity): LocalRect | undefined {
 export function footprints(world: WorldSpec): Footprint[] {
     const out: Footprint[] = [];
     for (const entity of world.entities) {
-        const group = kitGroupOf(entity); // arrange-kit-furniture: a kit group collides with each of its parts
+        const group = kitGroupOf(entity, world); // arrange-kit-furniture: a kit group collides with each of its parts (only in its kit's world)
         if (group) { group.parts.forEach((p, i) => out.push({ id: `${entity.id}#${i}`, x: entity.transform.x, z: entity.transform.z, rotation: entity.transform.rotation, rect: { left: p.x - p.hx, right: p.x + p.hx, front: p.z - p.hz, back: p.z + p.hz } })); continue; }
-        const rect = entityRect(entity);
+        const rect = entity.kind === 'decor' && entity.kitGroup ? entityRect({ ...entity, kitGroup: undefined }) : entityRect(entity);
         if (rect) out.push({ id: entity.id, x: entity.transform.x, z: entity.transform.z, rotation: entity.transform.rotation, rect });
     }
     return out;

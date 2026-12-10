@@ -20,7 +20,7 @@ export function walkingOf(world: WorldSpec): { mover: Mover; blocked: (x: number
     const fps: Fp[] = [];
     for (const e of world.entities) {
         const t = e.transform;
-        for (const lr of entityLocalParts(e)) fps.push({ x: t.x, z: t.z, c: Math.cos(t.rotation), s: Math.sin(t.rotation), l: lr.left, r: lr.right, f: lr.front, b: lr.back, box: rotatedAabb(t.x, t.z, t.rotation, lr) }); // arrange-kit-furniture: every part
+        for (const lr of entityLocalParts(e, world)) fps.push({ x: t.x, z: t.z, c: Math.cos(t.rotation), s: Math.sin(t.rotation), l: lr.left, r: lr.right, f: lr.front, b: lr.back, box: rotatedAabb(t.x, t.z, t.rotation, lr) }); // arrange-kit-furniture: every part
     }
     for (const k of (kit ? kitBlocksFor(kit, world) : []) as KitBlock[]) fps.push({ x: k.x, z: k.z, c: 1, s: 0, l: -k.hx, r: k.hx, f: -k.hz, b: k.hz, box: { minX: k.x - k.hx, maxX: k.x + k.hx, minZ: k.z - k.hz, maxZ: k.z + k.hz } });
     const walls = allRoomWalls(world), b = walkRect(world.shell);

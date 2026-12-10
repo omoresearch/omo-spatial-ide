@@ -236,9 +236,14 @@ export function propEntity(id: string, prop: StyleKitProp, transform: Transform,
 /** Entity id of a kit group. */
 export const kitGroupEntityId = (g: Pick<KitGroup, 'id'>): string => `kit-${g.id}`;
 /** The kit group a decor entity moves (any kit). */
-export function kitGroupOf(e: { kind: string; kitGroup?: string }): KitGroup | undefined {
-    if (e.kind !== 'decor' || !e.kitGroup) return undefined;
-    for (const k of STYLE_KITS) { const g = k.groups.find(x => x.id === e.kitGroup); if (g) return g; }
+/**
+ * The kit group an entity places. With `world`, only a group of the kit that draws that world counts (elsewhere the
+ * entity is plain decor, drawn and colliding as its decor kind); the entity id must be kit-<group>.
+ */
+export function kitGroupOf(e: { kind: string; id?: string; kitGroup?: string }, world?: Pick<WorldSpec, 'shell'> & { entities?: readonly WorldEntity[] }): KitGroup | undefined {
+    if (e.kind !== 'decor' || !e.kitGroup || (e.id !== undefined && e.id !== `kit-${e.kitGroup}`)) return undefined;
+    const kits = world ? [activeKit(world)].filter((k): k is StyleKit => !!k) : STYLE_KITS;
+    for (const k of kits) { const g = k.groups.find(x => x.id === e.kitGroup); if (g) return g; }
     return undefined;
 }
 /** Bounding rectangle of a group's parts, local (left/right along x, front/back along z). */

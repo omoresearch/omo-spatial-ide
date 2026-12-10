@@ -48,10 +48,14 @@ export function entityLocalRect(entity: WorldEntity): LocalRect | undefined {
     }
 }
 
+/** A decor entity's own rect, ignoring any kit group (the group's kit does not draw this world). */
+function plainDecorRect(entity: WorldEntity): LocalRect | undefined { return entity.kind === 'decor' ? entityLocalRect({ ...entity, kitGroup: undefined }) : undefined; }
+
 /** arrange-kit-furniture — the colliders an entity really has (local rects): a kit group's parts, else its one rect. */
-export function entityLocalParts(entity: WorldEntity): LocalRect[] {
-    const group = kitGroupOf(entity);
+export function entityLocalParts(entity: WorldEntity, world?: WorldSpec): LocalRect[] {
+    const group = kitGroupOf(entity, world);
     if (group) return group.parts.map(p => ({ left: p.x - p.hx, right: p.x + p.hx, front: p.z - p.hz, back: p.z + p.hz }));
+    if (world && entity.kind === 'decor' && entity.kitGroup) { const r = plainDecorRect(entity); return r ? [r] : []; } // not this world's kit: plain decor
     const r = entityLocalRect(entity); return r ? [r] : [];
 }
 

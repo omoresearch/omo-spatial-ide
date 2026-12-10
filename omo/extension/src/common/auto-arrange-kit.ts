@@ -21,8 +21,10 @@ import { kitGroupEntity, kitGroupEntityId, kitGroupOf, kitGroupPlaces } from './
 import { blockRect, entityLocalRect, pointRectDistance, rectGap, useSpotAt, walkRect } from './space-footprints';
 import { walkScore, WalkScore } from './space-walk';
 /** Mean walking score over SEEDS (unreached and stuck do not depend on the seed). */
+let budget: KitBudget | undefined; // the arrange in progress (set by arrangeKitGroups)
+function scored(world: WorldSpec, pairs: number, seed: number): WalkScore { if (budget) budget.left -= pairs; return walkScore(world, pairs, seed); }
 function rank(world: WorldSpec): WalkScore {
-    const all = SEEDS.map(s => walkScore(world, RANK_PAIRS, s));
+    const all = SEEDS.map(s => scored(world, RANK_PAIRS, s));
     return { ...all[0], freedom: all.reduce((a, b) => a + b.freedom, 0) / all.length };
 }
 
@@ -55,13 +57,21 @@ const STEP = 0.25;
 const RANK_PAIRS = 200;
 /** Ranking seeds: several independent samples of random walks, so a spot is chosen for the room, not for one sample. */
 const SEEDS = [101, 202, 303, 404, 505, 606]; // (never the space-metrics sample 12345: the choice must not fit the measurement)
-const GREEDY_SPOTS = 40, GREEDY_MS = 1500;
+/**
+ * Work budget of one arrange (all passes), counted in walk-score pairs, not milliseconds: the result must be the same
+ * on every machine (and arranging again must change nothing), while a click still answers in about 1-3 s here (about 5 s in a penthouse cluttered with 10 extra plants).
+ */
+export const KIT_BUDGET_PAIRS = 60_000;
+export interface KitBudget { left: number }
+export const newKitBudget = (): KitBudget => ({ left: KIT_BUDGET_PAIRS });
+const spent = (b: KitBudget): boolean => b.left <= 0;
+const GREEDY_SPOTS = 40;
 const TURNS = (typeof process !== 'undefined' && process.env?.OMO_AK_TURNS === '2') ? [0, Math.PI / 2] : [0, Math.PI / 2, Math.PI, -Math.PI / 2];
 const PLANT_WALL_ONLY = !((typeof process !== 'undefined' && process.env?.OMO_AK_PLANTGRID) === '1');
 
 /** World rects of a group at `t` (quarter turns): parts, and everything drawn. */
 function groupRects(g: KitGroup, t: Transform): { parts: Rect[]; visual: Rect } {
-    const c = Math.round(Math.cos(t.rotation)), s = Math.round(Math.sin(t.rotation));
+    const c = Math.cos(t.rotation), s = Math.sin(t.rotation); // exact for any turn (the box around the turned rect)
     const box = (x: number, z: number, hx: number, hz: number): Rect => {
         const wx = t.x + c * x + s * z, wz = t.z - s * x + c * z, ex = Math.abs(c) * hx + Math.abs(s) * hz, ez = Math.abs(s) * hx + Math.abs(c) * hz;
         return { minX: wx - ex, maxX: wx + ex, minZ: wz - ez, maxZ: wz + ez };
@@ -136,7 +146,11 @@ const better = (a: WalkScore, b: WalkScore): boolean => a.unreached !== b.unreac
  *    the free spot that walks best, a few rounds.
  * Pinned groups never move; a layout that would move one is skipped.
  */
-export function arrangeKitGroups(world: WorldSpec, kit: StyleKit, pinned: ReadonlySet<string>): KitGroupPlan {
+export function arrangeKitGroups(world: WorldSpec, kit: StyleKit, pinned: ReadonlySet<string>, kitBudget: KitBudget = newKitBudget()): KitGroupPlan {
+    budget = kitBudget;
+    try { return arrangeKitGroupsIn(world, kit, pinned); } finally { budget = undefined; }
+}
+function arrangeKitGroupsIn(world: WorldSpec, kit: StyleKit, pinned: ReadonlySet<string>): KitGroupPlan {
     const moves = new Map<string, Transform>(), adds: WorldEntity[] = [], left: string[] = [];
     if (!kit.groups.length) return { moves, adds, left };
     const rules = kitGroupRules(world, kit);
@@ -181,26 +195,34 @@ function decorPass(world: WorldSpec, kit: StyleKit, places: ReadonlyMap<string, 
     if (!items.length) return;
     let cur = world;
     const withAll = (w: WorldSpec): WorldSpec => kitGroupRules(w, kit).world(places);
-    const quick = rank; // the full ranking score (a coarse 1 m grid keeps it fast)
-    let score = quick(withAll(cur));
-    const t0 = Date.now();
+    const quick = (w: WorldSpec): WalkScore => scored(w, 80, SEEDS[0]); // one cheap score per spot; the move is confirmed with rank()
+    let score = rank(withAll(cur));
     for (const e of items) {
-        if (Date.now() - t0 > 3 * GREEDY_MS) break;
+        if (budget && spent(budget)) break;
         const r = entityLocalRect(e)!, hx = Math.max(-r.left, r.right), hz = Math.max(-r.front, r.back);
         const pseudo: KitGroup = { id: `decor:${e.id}`, label: e.id, decor: 'plant', home: { x: e.transform.x, z: e.transform.z }, parts: [{ x: 0, z: 0, hx, hz }], visual: { x: hx, z: hz }, decal: { file: '', width: 0, depth: 0 } };
         const without: WorldSpec = { ...cur, entities: cur.entities.filter(x => x.id !== e.id) };
         const rules = kitGroupRules(without, { ...kit, groups: [...kit.groups, pseudo] });
         const pl = new Map(places);
-        let best: { t: Transform; s: WalkScore } | undefined;
+        const shortlist: { t: Transform; s: WalkScore }[] = [];
         for (const t of candidates(pseudo, { minX: -world.shell.width / 2, maxX: world.shell.width / 2, minZ: -world.shell.depth / 2, maxZ: world.shell.depth / 2 }, e.kind === 'decor' && e.decor === 'plant', e.kind === 'decor' && e.decor === 'plant' ? 0.5 : 1)) { // plants by a wall; a sofa may stand free (facing the room)
+            if (budget && spent(budget)) break;
             pl.set(pseudo.id, t);
             if (!rules.fits(pseudo, t, pl)) continue;
             const w: WorldSpec = { ...without, entities: [...without.entities, { ...e, transform: { ...t } }] }; // turned with its footprint (a sofa along a side wall)
             const sc = quick(withAll(w));
             if (sc.unreached > score.unreached || sc.stuck > score.stuck) continue;
-            if (!best || better(sc, best.s)) best = { t, s: sc };
+            shortlist.push({ t, s: sc });
         }
-        if (!best || best.s.freedom < score.freedom + 0.005) continue;
+        // The quick score is a small sample: confirm the best few spots on the full one and keep the best of those.
+        let best: { t: Transform; s: WalkScore } | undefined;
+        for (const c of shortlist.sort((a, b) => b.s.freedom - a.s.freedom).slice(0, 8)) {
+            if (budget && spent(budget)) break;
+            const w: WorldSpec = { ...without, entities: [...without.entities, { ...e, transform: { ...c.t } }] }; const full = rank(withAll(w));
+            if (full.unreached > score.unreached || full.stuck > score.stuck || full.freedom < score.freedom + 0.005) continue;
+            if (!best || better(full, best.s)) best = { t: c.t, s: full };
+        }
+        if (!best) continue;
         const t = { x: best.t.x, z: best.t.z, rotation: best.t.rotation };
         moves.set(e.id, t); cur = { ...cur, entities: cur.entities.map(x => x.id === e.id ? { ...x, transform: t } as WorldEntity : x) }; score = best.s;
     }
@@ -211,21 +233,21 @@ const sameSpot = (a: Transform, b: Transform): boolean => Math.abs(a.x - b.x) < 
 function greedy(kit: StyleKit, rules: KitGroupRules, pinned: ReadonlySet<string>, before: WalkScore, left: string[]): { places: Map<string, Transform>; score: WalkScore } | undefined {
     const order = [...kit.groups].sort((a, b) => (b.visual.x * b.visual.z) - (a.visual.x * a.visual.z));
     const placed = new Map(rules.places);
-    const quick = (w: WorldSpec): WalkScore => walkScore(w, 80, SEEDS[0]);
+    const quick = (w: WorldSpec): WalkScore => scored(w, 80, SEEDS[0]);
     let cur = quick(rules.world(placed));
     let improved = true;
     // Bounded (a click must answer in about a second): one cheap score per spot, at most GREEDY_SPOTS spots per group,
     // and the whole search stops after GREEDY_MS (the best found so far is kept).
-    const t0 = Date.now();
     for (let round = 0; round < 2 && improved; round++) for (const g of (improved = false, order)) {
         if (pinned.has(kitGroupEntityId(g))) continue;
-        if (Date.now() - t0 > GREEDY_MS) break;
+        if (budget && spent(budget)) break;
         const here = placed.get(g.id)!;
         let best: { t: Transform; score: WalkScore } | undefined = rules.fits(g, here, placed) ? { t: here, score: cur } : undefined;
         const all = rules.candidates(g).filter(t => !sameSpot(t, here) && rules.fits(g, t, placed));
         const stride = Math.max(1, Math.ceil(all.length / GREEDY_SPOTS));
         for (let i = 0; i < all.length; i += stride) {
             const t = all[i];
+            if (budget && spent(budget)) break;
             placed.set(g.id, t);
             const score = quick(rules.world(placed));
             placed.set(g.id, here);

@@ -148,7 +148,7 @@ export function validEntity(e: unknown, shell: WorldShell, floors: readonly Rect
         case 'web-wall': return finite(v.width, 0.8, 8) && finite(v.height, 0.6, 4) && finite(v.elevation, 0, 3) && (v.home === undefined || (typeof v.home === 'string' && /^https?:\/\//.test(v.home) && v.home.length <= 2048));
         case 'mirror': return WORLD_ID_RE.test(v.link);
         case 'review-screen': return true;
-        case 'decor': return ['plant', 'lamp', 'crystal', 'sofa', 'bookshelf', 'whiteboard', 'rug', 'window'].includes(v.decor) && (v.scale === undefined || finite(v.scale, 0.25, 4)) && (v.prop === undefined || (typeof v.prop === 'string' && /^[A-Za-z0-9_]{1,48}$/.test(v.prop))) && (v.kitGroup === undefined || (typeof v.kitGroup === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(v.kitGroup))); // sky:merge prop; arrange-kit-furniture kitGroup
+        case 'decor': return ['plant', 'lamp', 'crystal', 'sofa', 'bookshelf', 'whiteboard', 'rug', 'window'].includes(v.decor) && (v.scale === undefined || finite(v.scale, 0.25, 4)) && (v.prop === undefined || (typeof v.prop === 'string' && /^[A-Za-z0-9_]{1,48}$/.test(v.prop))) && (v.kitGroup === undefined || (typeof v.kitGroup === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(v.kitGroup) && v.id === `kit-${v.kitGroup}`)); // one entity per group (ids are unique) // sky:merge prop; arrange-kit-furniture kitGroup
         case 'room': return validRoom(v);
         default: return false;
     }

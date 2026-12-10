@@ -1,5 +1,5 @@
 // arrange-kit-furniture — auto-arrange rule (f): the penthouse kit's own baked furniture (dining set, lounge) and its
-// live plants move too. Free movement >= 65% in both penthouse worlds, fewer/no more stuck points, pins, one-step
+// live plants move too. Free movement >= 60% and +5 points in both penthouse worlds (look rules; see the PR), fewer/no more stuck points, pins, one-step
 // undo inside the room server's 64-op limit, nothing outside the walls, old worlds load unchanged.
 // Run: node --test extension/test/auto-arrange-kit.test.cjs
 const test = require('node:test');
@@ -147,4 +147,33 @@ test('the kit groups cover exactly the old baked blocks (nothing lost from colli
   const now = kits.kitBlocksFor(KIT, { entities: [] });
   const key = b => [b.x, b.z, b.hx, b.hz].map(v => v.toFixed(3)).join(',');
   assert.deepEqual(now.map(key).sort(), MASTER.map(key).sort());
+});
+
+test('one entity per kit group: a second entity naming the same group (or a wrong id) is refused, also by the room server', () => {
+    const w = templates.instantiateTemplate('nyc-skyscraper', { name: 'x' });
+    const ent = (id, group) => ({ id, kind: 'decor', decor: 'rug', kitGroup: group, transform: { x: 0, z: 0, rotation: 0 } });
+    const once = model.applyWorldOps(w, [{ op: 'add', entity: ent('kit-dining', 'dining') }]);
+    assert.ok(once.ok);
+    assert.equal(model.applyWorldOps(once.world, [{ op: 'add', entity: ent('evil', 'dining') }]).ok, false, 'a second dining entity would collide where nothing is drawn');
+    assert.equal(model.applyWorldOps(w, [{ op: 'add', entity: ent('kit-lounge', 'dining') }]).ok, false);
+    const vendor = require('../../server/vendor/world-model.cjs');
+    assert.equal(vendor.validateWorld({ ...once.world, entities: [...once.world.entities, ent('evil', 'dining')] }).ok, false, 'the room server refuses it too');
+});
+
+test('a kit group entity is a group only in its own kit world; elsewhere it collides as the plain decor it is drawn as', () => {
+    const footprints = require('../src/common/space-footprints.ts');
+    const ss = templates.instantiateTemplate('space-station', { name: 'y' });
+    const lounge = { id: 'kit-lounge', kind: 'decor', decor: 'sofa', kitGroup: 'lounge', transform: { x: 0, z: 0, rotation: 0 } };
+    assert.equal(kits.kitGroupOf(lounge, ss), undefined);
+    assert.equal(footprints.entityLocalParts(lounge, ss).length, 1, 'one sofa rect, not the 4.8 m lounge parts');
+    const nyc = templates.instantiateTemplate('nyc-skyscraper', { name: 'x' });
+    assert.ok(footprints.entityLocalParts(lounge, nyc).length > 1);
+});
+
+test('auto-arrange answers within a few seconds, even in a cluttered penthouse (10 extra plants)', () => {
+    for (const w0 of [templates.instantiateTemplate('nyc-skyscraper', { name: 'x' }), planner.planWorld(planner.ONBOARDING_TEMPLATES.find(t => t.id === 'skyline').prompt).world]) {
+        const w = { ...w0, entities: [...w0.entities, ...Array.from({ length: 10 }, (_, i) => ({ id: `xp${i}`, kind: 'decor', decor: 'plant', transform: { x: -6 + i * 1.3, z: i % 2 ? 2 : -1, rotation: 0 } }))] };
+        const t = Date.now(); const r = arrange.autoArrange(w); const ms = Date.now() - t;
+        assert.ok(r.ok, r.error); assert.ok(ms < 8000, `took ${ms} ms`);
+    }
 });

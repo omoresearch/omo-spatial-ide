@@ -20,7 +20,7 @@
 import type { Rect, RoomEntity, Transform, WallSide, WorldEntity, WorldOp, WorldShell, WorldSpec } from './world-model';
 import { applyWorldOps, floorAt, roomRect, rooms, shellToFit, ROOM_MAX, SHELL_MAX } from './world-model';
 import { activeKit, kitBlocksFor, kitDeskIndex, kitGroupOf, onKitWebWall, StyleKit } from './world-style-kits';
-import { arrangeKitGroups } from './auto-arrange-kit'; // arrange-kit-furniture: rule (f) moves the kit's own furniture too
+import { arrangeKitGroups, newKitBudget, type KitBudget } from './auto-arrange-kit'; // arrange-kit-furniture: rule (f) moves the kit's own furniture too
 import { walkScore, WalkScore } from './space-walk';
 import {
     allRoomWalls, blockRect, doorways, entityLocalRect, FloorPoint, plazaHome, pointRectDistance, rectGap,
@@ -289,7 +289,7 @@ function opsSummary(ops: readonly WorldOp[], before: WorldSpec, after: WorldSpec
 }
 
 /** One pass of the planner: the arranged world (validated), or an error. */
-function arrangeOnce(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk: number, pinned: ReadonlySet<string> = new Set()): { world: WorldSpec; left: string[] } | { error: string } {
+function arrangeOnce(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk: number, pinned: ReadonlySet<string> = new Set(), kitBudget: KitBudget = newKitBudget()): { world: WorldSpec; left: string[] } | { error: string } {
     const kit = activeKit(world);
     const before = walkScore(world, RANK_PAIRS);
     let plan: Plan;
@@ -298,9 +298,9 @@ function arrangeOnce(world: WorldSpec, isFixed: (e: WorldEntity) => boolean, wk:
     else plan = arrangeShell(world, isFixed, wk, before.stuck);
     if ('error' in plan) return plan;
     let next = movedWorld(world, plan.shell, plan.moves, plan.reshapes);
-    if (kit) { // arrange-kit-furniture (f): then the kit's furniture groups, round what now stands
+    if (kit && kitBudget.left > 0) { // arrange-kit-furniture (f): then the kit's furniture groups, round what now stands (one time budget per arrange)
         const pinnedIds = new Set([...pinned, ...world.entities.filter(isFixed).map(e => e.id)]); // a pinned kit group may have no entity yet (still home)
-        const g = arrangeKitGroups(next, kit, pinnedIds);
+        const g = arrangeKitGroups(next, kit, pinnedIds, kitBudget);
         if (g.moves.size || g.adds.length) next = { ...next, entities: [...next.entities.map(e => g.moves.has(e.id) ? { ...e, transform: { ...g.moves.get(e.id)! } } as WorldEntity : e), ...g.adds] };
         plan.left.push(...g.left);
     }
@@ -340,12 +340,19 @@ export function autoArrange(world: WorldSpec, opts: ArrangeOptions = {}): Arrang
     const onFloor = (e: WorldEntity): boolean => (e.kind === 'room' && e.floor === true) || (e.kind !== 'room' && !!floorAt(world, e.transform));
     const ground: WorldSpec = world.entities.some(onFloor) ? { ...world, entities: world.entities.filter(e => !onFloor(e)) } : world;
     let cur = ground, left: string[] = [];
+    const kitBudget = newKitBudget(); // arrange-kit-furniture: one work budget for every pass
     for (let pass = 0; pass < 4; pass++) {
-        const r = arrangeOnce(cur, isFixed, wk, pinned);
+        const r = arrangeOnce(cur, isFixed, wk, pinned, kitBudget);
         if ('error' in r) { if (pass === 0) return { ok: false, error: r.error }; break; }
         left = r.left;
         if (r.world === cur) break;
         cur = r.world;
+    }
+    // arrange-kit-furniture: in a kit world the result must walk better than what we started from, else nothing moves
+    // (arranging an arranged world must not trade a spot for a worse one; scored on the official sample).
+    if (cur !== ground && activeKit(ground)) {
+        const was = walkScore(ground, RANK_PAIRS), now = walkScore(cur, RANK_PAIRS);
+        if (now.unreached > was.unreached || now.stuck > was.stuck || now.freedom < was.freedom + 0.005) cur = ground;
     }
     const ops = diffOps(ground, cur, isFixed);
     const applied = ops.length ? applyWorldOps(world, ops) : { ok: true as const, world };
