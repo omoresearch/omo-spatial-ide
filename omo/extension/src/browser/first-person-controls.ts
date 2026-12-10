@@ -354,6 +354,24 @@ export class FirstPersonControls {
         this.apply();
         return true;
     }
+    /**
+     * r2 (round-2 bug hunt, personas A/C/E: "clicking a desk screen from the start spot does nothing"): can the player walk
+     * the straight line from here to `pose` under the world's own collision (mover)? Steps 0.1 s at a time facing the
+     * target; true when it ends within 0.3 m. No mover (classic v1 room) = the old free walk = reachable.
+     */
+    canWalkTo(pose: PlayerPose, maxM = 14): boolean {
+        if (!this.mover) return true;
+        let p: PlayerPose = { ...this.pose };
+        const d0 = Math.hypot(pose.x - p.x, pose.z - p.z); if (d0 > maxM) return false;
+        for (let i = 0; i < 200; i++) {
+            const dx = pose.x - p.x, dz = pose.z - p.z, d = Math.hypot(dx, dz);
+            if (d < 0.3) return true;
+            const q = this.mover({ ...p, yaw: Math.atan2(-dx, -dz) }, { forward: 1, right: 0 }, Math.min(0.1, d / 2.7));
+            if (Math.hypot(q.x - p.x, q.z - p.z) < 0.01) return false; // stopped by a wall or furniture
+            p = q;
+        }
+        return false;
+    }
     /** Ease back to the exact walking pose. */
     detach(): void {
         if (!this.attached) return;

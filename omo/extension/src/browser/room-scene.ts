@@ -8,6 +8,7 @@ import { MonitorSelection, monitorCell, monitorCellSpan, visibleMonitorCells } f
 import type { SelectionUnit } from '../common/monitor-selection';
 import type { RoomMember } from '../common/presence-protocol';
 import { PLAYER_HOME, PlayerPose } from '../common/player-state';
+import { placePose } from '../common/omo-agent'; // r2: click a far desk screen = walk to it
 import type { RoomLayoutId, RoomKitId } from '../common/player-state';
 import type { RuntimeColorMetadata } from '../common/runtime-protocol';
 import { terminalLinks } from '../common/terminal-links';
@@ -1528,7 +1529,15 @@ export class RoomScene {
             const screen = this.screens.get(id); if (!screen) continue;
             const kind = this.entities.get(id)?.entity.kind, action = this.selectId(id);
             const center = screen.getWorldPosition(new THREE.Vector3());
-            if(this.camera.position.distanceTo(center)>3.2){this.options.onMessage('Walk closer to the workstation.');return;}
+            if(this.camera.position.distanceTo(center)>3.2){
+                // r2 (personas A/C/E: the first click from the start spot only said "Walk closer"): a desk or web wall in view
+                // and on a clear straight walk is walked to (a short glide to where you stand to use it); click again to use it.
+                const ent = this.entities.get(id)?.entity, w = this.world;
+                if (ent && w && (ent.kind === 'station' || ent.kind === 'web-wall') && this.walker) {
+                    const to = placePose(ent, w);
+                    if (this.walker.canWalkTo(to) && this.walker.walkTo(to, 1100)) { this.renderer.domElement.dataset.clickWalk = id; this.options.onMessage('Walking to the screen. Click it again to use it.'); return; }
+                }
+                this.options.onMessage('Walk closer to the workstation.');return;}
             if ((modifiers?.ctrlKey || modifiers?.metaKey) && kind === 'station' && hit.object === screen) {
                 const link = this.terminalLinkAt(id, hit);
                 if (link) { this.options.onOpenLink?.(link); return 'terminal'; }
