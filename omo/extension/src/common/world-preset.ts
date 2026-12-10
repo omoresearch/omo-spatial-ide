@@ -42,7 +42,7 @@ const ENTITY_KEYS: Record<WorldEntity['kind'], readonly string[]> = {
     'web-wall': ['id', 'kind', 'transform', 'label', 'width', 'height', 'elevation', 'home'],
     'mirror': ['id', 'kind', 'transform', 'label', 'link'],
     'review-screen': ['id', 'kind', 'transform', 'label'],
-    'decor': ['id', 'kind', 'transform', 'label', 'decor', 'scale'],
+    'decor': ['id', 'kind', 'transform', 'label', 'decor', 'scale', 'kitGroup'], // arrange-kit-furniture: + kitGroup
     'room': ['id', 'kind', 'transform', 'label', 'width', 'depth', 'theme', 'doors'] // w3:expand
 };
 const WORLD_KEYS = ['version', 'name', 'shell', 'entities', 'revision', 'plan'] as const;
@@ -132,7 +132,7 @@ function cleanWorld(source: WorldSpec, mode: 'export' | 'import', name?: string)
             }
             case 'mirror': return { ...base, kind: 'mirror', link: e.link };
             case 'review-screen': return { ...base, kind: 'review-screen' };
-            case 'decor': return { ...base, kind: 'decor', decor: e.decor, ...(e.scale !== undefined ? { scale: e.scale } : {}) };
+            case 'decor': return { ...base, kind: 'decor', decor: e.decor, ...(e.scale !== undefined ? { scale: e.scale } : {}), ...(e.kitGroup !== undefined ? { kitGroup: e.kitGroup } : {}) };
             // w3:admin — rooms keep their size, theme and doorways (allow-listed fields only).
             case 'room': return { ...base, kind: 'room', width: e.width, depth: e.depth, ...(e.theme !== undefined ? { theme: e.theme } : {}), ...(e.doors !== undefined ? { doors: [...e.doors] } : {}) };
             default: return refuse('A world item has an unknown kind.');

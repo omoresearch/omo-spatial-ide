@@ -49,7 +49,7 @@ const ENTITY_KEYS: Record<WorldEntity['kind'], readonly string[]> = {
     'web-wall': ['id', 'kind', 'transform', 'label', 'width', 'height', 'elevation', 'home'],
     'mirror': ['id', 'kind', 'transform', 'label', 'link'],
     'review-screen': ['id', 'kind', 'transform', 'label'],
-    'decor': ['id', 'kind', 'transform', 'label', 'decor', 'scale', 'prop'],
+    'decor': ['id', 'kind', 'transform', 'label', 'decor', 'scale', 'prop', 'kitGroup'], // arrange-kit-furniture: + kitGroup
     'room': ['id', 'kind', 'transform', 'label', 'width', 'depth', 'theme', 'doors']
 };
 
@@ -119,7 +119,7 @@ export function cleanShareWorld(source: WorldSpec, strict = false): { world: Wor
             }
             case 'mirror': return { ...base, kind: 'mirror', link: e.link };
             case 'review-screen': return { ...base, kind: 'review-screen' };
-            case 'decor': return { ...base, kind: 'decor', decor: e.decor, ...(e.scale !== undefined ? { scale: e.scale } : {}), ...(e.prop !== undefined ? { prop: e.prop } : {}) };
+            case 'decor': return { ...base, kind: 'decor', decor: e.decor, ...(e.scale !== undefined ? { scale: e.scale } : {}), ...(e.prop !== undefined ? { prop: e.prop } : {}), ...(e.kitGroup !== undefined ? { kitGroup: e.kitGroup } : {}) };
             case 'room': return { ...base, kind: 'room', width: e.width, depth: e.depth, ...(e.theme !== undefined ? { theme: e.theme } : {}), ...(e.doors !== undefined ? { doors: [...e.doors] } : {}) };
             default: return refuse('A thing in that world has an unknown kind.');
         }

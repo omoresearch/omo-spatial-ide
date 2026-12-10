@@ -12,7 +12,7 @@
  * Nothing here starts an agent, types into a terminal or changes the world.
  */
 import type { WorldSpec, WorldEntity, EntityKind } from './world-model';
-import { activeKit, kitProp } from './world-style-kits';
+import { activeKit, kitBlocksFor, kitGroupOf, kitGroupRect, kitProp } from './world-style-kits';
 
 // ---- runtime state (what the widget knows live) --------------------------------------------------------
 
@@ -436,6 +436,10 @@ function footprint(e: WorldEntity): Box2 | undefined {
     else if (e.kind === 'web-wall' || e.kind === 'monitor-wall') { hx = e.width / 2; hz = 0.2; }
     else if (e.kind === 'mirror') { hx = 0.7; hz = 0.2; }
     else if (e.kind === 'review-screen') { hx = 0.9; hz = 0.3; }
+    else if (e.kind === 'decor' && kitGroupOf(e)) { // arrange-kit-furniture: a moved kit group, as tall as the furniture it holds
+        const r = kitGroupRect(kitGroupOf(e)!), c = Math.cos(rotation), sn = Math.sin(rotation);
+        return { x: x + c * (r.left + r.right) / 2 + sn * (r.front + r.back) / 2, z: z - sn * (r.left + r.right) / 2 + c * (r.front + r.back) / 2, hx: (turn ? r.back - r.front : r.right - r.left) / 2, hz: (turn ? r.right - r.left : r.back - r.front) / 2, tall: true };
+    }
     else if (e.kind === 'decor') {
         const prop = kitProp(e.prop), k = e.scale ?? 1;
         if (prop) { hx = prop.half.x * k; hz = prop.half.z * k; tall = prop.category === 'plant' || prop.category === 'shelf' || prop.category === 'storage'; }
@@ -466,7 +470,7 @@ export function pageWallSpot(world: WorldSpec, from?: { x: number; z: number }, 
     const glass = new Set<Side>(kit?.glass ?? []);
     const W = world.shell.width / 2, D = world.shell.depth / 2, hw = size.width / 2, inset = 0.35;
     const things: Box2[] = [
-        ...(kit?.blocks ?? []).map(b => ({ x: b.x, z: b.z, hx: b.hx, hz: b.hz, tall: true })),
+        ...(kit ? kitBlocksFor(kit, world) : []).map(b => ({ x: b.x, z: b.z, hx: b.hx, hz: b.hz, tall: true })),
         ...world.entities.map(footprint).filter((b): b is Box2 => !!b)
     ];
     const eye = from ?? (kit ? { x: kit.spawn.x, z: kit.spawn.z } : { x: 0, z: Math.min(4.1, D - 0.9) });

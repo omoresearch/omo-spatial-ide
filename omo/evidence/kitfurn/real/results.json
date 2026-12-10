@@ -1,0 +1,213 @@
+{
+ "checks": [
+  {
+   "name": "the kit v3 files are served",
+   "pass": true
+  },
+  {
+   "name": "the world store key exists",
+   "pass": true,
+   "detail": "omo.world.v2:file://<scratch>/og/t4800/omo-kitarr-92WYGS/kitarr"
+  },
+  {
+   "name": "nyc: the baked kit draws the world",
+   "pass": true
+  },
+  {
+   "name": "nyc: every kit group at home before",
+   "pass": true,
+   "detail": "0"
+  },
+  {
+   "name": "nyc: the scene reports every group's holder",
+   "pass": true,
+   "detail": [
+    "dining",
+    "lounge",
+    "plant-1",
+    "plant-2",
+    "plant-3",
+    "plant-4",
+    "plant-5",
+    "plant-6",
+    "plant-7",
+    "plant-8"
+   ]
+  },
+  {
+   "name": "nyc: the kit furniture really moved in the scene (9 groups, 1819 ms)",
+   "pass": true,
+   "detail": {
+    "moved": 9,
+    "saved": 9
+   }
+  },
+  {
+   "name": "nyc: every moved group stands at its saved spot in the scene (world matrix)",
+   "pass": true,
+   "detail": []
+  },
+  {
+   "name": "nyc: the dining set or the lounge moved",
+   "pass": true,
+   "detail": [
+    "dining",
+    "lounge",
+    "plant-1",
+    "plant-2",
+    "plant-3",
+    "plant-4",
+    "plant-5",
+    "plant-7",
+    "plant-8"
+   ]
+  },
+  {
+   "name": "nyc: one applied change (revision +1)",
+   "pass": true,
+   "detail": 1
+  },
+  {
+   "name": "nyc: free movement 55% -> 61% (>= 60% and +5 points)",
+   "pass": true,
+   "detail": 0.612
+  },
+  {
+   "name": "nyc: stuck points not worse (0 -> 0)",
+   "pass": true
+  },
+  {
+   "name": "nyc: every desk and screen reachable",
+   "pass": true,
+   "detail": []
+  },
+  {
+   "name": "nyc: nothing drawn outside the walls",
+   "pass": true,
+   "detail": []
+  },
+  {
+   "name": "nyc: the notice says what happened and how to undo",
+   "pass": true,
+   "detail": "Auto-arranged: Moved 11 things. Walkways at least 1.4 m. Ctrl+Z puts everything back."
+  },
+  {
+   "name": "nyc: one Ctrl+Z restores every thing (kit furniture back home)",
+   "pass": true,
+   "detail": 6
+  },
+  {
+   "name": "nyc: the scene shows the kit furniture at home again",
+   "pass": true,
+   "detail": "0"
+  },
+  {
+   "name": "nyc: every group's scene position is home again",
+   "pass": true,
+   "detail": []
+  },
+  {
+   "name": "skyline: the baked kit draws the world",
+   "pass": true
+  },
+  {
+   "name": "skyline: every kit group at home before",
+   "pass": true,
+   "detail": "0"
+  },
+  {
+   "name": "skyline: the scene reports every group's holder",
+   "pass": true,
+   "detail": [
+    "dining",
+    "lounge",
+    "plant-1",
+    "plant-2",
+    "plant-3",
+    "plant-4",
+    "plant-5",
+    "plant-6",
+    "plant-7",
+    "plant-8"
+   ]
+  },
+  {
+   "name": "skyline: the kit furniture really moved in the scene (9 groups, 3377 ms)",
+   "pass": true,
+   "detail": {
+    "moved": 9,
+    "saved": 9
+   }
+  },
+  {
+   "name": "skyline: every moved group stands at its saved spot in the scene (world matrix)",
+   "pass": true,
+   "detail": []
+  },
+  {
+   "name": "skyline: the dining set or the lounge moved",
+   "pass": true,
+   "detail": [
+    "dining",
+    "lounge",
+    "plant-1",
+    "plant-2",
+    "plant-3",
+    "plant-4",
+    "plant-5",
+    "plant-7",
+    "plant-8"
+   ]
+  },
+  {
+   "name": "skyline: one applied change (revision +1)",
+   "pass": true,
+   "detail": 1
+  },
+  {
+   "name": "skyline: free movement 53% -> 63% (>= 60% and +5 points)",
+   "pass": true,
+   "detail": 0.63
+  },
+  {
+   "name": "skyline: stuck points not worse (0 -> 0)",
+   "pass": true
+  },
+  {
+   "name": "skyline: every desk and screen reachable",
+   "pass": true,
+   "detail": []
+  },
+  {
+   "name": "skyline: nothing drawn outside the walls",
+   "pass": true,
+   "detail": []
+  },
+  {
+   "name": "skyline: the notice says what happened and how to undo",
+   "pass": true,
+   "detail": "Auto-arranged: Moved 13 things. Walkways at least 1.4 m. Ctrl+Z puts everything back."
+  },
+  {
+   "name": "skyline: one Ctrl+Z restores every thing (kit furniture back home)",
+   "pass": true,
+   "detail": 8
+  },
+  {
+   "name": "skyline: the scene shows the kit furniture at home again",
+   "pass": true,
+   "detail": "0"
+  },
+  {
+   "name": "skyline: every group's scene position is home again",
+   "pass": true,
+   "detail": []
+  },
+  {
+   "name": "no page errors",
+   "pass": true,
+   "detail": []
+  }
+ ],
+ "failed": 0
+}

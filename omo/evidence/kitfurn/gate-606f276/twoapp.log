@@ -1,0 +1,29 @@
+PASS create-room printed an owner key — Room created: two-app-room (Two app room)
+PASS room server up on loopback plain http — http://127.0.0.1:4910/healthz
+PASS two separate Omo apps serve — {"A":"http://127.0.0.1:4911","B":"http://127.0.0.1:4912","socketA":"omo-2app-app-a-1506146","socketB":"omo-2app-app-b-1506146"}
+PASS both apps opened in their own headless Chrome and created a local room
+PASS A hosts through "Host a room" (server URL + owner key) — Connected to Two app room on http://127.0.0.1:4910 · you host this room.
+PASS A creates an invite link — {"link":"http://127.0.0.1:4910/omo-room/join/two-app-room#invite=<redacted>","uiDefaultInviteRole":"member","chosen":"builder"}
+PASS B joins by pasting the invite link (role builder) — Connected to Two app room on http://127.0.0.1:4910 · your role: builder.
+PASS presence list both ways — {"A_strip":"Harry (you)Kaviru","B_strip":"HarryKaviru (you)","A_panel":"Harry (you) · host | Kaviru · builder | viewer · looks only | member · chat, voice, agent status | builder · also edits the room","B_panel":"Harry · host | Kaviru (you) · builder"}
+PASS avatars both ways + peer avatar moves when A walks — {"A_sees":["Kaviru"],"B_sees":["Harry"],"A_on_B_before":{"x":0,"z":4.1},"A_on_B_after":{"x":-2.1154866431755264,"z":4.1}}
+PASS chat both ways — {"A_to_B":"hello from Harry","B_to_A":"hi Harry, Kaviru here"}
+PASS unique string typed into A's real terminal and echoed by the shell — omo-term-only-9b8c21672fcd
+PASS A desk -> B within 10 s — {"placedAt":{"x":451,"y":756,"ghost":"0.5,5.75,0,true"},"newStation":"desk-1","msToB":1842,"A":["terminal","terminal-2","desk-1"],"B":["terminal","terminal-2","desk-1"],"notice":""}
+PASS B builder edit -> A — {"placedAt":{"x":451,"y":733,"ghost":"2,10.75,0,true"},"newEntity":"plant-1","msToA":2597}
+SHOT <repo>/omo/evidence/t3-mp2/mp2-B-member-refused.png
+PASS member-role edit refused with readable message — {"bStatus":"Connected to Two app room on http://127.0.0.1:4910 · your role: member.","message":"Your role in this room is “member”: you can chat, talk and share agent status, but only builders and the owner can change the room. Ask the room owner to make you a builder. Nothing was changed.","roomRev
+SHOT <repo>/omo/evidence/t3-mp2/mp2-A-room-sees-B.png
+SHOT <repo>/omo/evidence/t3-mp2/mp2-B-room-sees-A.png
+PASS screenshots A and B rooms — {"A_peers":[{"name":"Kaviru","visible":true}],"B_peers":[{"name":"Harry","visible":true}]}
+PASS voice connected + audio both ways — {"A":{"states":["connected"],"inboundBytes":[3760,17935],"outboundBytes":[3760,17935]},"B":{"states":["connected"],"inboundBytes":[4813,19150],"outboundBytes":[4732,19069]}}
+SHOT <repo>/omo/evidence/t3-mp2/mp2-voice-panel.png
+PASS mute stops A outbound bytes — {"A_outboundBytes":[24577,24577],"A_packetsSent":[306,306],"B_inboundBytes":[24577,24577]}
+PASS unmute: A outbound bytes grow again and B receives them — {"A_outboundBytes":[32758,44503],"B_inboundBytes":[33406,45151],"A_states":["connected"]}
+PASS B leaves -> A drops B — {"A_strip":"Harry (you)","B_chip":"Two app room · 2 here"}
+PASS terminal string never in server log or any relayed frame — {"unique":"omo-term-only-9b8c21672fcd","framesTraced":1326,"inTrace":false,"inServerLog":false,"serverLogBytes":492}
+PASS no owner key in trace or server log
+PASS no fixture agent started
+PASS no page errors — {"A":[],"B":[]}
+
+23/23 checks passed -> <repo>/omo/evidence/t3-mp2/remote-two-app-results.json

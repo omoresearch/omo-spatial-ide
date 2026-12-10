@@ -1,4 +1,4 @@
-// GENERATED from omo/extension/src/common/world-model.ts (sha256 4bbee474c50dd58bdab6364b88219eb4d97de9b11738031653c1b94cbd4c21bd). Do not edit.
+// GENERATED from omo/extension/src/common/world-model.ts (sha256 791d224cbeaf35b452195737321bd1f4284608b432574fd8a2c4c2b0e06afe56). Do not edit.
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.worldStorageKey = exports.WORLD_ID_RE = exports.WALL_SIDES = exports.ROOM_MAX = exports.ROOM_MIN = exports.SHELL_MAX = exports.SHELL_MIN = exports.WORLD_MAX_BYTES = exports.WORLD_MAX_STATIONS = exports.WORLD_MAX_ENTITIES = exports.WORLD_VERSION = void 0;
@@ -59,7 +59,7 @@ function validEntity(e, shell, floors = []) {
         case 'web-wall': return finite(v.width, 0.8, 8) && finite(v.height, 0.6, 4) && finite(v.elevation, 0, 3) && (v.home === undefined || (typeof v.home === 'string' && /^https?:\/\//.test(v.home) && v.home.length <= 2048));
         case 'mirror': return exports.WORLD_ID_RE.test(v.link);
         case 'review-screen': return true;
-        case 'decor': return ['plant', 'lamp', 'crystal', 'sofa', 'bookshelf', 'whiteboard', 'rug', 'window'].includes(v.decor) && (v.scale === undefined || finite(v.scale, 0.25, 4)) && (v.prop === undefined || (typeof v.prop === 'string' && /^[A-Za-z0-9_]{1,48}$/.test(v.prop))); // sky:merge prop
+        case 'decor': return ['plant', 'lamp', 'crystal', 'sofa', 'bookshelf', 'whiteboard', 'rug', 'window'].includes(v.decor) && (v.scale === undefined || finite(v.scale, 0.25, 4)) && (v.prop === undefined || (typeof v.prop === 'string' && /^[A-Za-z0-9_]{1,48}$/.test(v.prop))) && (v.kitGroup === undefined || (typeof v.kitGroup === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(v.kitGroup) && v.id === `kit-${v.kitGroup}`)); // one entity per group (ids are unique) // sky:merge prop; arrange-kit-furniture kitGroup
         case 'room': return validRoom(v);
         default: return false;
     }

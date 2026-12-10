@@ -373,6 +373,13 @@ export function lookScreen(map: THREE.Texture, toneMapped = false): THREE.MeshBa
 export function lookPlate(map: THREE.Texture | undefined, transparent = false): THREE.MeshBasicMaterial {
     return tag(new THREE.MeshBasicMaterial({ color: map ? 0xffffff : PALETTE.graphite, ...(map ? { map } : {}), transparent, toneMapped: false, fog: false }), 'plate', false);
 }
+/**
+ * arrange-kit-furniture — a baked contact shadow that travels with a moved piece of kit furniture: a Cycles AO bake of
+ * the piece alone (white = no shadow), multiplied onto the floor under it. Its own map, so not shared.
+ */
+export function lookContactShadow(map: THREE.Texture): THREE.MeshBasicMaterial {
+    return tag(new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, blending: THREE.MultiplyBlending, premultipliedAlpha: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 'contact-shadow', false);
+}
 /** A painted surface that is lit like paper (board writing, note cards). */
 export function lookPaper(map: THREE.Texture): THREE.MeshStandardMaterial {
     return tag(new THREE.MeshStandardMaterial({ color: 0xffffff, map, roughness: 0.55, metalness: 0, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.35 }), 'paper', false);

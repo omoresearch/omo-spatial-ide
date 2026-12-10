@@ -26,6 +26,12 @@ const DEFAULT_LAB = path.resolve(ROOT, '..', '..', 'omo-sky-lab', 'baked-render'
 
 /** Kit file plan: [destination relative to the kit dir, source relative to the lab dir]. */
 const BAKED = ['room.glb', 'lm_floor.exr', 'lm_arch.exr', 'lm_furn.exr', 'ao_floor.png', 'ao_arch.png', 'ao_furn.png', 'probe.exr', 'city.jpg', 'city_depth.png', 'lamps.json', 'props.json'];
+/**
+ * arrange-kit-furniture (kits v3): the penthouse with its dining set, lounge and plants movable. From the lab's
+ * baked/v3/ (blender/split_groups.py, bake_v3.sh): room.glb with the split group nodes, the floor lightmap + AO baked
+ * without them, and one contact-shadow decal per group. Every other file stays the v1/v2 bake in baked/.
+ */
+const V3 = ['room.glb', 'lm_floor.exr', 'ao_floor.png', 'decal_dining.png', 'decal_lounge.png', ...[1, 2, 3, 4, 5, 6, 7, 8].map(i => `decal_plant${i}.png`)];
 /** CC0 Poly Haven props (https://polyhaven.com/license) — keep in sync with KIT_PROPS in common/world-style-kits.ts. */
 const PROPS = ['pachira_aquatica_01', 'potted_plant_01', 'potted_plant_02', 'potted_plant_04', 'calathea_orbifolia_01', 'sofa_02', 'mid_century_lounge_chair',
     'modern_arm_chair_01', 'Ottoman_01', 'bar_chair_round_01', 'dining_chair_02', 'coffee_table_round_01', 'round_wooden_table_01', 'side_table_01',
@@ -45,7 +51,8 @@ function walk(dir, base = dir, out = []) {
 }
 /** Every [dest, absolute source] pair for the kit. */
 function plan(lab) {
-    const files = BAKED.map(f => [f, path.join(lab, 'baked', f)]);
+    const v3 = fs.existsSync(path.join(lab, 'baked', 'v3', 'room.glb'));
+    const files = [...BAKED.filter(f => !(v3 && V3.includes(f))).map(f => [f, path.join(lab, 'baked', f)]), ...(v3 ? V3.map(f => [f, path.join(lab, 'baked', 'v3', f)]) : [])];
     const cc0 = path.join(lab, 'vendor', 'cc0');
     for (const id of PROPS) {
         const dir = path.join(cc0, id);
@@ -104,7 +111,7 @@ function main() {
         if (size > MAX_FILE) throw new Error(`${rel} is ${(size / 1048576).toFixed(1)} MB; style kits keep every file under 50 MB`);
     }
     if (has('--lock')) {
-        const lock = { note: 'sky:merge style-kit assets. Installed (not committed) by scripts/fetch-style-kits.cjs into omo/kits/.', license: 'Baked shell: Omo (made in Blender for this kit). Props: CC0 Poly Haven.', kits: { [KIT]: { files: {} } } };
+        const lock = { note: 'sky:merge style-kit assets. Installed (not committed) by scripts/fetch-style-kits.cjs into omo/kits/.', license: 'Baked shell + room modules: Omo (made in Blender for these kits). Props: CC0 Poly Haven.', kits: { [KIT]: { files: {} } } };
         for (const [rel, src] of files) lock.kits[KIT].files[rel] = { size: fs.statSync(src).size, sha256: sha256(src) };
         const old = readLock(); if (old?.kits?.modules) lock.kits.modules = old.kits.modules; // space:rooms C — keep the room modules
         fs.writeFileSync(LOCK, JSON.stringify(lock, null, 1) + '\n');
