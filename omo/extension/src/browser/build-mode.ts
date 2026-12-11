@@ -365,8 +365,11 @@ export class BuildMode {
         this.focusCanvas();
         if (result.ok) this.note(`Applied ${count} change${count === 1 ? '' : 's'}. Ctrl+Z to undo. Nothing was started.`);
         else this.warn(result.error);
+        if (result.ok) this.settled?.(); // r3: a preview-only build mode closes again
     }
-    discard(): void { const store = this.store; if (!store?.proposal) return; store.discard(); this.focusCanvas(); this.note('Changes discarded. The world is as it was.'); }
+    discard(): void { const store = this.store; if (!store?.proposal) return; store.discard(); this.focusCanvas(); this.note('Changes discarded. The world is as it was.'); this.settled?.(); }
+    /** r3: called after Apply or Discard (the widget closes a build mode it opened only to show a world preview). */
+    settled?: () => void;
     // ------------------------------------------------------------------ space:arrange B
     /** Pinned ids of this world (local to this device; auto-arrange never moves them). */
     pins(): ReadonlySet<string> { const store = this.store; return store ? readPins(store.key) : new Set(); }
@@ -491,6 +494,10 @@ export class BuildMode {
         this.roomAnchor = undefined; // w3:build
         if (this.propose([...this.ghostGrow, { op: 'add', entity: g.entity }], `${g.entity.kind === 'room' ? 'Build' : 'Place'} ${entityTitle(g.entity)}`)) { // w3:build: grow first, then add
             this.lastAim.key = ''; this.aim();
+            // r3 (persona D: a successful place showed red "Too close to Desk one." at once, so it looked failed): the
+            // re-aim at the same spot clashes with the thing just placed; say it was placed until the aim moves.
+            this.justPlaced = { title: entityTitle(g.entity), at: g.entity.transform };
+            this.set({ hint: this.hintText() });
             this.options.message(`Placed ${entityTitle(g.entity)} · Click to place another · Esc to stop · Apply when ready.`);
         }
     }
@@ -666,9 +673,14 @@ export class BuildMode {
         if (this.state.active) { this.layer.attach(threeOf(this.bound?.scene).scene); this.layer.render(this.view()); }
         this.set({ hint: this.hintText() });
     }
+    /** r3: the last placed item and where, until the aim leaves that spot. */
+    private justPlaced?: { title: string; at: { x: number; z: number } };
     private hintText(): string {
         const { tool, item, ghostValid, ghostReason } = this.state;
         if (!this.state.active) return '';
+        const placed = this.justPlaced, at = this.state.ghostAt;
+        if (placed && tool === 'place' && !ghostValid && at && Math.hypot(at.x - placed.at.x, at.z - placed.at.z) < 1.2) return `Placed ${placed.title} · Aim somewhere free to place another · Apply when ready`;
+        if (placed && (tool !== 'place' || !at || Math.hypot(at.x - placed.at.x, at.z - placed.at.z) >= 1.2)) this.justPlaced = undefined;
         const grows = ghostValid && this.ghost?.grow ? ` · The world grows to ${this.ghost.grow.width} × ${this.ghost.grow.depth} m` : ''; // w3:build
         if (tool === 'place' && item === 'room') return ghostValid ? (this.roomAnchor ? `Release or click to build ${this.ghost?.entity.kind === 'room' ? `${this.ghost.entity.width} × ${this.ghost.entity.depth} m` : 'it'}${grows} · Esc cancel` : `Drag on the floor to draw a room (at least ${ROOM_MIN} m)${grows} · R turns its doorway`) : ghostReason || 'Aim at the floor'; // w3:build
         if (tool === 'place') return ghostValid ? `Click to place ${paletteItem(item ?? 'agent-desk').title}${grows} · R turn · Esc stop` : ghostReason || 'Aim at the floor';

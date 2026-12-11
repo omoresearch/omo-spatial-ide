@@ -4,6 +4,7 @@ import type { RemoteRoomController, RemoteRoomView } from './remote-room-control
 import type { SavedRemoteRoom } from '../common/remote-room-protocol';
 import type { RoomInviteRole } from '../common/room-wire-protocol'; // t3:mp2
 import '../../src/browser/world-share.css'; // promise:share
+import { DEFAULT_DISPLAY_NAME, nameForRoom, readDisplayName } from './display-name'; // r3
 
 /** promise:share (L7) — the world actions under the room panel. `canEdit` = false for a viewer or member in a shared room. */
 export interface WorldShareActions { onShareWorld(): void; onOpenWorld(): void; onBuildFromData(): void; canEdit: boolean }
@@ -54,7 +55,7 @@ export function RemoteRoomPanel(props: { controller: RemoteRoomController; view:
     const { controller, view } = props;
     const s = view.status;
     const [tab, setTab] = React.useState<'join' | 'host'>('join');
-    const [name, setName] = React.useState('Builder');
+    const [name, setName] = React.useState(readDisplayName); // r3 quit reason 4: the last name used on this device
     const [link, setLink] = React.useState('');
     const [code, setCode] = React.useState(''); // promise:share
     const [codeServer, setCodeServer] = React.useState(() => { try { return window.localStorage.getItem('omo.roomServer') ?? ''; } catch { return ''; } });
@@ -121,7 +122,7 @@ export function RemoteRoomPanel(props: { controller: RemoteRoomController; view:
             </form>}
             {view.saved.length > 0 && <div className="omo-remote-saved" data-testid="remote-room-saved"><span>Rooms you joined before</span>
                 {view.saved.map((room: SavedRemoteRoom) => <div key={`${room.server}|${room.roomId}`}>
-                    <button type="button" disabled={busy || !name.trim()} onClick={() => void controller.rejoin(room, name)}>{room.roomName} <small>{room.server.replace(/^https?:\/\//, '')}</small></button>
+                    <button type="button" disabled={busy || !name.trim()} onClick={() => void controller.rejoin(room, name)} title={`Rejoin as ${name.trim() && name.trim() !== DEFAULT_DISPLAY_NAME ? name.trim() : nameForRoom(room.server, room.roomId)}`}>{room.roomName} <small>{room.server.replace(/^https?:\/\//, '')}</small></button>
                     <button type="button" aria-label={`Forget ${room.roomName}`} title="Forget this room on this computer" onClick={() => void controller.forget(room)}>Forget</button>
                 </div>)}
             </div>}

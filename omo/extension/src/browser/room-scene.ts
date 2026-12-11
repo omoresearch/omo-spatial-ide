@@ -22,7 +22,7 @@ import { buildShell, nearWall, shellColors } from './world-scene-shell';
 import type { OrbSpot } from './world-scene-shell';
 import { BuiltEntity, placeRoot, propAsDecor, rootFor, buildDecorEntity, topicBoardLines, buildMirror, buildMonitorWall, buildReviewScreen, buildStation, buildWebWall, entityTitle, legacyRoomWorld } from './world-scene-entities';
 import { disposeTree, freeze as freezeTree, refreeze } from './world-scene-kit';
-import { footprints, roomFootprints, worldHome, worldMover } from './world-scene-collision';
+import { footprints, roomFootprints, worldArrival, worldHome, worldMover } from './world-scene-collision';
 import { buildRoom, setRoomCutaway } from './world-scene-rooms'; // w3:render
 import { openSky } from './world-scene-open'; // w3:render
 import { cameraClip, kitOverviewFrame, overviewFrame, shadowFrame, terminalFar, worldFog, worldScale, V1_SUN } from './world-scene-scale'; // w3:render; w3:look overviewFrame
@@ -622,7 +622,7 @@ export class RoomScene {
             this.walker.mover = worldMover(world, [...(kitShell ? kitBlocksFor(kit!, world).map((b, i) => ({ id: `kit-${i}`, x: b.x, z: b.z, rotation: 0, rect: { left: -b.hx, right: b.hx, front: -b.hz, back: b.hz } })) : []), ...dressingBlocks({ ...world, entities: world.entities.filter(e => !(e.kind === 'room' && roomModule(e))) }), ...moduleRoomBlocks(world)]); // sky:merge M1 — baked furniture collides; room modules: the module's baked furniture
             if (pack) this.walker.mover = worldMover(world, pack.blocks); /* World Director: pack walls (door gaps open) + big props collide */
             this.walker.eye = kitShell ? kit!.render.eye : undefined; // world-ui r4/2: the kit's eye height
-            this.walker.home = kitShell ? kitArrival(kit!) : worldHome(world.shell, world.entities); // r2: the kit's arrival (all desks in view, clear floor ahead)
+            this.walker.home = kitShell ? kitArrival(kit!) : worldArrival(world.shell, world.entities); /* r3: open worlds arrive in the desk room */ // r2: the kit's arrival (all desks in view, clear floor ahead)
             if (pack) this.walker.home = { x: pack.spawn.x, z: pack.spawn.z, yaw: pack.spawn.yaw, pitch: pack.spawn.pitch }; /* World Director */
             const firstPack = !!pack && this.homeKey !== `pack:${packId}`; if (firstPack) { this.homeKey = `pack:${packId}`; this.walker.pose = { ...this.walker.home }; this.walker.reset(); } /* World Director: arrive at the pack's entrance once */
             const firstKit = !!kitShell && this.homeKey !== `kit:${world.name}`; // world-ui (2): a kit world starts at the kit's desk view once
@@ -1064,8 +1064,11 @@ export class RoomScene {
         const screen = item.built.screen, kind = item.entity.kind;
         const far = (): boolean => this.navigation === 'walk' && !!screen && this.camera.position.distanceTo(screen.getWorldPosition(new THREE.Vector3())) > 3.2;
         if (kind === 'station') {
-            if (this.navigation === 'walk') { if (far()) { this.options.onMessage('Walk closer to the terminal monitor.'); return; } this.walker?.focusTerminal(); }
-            this.options.onSelect(id as Workstation); return;
+            // r3 quit reason 3 (persona D): select the desk FIRST, then attach (or type on it). Before, focusTerminal ran
+            // before the desk was chosen, so the click started the shell but the keys went nowhere. A far desk opens too.
+            this.options.onSelect(id as Workstation);
+            if (this.navigation === 'walk' && this.walker && !this.walker.attachRequest?.()) { if (far()) { this.options.onMessage('Walk closer to the terminal monitor.'); return; } this.walker.focusTerminal(); }
+            return;
         }
         if (kind === 'web-wall') { if (far()) { this.options.onMessage('Walk closer to the web wall.'); return; } this.options.onSelect('web'); this.walker?.focusTerminal(); return; }
         if (kind === 'review-screen') { if (far()) { this.options.onMessage('Walk closer to the code screen.'); return; } this.releaseTyping(); this.options.onSelect('code'); return; }
@@ -1518,8 +1521,35 @@ export class RoomScene {
         const { width, height } = this.webSize;
         return { x: Math.min(width-1, Math.max(0, hit.uv.x*width)), y: Math.min(height-1, Math.max(0, (1-hit.uv.y)*height)) };
     }
+    /** r3: a click-walk in flight; a newer click or walk cancels the pending open. */
+    private clickWalkTicket = 0;
+    /** r3: the desk's own title for messages ("Hermes desk"), else its id. */
+    private deskTitle(id: string): string { const e = this.entities.get(id)?.entity; return e && this.world ? entityTitle(e, this.world).slice(0, 40) : id; }
+    /** r3 quit reason 3: an opaque wall of the shell (baked kit, generated-world pack, room shell) sits in front of the hit. */
+    private behindShell(distance: number, ray: THREE.Raycaster): boolean {
+        if (!this.shellRoot) return false;
+        for (const x of ray.intersectObject(this.shellRoot, true)) {
+            if (x.distance >= distance - 1.0) return false; // review r3: the desk's own surroundings (its chair, the baked desk) never count
+            const m = x.object as THREE.Mesh; if (!m.isMesh) continue;
+            let shown = true; for (let n: THREE.Object3D | null = m; n; n = n.parent) if (!n.visible) { shown = false; break; }
+            if (!shown) continue;
+            const mats = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.Material[];
+            if (mats.every(mt => !mt || !mt.visible || (mt.transparent && mt.opacity < 0.6) || (mt as THREE.MeshPhysicalMaterial).transmission > 0.3 || mt.blending === THREE.AdditiveBlending || mt.alphaTest > 0)) continue; // glass, cutout foliage
+            // review r3: a wall, not a prop: the face hit is upright and the mesh is at least 2 m tall or wide around it. A merged
+            // baked room mesh is big, so also require the hit face to be vertical (floor/ceiling/table tops never count).
+            const n = x.face?.normal ? x.face.normal.clone().transformDirection(m.matrixWorld) : undefined;
+            if (!n) continue;
+            const size = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
+            // an upright face of a wall-sized mesh, or a ceiling / floor slab (Kyoto's upper desk sits above the tea-hall ceiling);
+            // props (chairs, planters, counters, table tops) do not hide a desk
+            if (Math.abs(n.y) <= 0.3 ? size.y < 2 || Math.max(size.x, size.z) < 2 : Math.min(size.x, size.z) < 2.5) continue;
+            return true;
+        }
+        return false;
+    }
     private canvasCentre(): { x: number; y: number } { const r = this.renderer.domElement.getBoundingClientRect(); return { x: r.left + r.width/2, y: r.top + r.height/2 }; }
     private interactAt(x: number, y: number, modifiers?: { ctrlKey: boolean; metaKey: boolean }): 'terminal' | 'code' | undefined {
+        this.clickWalkTicket++; // review r3: any new click cancels a pending walk-then-open
         const rect=this.renderer.domElement.getBoundingClientRect();
         const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((x-rect.left)/rect.width*2-1,-(y-rect.top)/rect.height*2+1),this.camera);
         for(const hit of ray.intersectObjects(this.roots,true)){
@@ -1529,11 +1559,34 @@ export class RoomScene {
             const screen = this.screens.get(id); if (!screen) continue;
             const kind = this.entities.get(id)?.entity.kind, action = this.selectId(id);
             const center = screen.getWorldPosition(new THREE.Vector3());
+            this.renderer.domElement.dataset.clickHit = id; // r3: inspection data (which screen a click reached)
+            // r3 quit reason 3 (persona E, lighthouse): a desk screen hidden behind a wall or the world's own shell was picked
+            // through it. The click now says the desk is behind a wall instead of acting on a desk you cannot see.
+            if (this.navigation === 'walk' && this.behindShell(hit.distance, ray)) { this.options.onMessage(`${this.deskTitle(id)} is behind a wall. Press Ctrl+K and type its name to open it, or walk round by the door.`); return; }
             if(this.camera.position.distanceTo(center)>3.2){
                 // r2 (personas A/C/E: the first click from the start spot only said "Walk closer"): a desk or web wall in view
-                // and on a clear straight walk is walked to (a short glide to where you stand to use it); click again to use it.
+                // and on a clear straight walk is walked to (a short glide to where you stand to use it).
+                // r3 quit reason 3 (persona C: "every desk click either works or says why"): the walk ends AT the desk, open:
+                // no second click. A desk whose straight walk is blocked opens too (the camera flies to the screen, as the
+                // Ctrl+K desk entry does; Ctrl+Shift+L flies back).
                 const ent = this.entities.get(id)?.entity, w = this.world;
-                if (ent && w && (ent.kind === 'station' || ent.kind === 'web-wall') && this.walker) {
+                if (ent && w && ent.kind === 'station' && this.walker && this.navigation === 'walk') {
+                    const walker = this.walker, p0 = placePose(ent, w), eye = this.camera.position.y, dy = center.y - eye;
+                    const flat = Math.hypot(p0.x - center.x, p0.z - center.z), maxFlat = Math.sqrt(Math.max(0.25, 2.9 * 2.9 - dy * dy));
+                    const k = flat > maxFlat ? maxFlat / flat : 1, to = { ...p0, x: center.x + (p0.x - center.x) * k, z: center.z + (p0.z - center.z) * k };
+                    if (walker.canWalkTo(to) && walker.walkTo(to, 1100)) {
+                        this.renderer.domElement.dataset.clickWalk = id; this.options.onMessage(`Walking to ${this.deskTitle(id)}…`);
+                        const ticket = ++this.clickWalkTicket;
+                        setTimeout(() => { if (this.disposed || ticket !== this.clickWalkTicket || walker.focus.phase !== 'walk' || Math.hypot(walker.pose.x - to.x, walker.pose.z - to.z) > 0.05) return;
+                            this.options.onSelect(action); if (!walker.attachRequest?.()) walker.focusTerminal(); }, 1150);
+                        return; // not 'terminal': the pointer-up must not attach before the walk ends
+                    }
+                    // blocked walk: attach from here (the camera flies to the screen). The classic dock (clickAttach off) says why.
+                    this.options.onSelect(action);
+                    if (walker.attachRequest?.()) return 'terminal';
+                    this.options.onMessage(`${this.deskTitle(id)} is too far to type on. Walk closer, or press Ctrl+K and type its name.`); return;
+                }
+                if (ent && w && ent.kind === 'web-wall' && this.walker) {
                     // the stand spot must be inside the use reach (review r2: a 5 m web wall's placePose stands 4 m back, so the
                     // second click was still too far and the walk repeated forever): pull it towards the screen to 2.9 m
                     const p0 = placePose(ent, w), eye = this.camera.position.y, dy = center.y - eye;
@@ -1541,8 +1594,10 @@ export class RoomScene {
                     const k = flat > maxFlat ? maxFlat / flat : 1;
                     const to = { ...p0, x: center.x + (p0.x - center.x) * k, z: center.z + (p0.z - center.z) * k };
                     if (this.walker.canWalkTo(to) && this.walker.walkTo(to, 1100)) { this.renderer.domElement.dataset.clickWalk = id; this.options.onMessage('Walking to the screen. Click it again to use it.'); return; }
+                    // r3 quit reason 3: a far web wall with no straight walk still answers: its address box opens (no click on the page).
+                    this.options.onSelect('web'); this.options.onMessage('Web wall: type an address in the box above. Walk up to the wall to click the page.'); return;
                 }
-                this.options.onMessage('Walk closer to the workstation.');return;}
+                this.options.onMessage(kind === 'review-screen' ? 'Walk closer to the code screen, or press Ctrl+K and choose Code.' : `${this.deskTitle(id)} is too far away. Walk closer.`);return;}
             if ((modifiers?.ctrlKey || modifiers?.metaKey) && kind === 'station' && hit.object === screen) {
                 const link = this.terminalLinkAt(id, hit);
                 if (link) { this.options.onOpenLink?.(link); return 'terminal'; }
@@ -1831,12 +1886,28 @@ export class RoomScene {
             return [id,{name:avatar.member.name,...avatar.member.pose,screenX:(p.x*.5+.5)*w,screenY:(-p.y*.5+.5)*h,visible:p.z>=-1&&p.z<=1&&Math.abs(p.x)<1&&Math.abs(p.y)<1}];
         }))));
         const targets: Record<string, { x: number; y: number; visible: boolean }> = {};
+        const sightRay = new THREE.Raycaster(); // r3
         for(const label of this.labels){
             const action = label.dataset.workstation as string;
             const mesh = this.screens.get(action);
             if (!mesh || !this.rootFor(action)) continue;
-            const projected = mesh.getWorldPosition(a).project(this.camera);
-            targets[action] = { ...toScreen(projected), visible: projected.z >= -1 && projected.z <= 1 && Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1 };
+            const world = mesh.getWorldPosition(new THREE.Vector3()), projected = mesh.getWorldPosition(a).project(this.camera);
+            const inFrame = projected.z >= -1 && projected.z <= 1 && Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1;
+            // r3: 'visible' means in real sight, not only inside the view frustum: a monitor behind the shell's walls or ceiling
+            // (Kyoto desk 2, lighthouse desks 1-4) was reported visible, so probes and testers clicked a ceiling pixel.
+            let sight = inFrame;
+            if (inFrame && this.navigation === 'walk' && this.shellRoot) {
+                const dir = world.clone().sub(this.camera.position), dist = dir.length(); sightRay.set(this.camera.position, dir.normalize()); sightRay.far = dist;
+                // ...and no other workstation (a web wall in front of a desk, Kyoto w1/desk 4) is the first thing on that line
+                sight = !this.behindShell(dist, sightRay) && ((): boolean => {
+                    for (const h of sightRay.intersectObjects(this.roots, true)) {
+                        let n: THREE.Object3D | null = h.object; while (n && !n.userData.workstation) n = n.parent;
+                        if (n?.userData.workstation) return n.userData.workstation === action;
+                    }
+                    return false; // the screen itself was not hit: you see its back (Kyoto desk 4 from the spawn)
+                })();
+            }
+            targets[action] = { ...toScreen(projected), visible: sight };
         }
         // Old keys: terminalX/Y follow 'terminal', else the world's first station.
         const first=targets.terminal??targets[[...this.stationNumbers.keys()][0]??''];

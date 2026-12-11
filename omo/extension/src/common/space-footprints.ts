@@ -149,6 +149,41 @@ export function doorways(entities: readonly WorldEntity[]): Array<{ x: number; z
     return out;
 }
 
+/**
+ * r3 quit reason 5 (persona E: "Open campus starts with 0 of 7 desks on screen"): an open world whose rooms hold desks
+ * starts INSIDE the room with the most desks (the Home room when it has desks), standing behind its desk row and facing
+ * it, so every desk of that room is in view at once. The plaza spawn faced the doorway nearest the centre (the lounge, no
+ * desks) and walled desk rooms hid every monitor. `free` is the caller's spawn check (collision freeSpawn / freeHome):
+ * a candidate is used only when it accepts it unchanged. Shared by both spawn copies so they always agree.
+ */
+/** r3: the scene arrival (collision worldArrival): the desk room when there is one, else homeOf. */
+export function arrivalOf(shell: WorldShell, entities: readonly WorldEntity[]): SpawnPose {
+    return deskRoomHome(shell, entities, p => freeHome(shell, entities, p)) ?? homeOf(shell, entities);
+}
+export function deskRoomHome(shell: WorldShell, entities: readonly WorldEntity[], free: (p: SpawnPose) => { x: number; z: number }): SpawnPose | undefined {
+    if (!shell.open) return undefined;
+    const all = rooms({ shell, entities } as WorldSpec);
+    const desksIn = (r: RoomEntity): WorldEntity[] => { const b = roomRect(r); return entities.filter(e => e.kind === 'station' && e.transform.x > b.minX && e.transform.x < b.maxX && e.transform.z > b.minZ && e.transform.z < b.maxZ); };
+    const ranked = all.map(r => ({ r, desks: desksIn(r) })).filter(x => x.desks.length)
+        .sort((a, b) => (b.r.id === 'home' ? 1 : 0) - (a.r.id === 'home' ? 1 : 0) || b.desks.length - a.desks.length || Math.hypot(a.r.transform.x, a.r.transform.z) - Math.hypot(b.r.transform.x, b.r.transform.z));
+    for (const { r, desks } of ranked) {
+        const b = roomRect(r), cx = desks.reduce((a, e) => a + e.transform.x, 0) / desks.length, cz = desks.reduce((a, e) => a + e.transform.z, 0) / desks.length;
+        // the desks' front (where their users sit): the mean facing of the row
+        const fx = desks.reduce((a, e) => a + Math.sin(e.transform.rotation), 0), fz = desks.reduce((a, e) => a + Math.cos(e.transform.rotation), 0), fl = Math.hypot(fx, fz) || 1;
+        const span = Math.max(...desks.map(e => Math.hypot(e.transform.x - cx, e.transform.z - cz)));
+        for (const back of [span * 1.15 + 2.6, span + 3.2, 4.2, 3.4, 2.8]) for (const side of [0, -0.6, 0.6, -1.2, 1.2]) {
+            const x = Math.round((cx + fx / fl * back - fz / fl * side) * 1000) / 1000, z = Math.round((cz + fz / fl * back + fx / fl * side) * 1000) / 1000;
+            if (x < b.minX + 0.8 || x > b.maxX - 0.8 || z < b.minZ + 0.8 || z > b.maxZ - 0.8) continue;
+            const p = { x, z, yaw: Math.round(Math.atan2(x - cx, z - cz) * 1000) / 1000, pitch: 0 }, f = free(p);
+            if (f.x !== p.x || f.z !== p.z) continue;
+            const fwdX = -Math.sin(p.yaw), fwdZ = -Math.cos(p.yaw);
+            const seen = desks.filter(e => { const dx = e.transform.x - x, dz = e.transform.z - z, d = Math.hypot(dx, dz); return d > 1.2 && Math.acos(Math.max(-1, Math.min(1, (dx * fwdX + dz * fwdZ) / d))) < DESK_VIEW_HALF; }).length;
+            if (seen === desks.length) return p;
+        }
+    }
+    return undefined;
+}
+
 /** Open-world spawn (same as collision openPlazaHome). */
 export function plazaHome(shell: WorldShell, entities: readonly WorldEntity[]): SpawnPose | undefined {
     const doors = doorways(entities);

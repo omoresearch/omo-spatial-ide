@@ -177,12 +177,17 @@ def claude_status_settings():
 _bridge_agent_command = ob.agent_command
 
 
+CLAUDE_SESSION_WRAPPER = os.path.join(HERE, "claude_session.sh")
+
+
 def _agent_command(ws, tab):
-    """Claude tabs with status enabled start through a tiny wrapper that adds --settings.
-    Everything else (and Claude with status off) is the bridge's own command, unchanged."""
-    if tab.get("kind") == "claude" and claude_status_settings() and ob.find_agent("claude"):
+    """Claude tabs start through claude_session.sh (r3 quit reason 2): it adds --settings when Claude
+    status is on, and when the bridge's resume-or-new guess fails at once ("Session ID ... is already
+    in use" / "No conversation found") it tries the other mode, so a revived tab gets its conversation
+    back. Everything else is the bridge's own command, unchanged."""
+    if tab.get("kind") == "claude" and ob.find_agent("claude"):
         session = ob.claude_session(ws["id"], tab["id"])
-        return f"omo_agent claude {ob.shell_quote(CLAUDE_STATUS_WRAPPER)} {ob.shell_quote(session)}"
+        return f"omo_agent claude {ob.shell_quote(CLAUDE_SESSION_WRAPPER)} {ob.shell_quote(session)}"
     return _bridge_agent_command(ws, tab)
 
 
@@ -197,6 +202,10 @@ def _tab_env_with_status(ws, tab, autorun=True):
     # Always set, even empty: a session's -e environment is inherited by later windows.
     env += ["-e", "OMO_CLAUDE_STATUS_BIN=" + (claude if on else ""),
             "-e", "OMO_CLAUDE_STATUS_SETTINGS=" + (CLAUDE_STATUS_SETTINGS if on else "")]
+    # r3: the real Claude CLI for claude_session.sh (always set, even empty: -e is inherited by later windows).
+    found = ob.find_agent("claude") if tab.get("kind") == "claude" else None
+    real = os.path.realpath(found) if found else ""   # never realpath("") (= the cwd)
+    env += ["-e", "OMO_CLAUDE_REAL_BIN=" + real]
     return env
 
 

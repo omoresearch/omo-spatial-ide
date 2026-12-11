@@ -52,10 +52,13 @@ test('room-scene: an out-of-reach click on a desk or web wall walks there when c
   const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'room-scene.ts'), 'utf8');
   const i = src.indexOf("this.camera.position.distanceTo(center)>3.2");
   assert.ok(i > 0);
-  const block = src.slice(i, i + 1600);
-  assert.match(block, /ent\.kind === 'station' \|\| ent\.kind === 'web-wall'/);
+  const block = src.slice(i, i + 4200);
+  // r3: desks and web walls each have their own branch now (a desk opens at the end of the walk)
+  assert.match(block, /ent\.kind === 'station' && this\.walker/);
+  assert.match(block, /ent\.kind === 'web-wall' && this\.walker/);
+  assert.match(block, /walker\.canWalkTo\(to\) && walker\.walkTo\(to, 1100\)/);
   assert.match(block, /this\.walker\.canWalkTo\(to\) && this\.walker\.walkTo\(to, 1100\)/);
-  assert.match(block, /Walk closer to the workstation/);
+  assert.match(block, /Walk closer to the code screen|is too far away\. Walk closer/); // r3: names what is too far
 });
 
 test('r2 bug hunt (persona C): opening a generated world from Ctrl+K closes Code review / Tasks so the world shows', () => {

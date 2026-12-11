@@ -8,6 +8,7 @@ import { stationName } from './world-stations'; // w2:runtime
 import { FocusTerminalView, termFont, termGrid, useCellRatio } from './focus-terminal-view';
 import { ConsoleAlerts, FocusTabs } from './runtime-console-strip';
 import { Icon } from './icons';
+import { FOCUS_MENU_CLOSE_EVENT } from './first-person-controls'; // r3
 import '../../src/browser/focus-mode.css';
 
 export interface FocusOverlayProps {
@@ -172,7 +173,8 @@ function BarMenu(props: { focus: FocusMode; full: boolean; split: boolean; toggl
         const away = (event: Event): void => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
         const close = (): void => setOpen(false);
         window.addEventListener('pointerdown', away, true); window.addEventListener('blur', close);
-        return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('blur', close); };
+        window.addEventListener(FOCUS_MENU_CLOSE_EVENT, close); // r3: Esc closes only this menu
+        return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('blur', close); window.removeEventListener(FOCUS_MENU_CLOSE_EVENT, close); };
     }, [open]);
     const run = (action: () => void, keep = false): void => { action(); if (!keep) setOpen(false); props.refocus(); };
     const monitor = !!document.fullscreenElement;
@@ -319,8 +321,8 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
                 title={controls.typing ? `Your keystrokes go to the terminal on ${DESK_LABEL[station]}` : 'Click the screen to send keys to this terminal'}>
                 <Icon name="keyboard" size={15} />{controls.typing ? <><span className="omo-focus-keys-lead">Keys <span aria-hidden="true">→</span><span className="omo-sr"> to</span> </span>{DESK_LABEL[station]}</> : 'Click to type'}</span>
             <button type="button" data-testid="focus-full-toggle" aria-pressed={state.full} onClick={() => focus.setFull(!state.full)}
-                title={state.full ? 'Back to the desk screen (Esc)' : 'Full-window terminal (Ctrl+Shift+F)'} aria-label={state.full ? 'Desk view' : 'Full screen'}><Icon name={state.full ? 'minimize' : 'maximize'} size={15} /><span className="omo-focus-label">{state.full ? 'Desk view' : 'Full screen'}</span></button>
-            <button type="button" data-testid="focus-exit" onClick={() => focus.exit()} title="Walk away (Esc)" aria-label="Walk away (Esc)"><Icon name="walk" size={15} /><span className="omo-focus-label">Walk</span><kbd>Esc</kbd></button>
+                title={state.full ? 'Back to the desk screen (Ctrl+Shift+L)' : 'Full-window terminal (Ctrl+Shift+F)'} aria-label={state.full ? 'Desk view' : 'Full screen'}><Icon name={state.full ? 'minimize' : 'maximize'} size={15} /><span className="omo-focus-label">{state.full ? 'Desk view' : 'Full screen'}</span></button>
+            <button type="button" data-testid="focus-exit" onClick={() => focus.exit()} title="Walk away (Ctrl+Shift+L)" aria-label="Walk away (Ctrl+Shift+L)"><Icon name="walk" size={15} /><span className="omo-focus-label">Walk</span><kbd>⌃⇧L</kbd></button>
             <BarMenu focus={focus} full={state.full} split={split} toggleWindow={toggleWindow} refocus={refocus} />
             <span className="omo-focus-sep is-end" aria-hidden="true" />
         </div>
