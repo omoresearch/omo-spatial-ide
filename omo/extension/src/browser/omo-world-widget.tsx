@@ -270,7 +270,24 @@ export class OmoWorldWidget extends ReactWidget {
     private returnKey(): string { return `omo.return.v1:${this.project?.toString() ?? ''}`; }
     private saveReturnRecord(): void {
         if (!this.project || !this.room || !this.returnReady) return;
-        try { safeStorage()?.setItem(this.returnKey(), JSON.stringify(returnRecord(this.omoRuntime(), id => this.stationName(id)))); } catch { /* memory only */ }
+        const rec = returnRecord(this.omoRuntime(), id => this.stationName(id));
+        // r3 re-run (persona D: 10 loops killed by a restart, the line said "1 desk", then "3"): a desk's busy flag is only
+        // fresh while its view polls. The runtime knows every bound desk's tabs, so mark busy from it (read only, no start).
+        for (const id of this.runtimeBusy) { const d = rec.desks.find(x => x.id === id); if (d) d.busy = true; }
+        try { safeStorage()?.setItem(this.returnKey(), JSON.stringify(rec)); } catch { /* memory only */ }
+    }
+    /** r3: desks the runtime reported with a busy tab at the last periodic read. */
+    private runtimeBusy = new Set<string>();
+    private async refreshRuntimeBusy(): Promise<void> {
+        try {
+            const list = await this.runtime.listWorkspaces(), next = new Set<string>();
+            const busyWs = new Set(list.filter(w => w.tabs.some(t => t.busy && t.state === 'running')).map(w => w.id));
+            // A desk's workspace id comes from its controller (the host's station table can be empty for desks bound by the
+            // browser's saved binding), with the host's own station list as a second source.
+            for (const info of this.stationList) { const ws = this.deskState(info.id).workspace?.id; if (ws && busyWs.has(ws)) next.add(info.id); }
+            for (const w of list) if (busyWs.has(w.id)) for (const s of w.stations) next.add(s);
+            this.runtimeBusy = next;
+        } catch { /* keep the last read */ }
     }
     private readReturnBase(): void {
         try { const v = JSON.parse(safeStorage()?.getItem(this.returnKey()) ?? 'null'); this.returnBase = v && typeof v.at === 'number' && Array.isArray(v.desks) ? v : undefined; } catch { this.returnBase = undefined; }
@@ -445,7 +462,7 @@ export class OmoWorldWidget extends ReactWidget {
             if (!this.room || this.configuring) return;
             const snap = this.omoAgent.snapshot();
             if (snap && this.pagesService) void this.pagesService.publishState(pageStateFrom(snap)).catch(() => undefined);
-            this.saveReturnRecord();
+            void this.refreshRuntimeBusy().then(() => this.saveReturnRecord());
         }, PAGE_REFRESH_MS);
         let hiddenAt = 0;
         const onVisible = (): void => {
@@ -973,6 +990,9 @@ export class OmoWorldWidget extends ReactWidget {
         this.room = next; this.configuring = false; this.feedback = world ? 'Room and world saved on this device. No agent was started.' : 'Room saved on this device.';
         if (!world && previous) this.syncSavedWorldToRoom(previous, next); // t2:regress
         if (world) this.refreshDesksIfChanged(); // final:fix — desk switcher, stations and mentions follow the world just saved (onboarding / template), not the old two desks
+        // r3 (persona D): a room made in THIS session never armed the return record, so a restart before any reload had
+        // nothing (or an old record) to compare with. Arm it now; the periodic save keeps it current.
+        if (!previous) { this.returnReady = true; this.saveReturnRecord(); }
         this.update();
     };
     /**

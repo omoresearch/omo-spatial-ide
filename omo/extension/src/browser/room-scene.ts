@@ -1898,7 +1898,14 @@ export class RoomScene {
             let sight = inFrame;
             if (inFrame && this.navigation === 'walk' && this.shellRoot) {
                 const dir = world.clone().sub(this.camera.position), dist = dir.length(); sightRay.set(this.camera.position, dir.normalize()); sightRay.far = dist;
-                sight = !this.behindShell(dist, sightRay);
+                // ...and no other workstation (a web wall in front of a desk, Kyoto w1/desk 4) is the first thing on that line
+                sight = !this.behindShell(dist, sightRay) && ((): boolean => {
+                    for (const h of sightRay.intersectObjects(this.roots, true)) {
+                        let n: THREE.Object3D | null = h.object; while (n && !n.userData.workstation) n = n.parent;
+                        if (n?.userData.workstation) return n.userData.workstation === action;
+                    }
+                    return false; // the screen itself was not hit: you see its back (Kyoto desk 4 from the spawn)
+                })();
             }
             targets[action] = { ...toScreen(projected), visible: sight };
         }

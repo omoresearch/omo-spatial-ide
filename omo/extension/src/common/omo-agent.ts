@@ -374,9 +374,10 @@ export function sinceYouLeft(before: ReturnRecord | undefined, now: ReturnRecord
     for (const d of now.desks) {
         // r3 (persona D: "nothing changed · 12 desks still open" after a restart killed every top/ping loop): a command that
         // was running and is not now (the app or computer restarted, or it ended) is reported, never "nothing changed".
-        // review r3: plain shell desks only, so an agent desk that finished keeps its own "finished" line. The words cover both
+        // review r3: not a desk whose agent was working or waiting, so it keeps its own "finished" line (an idle agent tab next
+        // to a shell loop is still counted: persona D's desks each have one). The words cover both
         // causes truthfully ("ended or restarted"): a command that ended normally while you were away is reported too.
-        if (wasBusy.get(d.id) && !d.busy && prev.get(d.id) === 'shell' && (d.status === 'shell' || d.status === 'off')) { ended++; continue; }
+        if (wasBusy.get(d.id) && !d.busy && prev.get(d.id) !== 'working' && prev.get(d.id) !== 'waiting' && d.status !== 'working' && d.status !== 'waiting') { ended++; continue; }
         const was = prev.get(d.id), busy = was === 'working' || was === 'waiting';
         if (d.status === 'waiting') waiting++;
         // An agent that was busy and is now idle, or gone back to its plain shell, has finished.

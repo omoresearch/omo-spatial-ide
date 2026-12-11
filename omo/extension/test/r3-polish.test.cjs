@@ -12,8 +12,23 @@ test('after a restart that ended running commands, "Since you left" says so (per
     // an agent desk that was working and is idle now still says finished (review r3)
     const ag = (status, busy) => ({ desks: [{ id: 'a', phase: 'live', tabs: [{ name: 'Claude', kind: 'claude', status, busy }] }] });
     assert.match(agent.sinceYouLeft(agent.returnRecord(ag('working', true), id => id, 0), agent.returnRecord(ag('idle', false), id => id, 120000)), /1 desk finished/);
+    // a desk with an idle agent tab and a shell loop (the default desks) is counted too (persona D real-app re-check)
+    const mixed = busy => ({ desks: [{ id: 'm', phase: 'live', tabs: [{ name: 'Shell', kind: 'shell', busy }, { name: 'Claude', kind: 'claude', status: 'idle' }] }] });
+    assert.match(agent.sinceYouLeft(agent.returnRecord(mixed(true), id => id, 0), agent.returnRecord(mixed(false), id => id, 120000)), /1 desk no longer running its command/);
     // still running: nothing changed (no false alarm)
     assert.match(agent.sinceYouLeft(before, agent.returnRecord(snap(true), id => id, 120000)), /nothing changed/);
+});
+
+test('the return record marks busy from the runtime for every bound desk, not only desks with a live view (persona D: 1 of 10)', () => {
+    const w = src('omo-world-widget.tsx');
+    assert.match(w, /for \(const id of this\.runtimeBusy\) \{ const d = rec\.desks\.find\(x => x\.id === id\); if \(d\) d\.busy = true; \}/);
+    assert.match(w, /for \(const info of this\.stationList\) \{ const ws = this\.deskState\(info\.id\)\.workspace\?\.id; if \(ws && busyWs\.has\(ws\)\) next\.add\(info\.id\); \}/);
+    assert.match(w, /void this\.refreshRuntimeBusy\(\)\.then\(\(\) => this\.saveReturnRecord\(\)\)/);
+    assert.match(w, /if \(!previous\) \{ this\.returnReady = true; this\.saveReturnRecord\(\); \}/, 'a room made this session is recorded too');
+    // with all 10 marked busy before and none after, the line counts 10
+    const before = { at: 0, desks: Array.from({ length: 10 }, (_, i) => ({ id: `d${i}`, name: `d${i}`, status: 'shell', busy: true })) };
+    const after = agent.returnRecord({ desks: before.desks.map(d => ({ id: d.id, phase: 'live', tabs: [{ name: 'Shell', kind: 'shell', busy: false }] })) }, id => id, 120000);
+    assert.match(agent.sinceYouLeft(before, after), /10 desks no longer running their command/);
 });
 
 test('onboarding: Enter starts from anywhere on the welcome, as it says (persona C)', () => {

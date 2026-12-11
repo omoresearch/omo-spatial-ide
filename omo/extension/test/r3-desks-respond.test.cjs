@@ -56,7 +56,9 @@ test('a desk picked through a wall says it is behind a wall (lighthouse clock / 
     assert.match(s, /this\.navigation === 'walk' && this\.behindShell\(hit\.distance, ray\)\) \{ this\.options\.onMessage\(`\$\{this\.deskTitle\(id\)\} is behind a wall/);
     assert.match(s, /private behindShell\(distance: number, ray: THREE\.Raycaster\): boolean/);
     // stationTargets.visible means real sight (not only the frustum): a desk above the ceiling is not 'visible'
-    assert.match(s, /sight = !this\.behindShell\(dist, sightRay\)/);
+    assert.match(s, /sight = !this\.behindShell\(dist, sightRay\) && /);
+    assert.match(s, /if \(n\?\.userData\.workstation\) return n\.userData\.workstation === action;/, 'another screen in front hides it');
+    assert.match(s, /return false; \/\/ the screen itself was not hit: you see its back/);
 });
 
 test('a desk label click chooses the desk before giving it the keys (persona D: typing went nowhere)', () => {
