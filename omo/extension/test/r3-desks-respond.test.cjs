@@ -55,6 +55,8 @@ test('a desk picked through a wall says it is behind a wall (lighthouse clock / 
     const s = src('room-scene.ts');
     assert.match(s, /this\.navigation === 'walk' && this\.behindShell\(hit\.distance, ray\)\) \{ this\.options\.onMessage\(`\$\{this\.deskTitle\(id\)\} is behind a wall/);
     assert.match(s, /private behindShell\(distance: number, ray: THREE\.Raycaster\): boolean/);
+    // stationTargets.visible means real sight (not only the frustum): a desk above the ceiling is not 'visible'
+    assert.match(s, /sight = !this\.behindShell\(dist, sightRay\)/);
 });
 
 test('a desk label click chooses the desk before giving it the keys (persona D: typing went nowhere)', () => {
@@ -69,5 +71,6 @@ test('F opens the desk you face even from the start spot; Ctrl+1..9 opens desk n
     assert.match(src('focus-mode.ts'), /nearestStation\(this\.bound\.scene, c\.element, c\.pose, stationIds\(\), FOCUS_VIEW_REACH\)/);
     const w = src('omo-world-widget.tsx');
     assert.match(w, /desk = rail\.length > 1 \? undefined : this\.stationList\.find\(s => s\.slot === n\)/);
+    assert.match(w, /!this\.isVisible \|\| !this\.node\.contains\(document\.activeElement\)\) return;/, 'never from an editor tab in front');
     assert.match(w, /keys: info\.slot <= 9 && !this\.worldHasFloors\(\) \? `Ctrl\+\$\{info\.slot\}`/, 'palette shows Ctrl+n for a desk only when the key does that');
 });

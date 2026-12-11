@@ -106,3 +106,10 @@ body.omo-immersive-world .omo-world-widget {
 @container omo-stage (max-width: 760px) { .omo-immersive-room { max-width: 120px; } }
 @media (max-width: 760px) { .omo-immersive-desks button { font-size: 0; gap: 0; } .omo-immersive-room { max-width: 110px; } }
 @media (prefers-reduced-motion: reduce) { .omo-immersive-pill { animation: none; } }
+
+/* r3: short feedback in the view (the footer is hidden here). Sits above the bottom HUD, never takes the pointer. */
+.omo-root[data-immersive="true"] .omo-view-note {
+    position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); z-index: 30; pointer-events: none;
+    max-width: min(640px, 80vw); padding: 6px 12px; border-radius: 8px; background: rgba(12, 14, 18, .82); color: var(--omo-text-1, #e8eaed);
+    font-size: 12.5px; line-height: 1.35; text-align: center; box-shadow: 0 2px 10px rgba(0,0,0,.35);
+}

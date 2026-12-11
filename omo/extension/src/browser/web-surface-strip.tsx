@@ -32,7 +32,9 @@ export function addressProblem(url: string): string {
 }
 /** r3: plain words for a page load error (Chrome's net::ERR_* names and the runtime's own text). */
 export function pageErrorText(error: string, url: string): string {
-    const host = ((): string => { try { return new URL(url).host; } catch { return url; } })();
+    // r3: name the address that FAILED (in the error text), not the page still shown after it
+    const failed = /(?: at |Navigation timeout: )(\S+?)(?: did not load|$)/.exec(error)?.[1] ?? url;
+    const host = ((): string => { try { return new URL(failed).host; } catch { return failed; } })();
     if (/ERR_NAME_NOT_RESOLVED/.test(error)) return `Could not find ${host}. Check the address.`;
     if (/ERR_CONNECTION_REFUSED/.test(error)) return `Nothing is answering at ${host}. Is the server running?`;
     if (/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED/.test(error)) return 'This computer is offline.';

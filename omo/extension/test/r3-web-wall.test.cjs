@@ -6,6 +6,8 @@ test('a page that did not load says why in plain words', () => {
     assert.equal(strip.pageErrorText('net::ERR_NAME_NOT_RESOLVED at https://nope.invalid/', 'https://nope.invalid/'), 'Could not find nope.invalid. Check the address.');
     assert.equal(strip.pageErrorText('net::ERR_CONNECTION_REFUSED at http://localhost:3999/', 'http://localhost:3999/'), 'Nothing is answering at localhost:3999. Is the server running?');
     assert.equal(strip.pageErrorText('HTTP 404 Not Found', 'http://127.0.0.1:8080/x'), '127.0.0.1:8080 answered 404 Not Found.');
+    // persona A r3: the shown page is still github.com, the failed address is 127.0.0.1:3999 -> name the failed one
+    assert.equal(strip.pageErrorText('net::ERR_CONNECTION_REFUSED at http://127.0.0.1:3999/', 'https://github.com/'), 'Nothing is answering at 127.0.0.1:3999. Is the server running?');
     assert.match(strip.pageErrorText('Navigation timeout: https://slow.example did not load within 15000 ms', 'https://slow.example/'), /did not load in time/);
 });
 

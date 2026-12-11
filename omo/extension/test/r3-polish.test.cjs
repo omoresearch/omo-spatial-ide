@@ -41,5 +41,8 @@ test('removed-desk and scene hints do not sound like lost work and clear themsel
     const w = src('omo-world-widget.tsx');
     assert.doesNotMatch(w, /desks were`\} removed from this world/);
     assert.match(w, /Nothing was lost: /);
-    assert.match(w, /onMessage=\{text=>\{this\.feedback=text;this\.update\(\);[^}]*window\.setTimeout/);
+    assert.match(w, /onMessage=\{text=>\{this\.feedback=text;this\.note\(text\);[^}]*window\.setTimeout/);
+    // r3 re-run (persona E): immersive hides the footer, so the note also floats in the view; the removed-desk one is sticky
+    assert.match(w, /data-testid="view-note"/);
+    assert.match(w, /this\.note\(this\.feedback, 9000, true\)/);
 });

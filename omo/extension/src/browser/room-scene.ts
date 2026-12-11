@@ -1538,9 +1538,11 @@ export class RoomScene {
             // review r3: a wall, not a prop: the face hit is upright and the mesh is at least 2 m tall or wide around it. A merged
             // baked room mesh is big, so also require the hit face to be vertical (floor/ceiling/table tops never count).
             const n = x.face?.normal ? x.face.normal.clone().transformDirection(m.matrixWorld) : undefined;
-            if (!n || Math.abs(n.y) > 0.3) continue;
+            if (!n) continue;
             const size = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
-            if (size.y < 2 || Math.max(size.x, size.z) < 2) continue;   // props (chairs, planters, counters) do not hide a desk
+            // an upright face of a wall-sized mesh, or a ceiling / floor slab (Kyoto's upper desk sits above the tea-hall ceiling);
+            // props (chairs, planters, counters, table tops) do not hide a desk
+            if (Math.abs(n.y) <= 0.3 ? size.y < 2 || Math.max(size.x, size.z) < 2 : Math.min(size.x, size.z) < 2.5) continue;
             return true;
         }
         return false;
@@ -1884,12 +1886,21 @@ export class RoomScene {
             return [id,{name:avatar.member.name,...avatar.member.pose,screenX:(p.x*.5+.5)*w,screenY:(-p.y*.5+.5)*h,visible:p.z>=-1&&p.z<=1&&Math.abs(p.x)<1&&Math.abs(p.y)<1}];
         }))));
         const targets: Record<string, { x: number; y: number; visible: boolean }> = {};
+        const sightRay = new THREE.Raycaster(); // r3
         for(const label of this.labels){
             const action = label.dataset.workstation as string;
             const mesh = this.screens.get(action);
             if (!mesh || !this.rootFor(action)) continue;
-            const projected = mesh.getWorldPosition(a).project(this.camera);
-            targets[action] = { ...toScreen(projected), visible: projected.z >= -1 && projected.z <= 1 && Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1 };
+            const world = mesh.getWorldPosition(new THREE.Vector3()), projected = mesh.getWorldPosition(a).project(this.camera);
+            const inFrame = projected.z >= -1 && projected.z <= 1 && Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1;
+            // r3: 'visible' means in real sight, not only inside the view frustum: a monitor behind the shell's walls or ceiling
+            // (Kyoto desk 2, lighthouse desks 1-4) was reported visible, so probes and testers clicked a ceiling pixel.
+            let sight = inFrame;
+            if (inFrame && this.navigation === 'walk' && this.shellRoot) {
+                const dir = world.clone().sub(this.camera.position), dist = dir.length(); sightRay.set(this.camera.position, dir.normalize()); sightRay.far = dist;
+                sight = !this.behindShell(dist, sightRay);
+            }
+            targets[action] = { ...toScreen(projected), visible: sight };
         }
         // Old keys: terminalX/Y follow 'terminal', else the world's first station.
         const first=targets.terminal??targets[[...this.stationNumbers.keys()][0]??''];

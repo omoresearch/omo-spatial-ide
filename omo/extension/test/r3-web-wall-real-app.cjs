@@ -35,7 +35,7 @@ const { ROOT, openWorld } = require('./world-test-driver.cjs');
         // 4. nothing listening
         const dead = http.createServer(); await new Promise(r => dead.listen(0, '127.0.0.1', r)); const port = dead.address().port; await new Promise(r => dead.close(r));
         await open(p, `127.0.0.1:${port}`);
-        await p.waitForFunction(() => /Nothing is answering|did not load/.test(document.querySelector('[data-testid="web-page-error"]')?.textContent || ''), { timeout: 30000 });
+        await p.waitForFunction(port => (document.querySelector('[data-testid="web-page-error"]')?.textContent || '').includes(`Nothing is answering at 127.0.0.1:${port}`), { timeout: 30000 }, port);
         console.log('PASS: an address with no server says nothing is answering');
         fs.writeFileSync(path.join(ROOT, 'evidence/r3-web-wall-real-app.json'), JSON.stringify({ pass: true, checks: ['bad address refused', 'real page title', '404 shown', 'refused connection shown'] }, null, 2));
     } finally { if (w) await w.dispose(); await new Promise(r => server.close(r)); }
