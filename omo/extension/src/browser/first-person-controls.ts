@@ -113,7 +113,11 @@ export class FirstPersonControls {
             const globalInput = name === 'keydown' || name === 'keyup' || name === 'paste';
             const target: EventTarget = globalInput ? window : canvas;
             const listener = (event: Event): void => {
-                if (globalInput && event.target !== canvas && !(typeof document !== 'undefined' && document.activeElement === canvas)) return;
+                if (globalInput && event.target !== canvas && !(typeof document !== 'undefined' && document.activeElement === canvas)) {
+                    // review r3: Ctrl+Shift+L still leaves when a desk-bar button (tab, full screen) took the focus; never from a text field.
+                    const t = event.target as HTMLElement | null, field = !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+                    if (!(name === 'keydown' && this.enabled && this.focusState.phase !== 'walk' && !field && isLeaveKey(event as KeyboardEvent))) return;
+                }
                 fn(event as HTMLElementEventMap[K]);
             };
             // Theia handles document-capture shortcuts. Own only this canvas, but intercept

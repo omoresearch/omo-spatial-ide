@@ -63,6 +63,18 @@ test('Ctrl+Shift+L and Alt+Shift+L leave the desk (one step at a time) and send 
     }
 });
 
+test('Ctrl+Shift+L leaves the desk even when a desk-bar button has the focus (review r3), never from a text field', () => {
+    const r = rig();
+    try {
+        r.c.attach(SCREEN); r.c.focusState = { ...r.c.focus, phase: 'attached' };
+        const fire = target => { const e = new Event('keydown', { cancelable: true }); Object.defineProperties(e, { target: { value: target }, key: { value: 'L' }, code: { value: 'KeyL' }, ctrlKey: { value: true }, shiftKey: { value: true }, altKey: { value: false }, metaKey: { value: false } }); global.window.dispatchEvent(e); };
+        fire({ tagName: 'INPUT', isContentEditable: false });
+        assert.equal(r.c.focus.phase, 'attached', 'typing in a field: not taken');
+        fire({ tagName: 'BUTTON', isContentEditable: false });
+        assert.equal(r.c.focus.phase, 'returning');
+    } finally { r.close(); }
+});
+
 test('Ctrl+Shift+L while typing on an unattached monitor stops typing', () => {
     const r = rig();
     try { r.c.focusTerminal(); r.input.length = 0; key(r, 'L', { ctrlKey: true, shiftKey: true, code: 'KeyL' }); assert.equal(r.c.typing, false); assert.deepEqual(r.input, []); } finally { r.close(); }

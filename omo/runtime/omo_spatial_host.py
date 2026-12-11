@@ -203,7 +203,8 @@ def _tab_env_with_status(ws, tab, autorun=True):
     env += ["-e", "OMO_CLAUDE_STATUS_BIN=" + (claude if on else ""),
             "-e", "OMO_CLAUDE_STATUS_SETTINGS=" + (CLAUDE_STATUS_SETTINGS if on else "")]
     # r3: the real Claude CLI for claude_session.sh (always set, even empty: -e is inherited by later windows).
-    real = os.path.realpath(ob.find_agent("claude") or "") if tab.get("kind") == "claude" else ""
+    found = ob.find_agent("claude") if tab.get("kind") == "claude" else None
+    real = os.path.realpath(found) if found else ""   # never realpath("") (= the cwd)
     env += ["-e", "OMO_CLAUDE_REAL_BIN=" + real]
     return env
 

@@ -9,6 +9,9 @@ test('after a restart that ended running commands, "Since you left" says so (per
     const line = agent.sinceYouLeft(before, after);
     assert.doesNotMatch(line, /nothing changed/);
     assert.match(line, /3 desks no longer running their command \(ended or restarted; nothing was re-run\)/);
+    // an agent desk that was working and is idle now still says finished (review r3)
+    const ag = (status, busy) => ({ desks: [{ id: 'a', phase: 'live', tabs: [{ name: 'Claude', kind: 'claude', status, busy }] }] });
+    assert.match(agent.sinceYouLeft(agent.returnRecord(ag('working', true), id => id, 0), agent.returnRecord(ag('idle', false), id => id, 120000)), /1 desk finished/);
     // still running: nothing changed (no false alarm)
     assert.match(agent.sinceYouLeft(before, agent.returnRecord(snap(true), id => id, 120000)), /nothing changed/);
 });

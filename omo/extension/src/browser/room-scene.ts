@@ -1529,20 +1529,25 @@ export class RoomScene {
     private behindShell(distance: number, ray: THREE.Raycaster): boolean {
         if (!this.shellRoot) return false;
         for (const x of ray.intersectObject(this.shellRoot, true)) {
-            if (x.distance >= distance - 0.25) return false;
+            if (x.distance >= distance - 1.0) return false; // review r3: the desk's own surroundings (its chair, the baked desk) never count
             const m = x.object as THREE.Mesh; if (!m.isMesh) continue;
             let shown = true; for (let n: THREE.Object3D | null = m; n; n = n.parent) if (!n.visible) { shown = false; break; }
             if (!shown) continue;
             const mats = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.Material[];
             if (mats.every(mt => !mt || !mt.visible || (mt.transparent && mt.opacity < 0.6) || (mt as THREE.MeshPhysicalMaterial).transmission > 0.3 || mt.blending === THREE.AdditiveBlending || mt.alphaTest > 0)) continue; // glass, cutout foliage
+            // review r3: a wall, not a prop: the face hit is upright and the mesh is at least 2 m tall or wide around it. A merged
+            // baked room mesh is big, so also require the hit face to be vertical (floor/ceiling/table tops never count).
+            const n = x.face?.normal ? x.face.normal.clone().transformDirection(m.matrixWorld) : undefined;
+            if (!n || Math.abs(n.y) > 0.3) continue;
             const size = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
-            if (Math.max(size.x, size.y) < 1.2 && Math.max(size.z, size.y) < 1.2) continue;   // small props do not hide a desk
+            if (size.y < 2 || Math.max(size.x, size.z) < 2) continue;   // props (chairs, planters, counters) do not hide a desk
             return true;
         }
         return false;
     }
     private canvasCentre(): { x: number; y: number } { const r = this.renderer.domElement.getBoundingClientRect(); return { x: r.left + r.width/2, y: r.top + r.height/2 }; }
     private interactAt(x: number, y: number, modifiers?: { ctrlKey: boolean; metaKey: boolean }): 'terminal' | 'code' | undefined {
+        this.clickWalkTicket++; // review r3: any new click cancels a pending walk-then-open
         const rect=this.renderer.domElement.getBoundingClientRect();
         const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((x-rect.left)/rect.width*2-1,-(y-rect.top)/rect.height*2+1),this.camera);
         for(const hit of ray.intersectObjects(this.roots,true)){
@@ -1570,7 +1575,7 @@ export class RoomScene {
                     if (walker.canWalkTo(to) && walker.walkTo(to, 1100)) {
                         this.renderer.domElement.dataset.clickWalk = id; this.options.onMessage(`Walking to ${this.deskTitle(id)}…`);
                         const ticket = ++this.clickWalkTicket;
-                        setTimeout(() => { if (ticket !== this.clickWalkTicket || walker.focus.phase !== 'walk' || Math.hypot(walker.pose.x - to.x, walker.pose.z - to.z) > 0.05) return;
+                        setTimeout(() => { if (this.disposed || ticket !== this.clickWalkTicket || walker.focus.phase !== 'walk' || Math.hypot(walker.pose.x - to.x, walker.pose.z - to.z) > 0.05) return;
                             this.options.onSelect(action); if (!walker.attachRequest?.()) walker.focusTerminal(); }, 1150);
                         return; // not 'terminal': the pointer-up must not attach before the walk ends
                     }

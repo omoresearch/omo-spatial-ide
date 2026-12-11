@@ -4,7 +4,7 @@
 # omo_agent picks the mode by looking for <config dir>/projects/*/<id>.jsonl, which misses a
 # conversation kept under another config dir (a CLAUDE_CONFIG_DIR set in a claude wrapper or
 # the user's own setup). Then `--session-id` fails at once with "Session ID ... is already in
-# use" and the tab looks lost. Here a FAST failure (under OMO_CLAUDE_FALLBACK_SECONDS) of one
+# use" and the tab looks lost. Here a FAST refusal (exit 1 under OMO_CLAUDE_FALLBACK_SECONDS) of one
 # mode tries the other mode once, so the same tab id always reaches the same conversation.
 # Nothing is typed into a terminal; the real CLI comes from OMO_CLAUDE_REAL_BIN (set by the host).
 bin=${OMO_CLAUDE_REAL_BIN:-}
@@ -26,7 +26,8 @@ limit=${OMO_CLAUDE_FALLBACK_SECONDS:-8}
 start=$SECONDS
 "$bin" "${extra[@]}" "$mode" "$sid" "$@"
 rc=$?
-if [ "$rc" -ne 0 ] && [ -n "$sid" ] && [ $((SECONDS - start)) -lt "$limit" ]; then
+# Only Claude Code's own refusal (plain exit 1 within seconds): never a Ctrl-C / signal death (rc >= 128) or a crash code.
+if [ "$rc" -eq 1 ] && [ -n "$sid" ] && [ $((SECONDS - start)) -lt "$limit" ]; then
     if [ "$other" = --resume ]; then
         printf '\033[2mClaude Code: this tab already has a conversation; resuming it with its history\033[0m\n'
     else

@@ -107,6 +107,10 @@ class ClaudeRestartTests(unittest.TestCase):
         self.assertIn("mode=resume sid=known-id", out.stdout)
         out = subprocess.run([wrapper, "--resume", "fresh-id"], env=env, input="/exit\n", capture_output=True, text=True, timeout=20)
         self.assertIn("mode=new sid=fresh-id", out.stdout)
+        # review r3: a Ctrl-C / signal death inside the window is never re-run
+        sig = self.h.bin / "claude-sig"; sig.write_text("#!/bin/sh\necho START-$*; kill -INT $$; sleep 1\nexit 130\n"); sig.chmod(0o755)
+        out = subprocess.run([wrapper, "--session-id", "x"], env={**env, "OMO_CLAUDE_REAL_BIN": str(sig)}, capture_output=True, text=True, timeout=20)
+        self.assertEqual(out.stdout.count("START-"), 1, out.stdout)
         env["OMO_CLAUDE_FALLBACK_SECONDS"] = "0"   # a long session that ends with an error is never re-run
         out = subprocess.run([wrapper, "--session-id", "known-id"], env=env, input="/exit\n", capture_output=True, text=True, timeout=20)
         self.assertNotIn("CLAUDE-LIKE", out.stdout)
