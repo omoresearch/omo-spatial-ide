@@ -24,7 +24,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         { keys: [['T']], what: 'Hold to dictate a draft', note: 'never presses Enter' },
     ] },
     { id: 'screen', title: 'On a screen', when: 'Attached or typing on a monitor', rows: [
-        { keys: [['Esc']], what: 'Leave full screen, then walk away', note: 'immersive world stays on' },
+        { keys: [['Ctrl', 'Shift', 'L'], ['Alt', 'Shift', 'L']], what: 'Leave full screen, then walk away', note: 'immersive world stays on' },
+        { keys: [['Esc'], ['Ctrl', '[']], what: 'Esc goes to the program on the screen', note: 'vi, Claude Code, less; Esc closes an open menu first' },
         { keys: [['Ctrl', 'Shift', 'F']], what: 'Full screen on or off' },
         { keys: [['Ctrl', '1'], ['Ctrl', '2']], what: 'Go to Desk one or Desk two' },
         { keys: [['Ctrl', 'Shift', '='], ['Ctrl', 'Shift', '−']], what: 'Bigger or smaller text', note: 'saved on this device' },

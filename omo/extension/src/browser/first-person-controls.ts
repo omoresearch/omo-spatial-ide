@@ -42,6 +42,16 @@ const LOOK_SPEED = 0.004, LOCKED_LOOK_SPEED = 0.0024;
 const SPRINT = 3;
 const POINTER_LOOK_KEY = 'omo.pointerLook';
 const WALK_HINT = 'Walking · WASD to move (hold Shift to run). Drag to look. Click a monitor to use it.';
+/** r3 quit reason 1: the key that leaves a desk. Esc goes to the program on the screen. */
+export const LEAVE_KEY_LABEL = 'Ctrl+Shift+L';
+export const FOCUS_MENU_CLOSE_EVENT = 'omo:focus-menu-close';
+/** Ctrl+Shift+L or Alt+Shift+L (physical key; never Cmd, never both). */
+export function isLeaveKey(e: { ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean; code: string }): boolean {
+    return e.code === 'KeyL' && e.shiftKey && !e.metaKey && e.ctrlKey !== e.altKey;
+}
+/** Opt-out (old behaviour, Esc walks away): localStorage omo.escLeaves = '1'. */
+const escLeaves = (): boolean => { try { return typeof localStorage !== 'undefined' && localStorage.getItem('omo.escLeaves') === '1'; } catch { return false; } };
+const CTRL_PUNCT: Record<string, string> = { '[': '\x1b', '\\': '\x1c', ']': '\x1d' };
 const readPointerLook = (): boolean => { try { return typeof localStorage !== 'undefined' && localStorage.getItem(POINTER_LOOK_KEY) === '1'; } catch { return false; } };
 
 export class FirstPersonControls {
@@ -232,14 +242,15 @@ export class FirstPersonControls {
             if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'p') {
                 event.preventDefault(); this.releaseTyping(); this.shortcut?.('workspace-picker'); return;
             }
+            // r3 quit reason 1: Ctrl+Shift+L (or Alt+Shift+L) leaves the desk, one step at a time. Nothing reaches the shell.
+            if (isLeaveKey(event)) { event.preventDefault(); if (!event.repeat) this.leaveStep(); return; }
             if(event.key==='Escape'){
                 event.preventDefault();
-                // Order: focus mode first (full screen, then attached), then pointer-lock release.
-                if(attached&&this.focusState.full){this.setFull(false);return;}
-                this.selection?.clear();this.typing=false;this.keys.clear();
-                if(attached){this.detach();return;}
-                if(this.locked){this.look?.exit();return;}
-                this.message(this.walkHint());return;
+                // r3: an open desk menu closes first and keeps the keys on the desk.
+                if (typeof document !== 'undefined' && document.querySelector?.('[data-testid="focus-more-menu"]')) { window.dispatchEvent(new CustomEvent(FOCUS_MENU_CLOSE_EVENT)); return; }
+                // r3 quit reason 1: while typing on a desk, Esc belongs to the program (vi, Claude Code, less, any TUI).
+                if (this.typing && !escLeaves()) { this.selection?.clear(); this.input('\x1b'); return; }
+                this.leaveStep(); return;
             }
             if (['Control', 'Shift', 'Alt', 'Meta'].includes(event.key)) return;
             if(this.typing){
@@ -247,7 +258,7 @@ export class FirstPersonControls {
                 event.preventDefault();
                 this.selection?.clear();
                 const special:Record<string,string>={Enter:'\r',Backspace:'\x7f',Tab:'\t',ArrowUp:'\x1b[A',ArrowDown:'\x1b[B',ArrowRight:'\x1b[C',ArrowLeft:'\x1b[D',Home:'\x1b[H',End:'\x1b[F',Delete:'\x1b[3~',PageUp:'\x1b[5~',PageDown:'\x1b[6~'}; // omo webscroll lane: PageUp/PageDown
-                if(event.ctrlKey&&event.key.length===1){const c=event.key.toLowerCase().charCodeAt(0);if(c>=97&&c<=122)this.input(String.fromCharCode(c-96));}
+                if(event.ctrlKey&&event.key.length===1){const c=event.key.toLowerCase().charCodeAt(0);if(c>=97&&c<=122)this.input(String.fromCharCode(c-96));else if(CTRL_PUNCT[event.key])this.input(CTRL_PUNCT[event.key]);} // r3: Ctrl+[ is ESC
                 else if(special[event.key])this.input(special[event.key]);
                 else if(event.key.length===1&&!event.metaKey&&!event.altKey)this.input(event.key);
                 return;
@@ -287,8 +298,17 @@ export class FirstPersonControls {
         window.dispatchEvent(new CustomEvent<DeskShortcutDetail>('omo:desk-shortcut', { detail }));
         if (!detail.handled) this.message('Desk keys are not ready yet. Nothing was changed.');
     }
+    /** r3: one step back: full screen -> desk view -> walking; typing on a monitor -> walking; mouse look -> released. */
+    leaveStep(): void {
+        const attached = this.attached;
+        if (attached && this.focusState.full) { this.setFull(false); return; }
+        this.selection?.clear(); this.typing = false; this.keys.clear();
+        if (attached) { this.detach(); return; }
+        if (this.locked) { this.look?.exit(); return; }
+        this.apply(); this.message(this.walkHint());
+    }
     releaseTyping():void{this.selecting=false;this.selection?.clear();if(!this.typing)return;this.typing=false;this.keys.clear();this.apply();}
-    focusTerminal():void {this.look?.exit();this.typing=true;this.keys.clear();this.velocity.stop();this.canvas.focus({preventScroll:true});this.apply();this.message(this.attached?'Attached · Typing on this screen · Ctrl+Shift+F full screen · Esc to walk.':'Typing on the in-world monitor · Esc to walk away.');}
+    focusTerminal():void {this.look?.exit();this.typing=true;this.keys.clear();this.velocity.stop();this.canvas.focus({preventScroll:true});this.apply();this.message(this.attached?'Attached · Typing on this screen · Esc goes to the program · Ctrl+Shift+L to walk away.':'Typing on the in-world monitor · Esc goes to the program · Ctrl+Shift+L to walk away.');}
     setEnabled(enabled:boolean):void{this.enabled=enabled;this.keys.clear();this.velocity.stop();this.typing=false;this.selecting=false;this.selection?.clear();this.look?.exit();this.dropFocus();if(enabled)this.apply();}
     /** Pointer-lock mouse look option. On: click open space to capture the mouse; Esc releases it. */
     get pointerLook(): boolean { return this.lookEnabled; }

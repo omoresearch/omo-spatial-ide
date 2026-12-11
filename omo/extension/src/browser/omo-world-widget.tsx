@@ -1069,7 +1069,7 @@ export class OmoWorldWidget extends ReactWidget {
         if (!this.stations.hasSavedBinding(binding)) this.stations.armSetup(station); // t4:polish: the first explicit open of this desk may offer its setup (confirm first)
         try { await controller?.bind(binding); } catch (error) { this.stations.disarmSetup(station); throw error; }
         if (controller?.state.phase !== 'live') this.stations.disarmSetup(station); // t4:polish: a failed first open must not offer setup later on a reconnect
-        if (this.activeMode === station) { this.feedback = controller?.state.phase === 'live' ? 'Live terminal on this monitor · Type here. Esc to walk away.' : controller?.state.error || controller?.state.statusText || ''; this.update(); }
+        if (this.activeMode === station) { this.feedback = controller?.state.phase === 'live' ? 'Live terminal on this monitor · Type here. Ctrl+Shift+L to walk away.' : controller?.state.error || controller?.state.statusText || ''; this.update(); }
     }
     private async openReviewSnapshot(): Promise<GitReviewSnapshot | undefined> {
         const request = ++this.reviewRequest;

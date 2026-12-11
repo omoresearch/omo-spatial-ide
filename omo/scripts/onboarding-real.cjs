@@ -53,7 +53,7 @@ const SECRETS = ['sk-FAKEfixtureKEY', 'sk-proj-FAKEfixture', 'ghp_FAKEfixture', 
         page.on('pageerror', e => errors.push(String(e.message || e)));
         page.on('request', r => requests.push({ url: r.url(), at: Date.now() }));
         await page.evaluateOnNewDocument(() => {
-            try { localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.focus.clickAttach', 'false'); } catch {}
+            try { localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.escLeaves', '1') /* r3: legacy flows leave a desk with Esc */; localStorage.setItem('omo.focus.clickAttach', 'false'); } catch {}
             new MutationObserver(() => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Yes, I trust the authors')?.click()).observe(document, { childList: true, subtree: true });
         });
         const click = sel => page.$eval(sel, e => e.click());
@@ -213,7 +213,7 @@ const SECRETS = ['sk-FAKEfixtureKEY', 'sk-proj-FAKEfixture', 'ghp_FAKEfixture', 
         await page2.evaluate(() => {}).catch(() => {});
         const ctx = page2;
         await ctx.goto(`http://127.0.0.1:${PORT}/`, { waitUntil: 'domcontentloaded' });
-        await ctx.evaluate(() => { for (const k of Object.keys(localStorage)) if (/^omo\.(world|room)/.test(k)) localStorage.removeItem(k); localStorage.setItem('omo.coach.v1', 'seen'); });
+        await ctx.evaluate(() => { for (const k of Object.keys(localStorage)) if (/^omo\.(world|room)/.test(k)) localStorage.removeItem(k); localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.escLeaves', '1') /* r3: legacy flows leave a desk with Esc */; });
         await ctx.reload({ waitUntil: 'domcontentloaded' });
         await ctx.evaluate(() => new MutationObserver(() => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Yes, I trust the authors')?.click()).observe(document, { childList: true, subtree: true }));
         const second = await ctx.waitForSelector('[data-testid="first-minute-start"]', { timeout: 120000 }).then(() => true).catch(() => false);
