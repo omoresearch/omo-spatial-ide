@@ -48,3 +48,4 @@
 .omo-home-link:hover:not(:disabled) { color: #e7ecef; }
 @media (prefers-reduced-motion: no-preference) { .omo-home-card { animation: omo-home-in .22s ease-out; } }
 @keyframes omo-home-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+body.omo-home-open #theia-app-shell { visibility: hidden !important; }

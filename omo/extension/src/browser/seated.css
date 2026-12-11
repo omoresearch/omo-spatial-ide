@@ -84,3 +84,7 @@ body.omo-seated #theia-top-panel::after {
     content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
     background: linear-gradient(90deg, transparent, rgba(110, 231, 183, 0.45), transparent);
 }
+/* Where the keys go: the focused part (editor, terminal, Claude, file tree) gets a thin mint line on top, as a focus cue. */
+body.omo-seated .lm-DockPanel-widget:focus-within:not(.omo-world-widget),
+body.omo-seated #theia-left-content-panel .theia-view-container:focus-within,
+body.omo-seated #theia-right-content-panel .lm-Widget.lm-StackedPanel > .lm-Widget:focus-within { box-shadow: inset 0 2px 0 rgba(110, 231, 183, 0.75); }

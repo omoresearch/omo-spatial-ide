@@ -28,6 +28,12 @@ export function HomeScreen(props: HomeScreenProps): React.ReactElement {
     const urlBox = React.useRef<HTMLInputElement>(null);
     const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
     React.useEffect(() => { const id = window.setTimeout(() => (cloning ? urlBox.current : first.current)?.focus(), 50); return () => window.clearTimeout(id); }, [cloning]);
+    // The home screen is the whole window: the workbench behind it is hidden and inert (no stray focus, no reading it).
+    React.useEffect(() => {
+        document.body.classList.add('omo-home-open');
+        const shell = document.getElementById('theia-app-shell'); shell?.setAttribute('inert', '');
+        return () => { document.body.classList.remove('omo-home-open'); shell?.removeAttribute('inert'); };
+    }, []);
     React.useEffect(() => {
         const key = (e: KeyboardEvent): void => {
             if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') { e.preventDefault(); e.stopImmediatePropagation(); props.onOpenFolder(); }
