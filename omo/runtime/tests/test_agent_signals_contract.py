@@ -27,7 +27,14 @@ class AgentSignalsContractTests(unittest.TestCase):
         host = HOST.read_text(encoding="utf-8")
         self.assertIn("ob.agent_command = _agent_command", host)
         cmd = _source("_agent_command")
-        self.assertIn("claude_status_settings()", cmd)
+        # r3: Claude always starts through claude_session.sh; --settings is added there only when the host set
+        # OMO_CLAUDE_STATUS_SETTINGS, which _tab_env_with_status does only while claude_status_settings() is on.
+        self.assertIn("CLAUDE_SESSION_WRAPPER", cmd)
+        env = _source("_tab_env_with_status")
+        self.assertIn("claude_status_settings()", env)
+        self.assertIn('"OMO_CLAUDE_STATUS_SETTINGS=" + (CLAUDE_STATUS_SETTINGS if on else "")', env)
+        wrapper = (HOST.parent / "claude_session.sh").read_text(encoding="utf-8")
+        self.assertIn('if [ -n "${OMO_CLAUDE_STATUS_SETTINGS:-}" ]; then extra=(--settings', wrapper)
         self.assertIn("return _bridge_agent_command(ws, tab)", cmd)
         self.assertNotIn("settings", BRIDGE.read_text(encoding="utf-8").split("def agent_command")[1].split("def autorun_command")[0])
         self.assertNotIn(".claude", _source("claude_status_settings"))

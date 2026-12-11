@@ -1,0 +1,37 @@
+#!/bin/bash
+# r3 quit reason 2: start a desk's Claude Code tab so its conversation survives an app restart.
+# Called by the bridge's omo_agent as: claude_session.sh --resume|--session-id <tab session id>.
+# omo_agent picks the mode by looking for <config dir>/projects/*/<id>.jsonl, which misses a
+# conversation kept under another config dir (a CLAUDE_CONFIG_DIR set in a claude wrapper or
+# the user's own setup). Then `--session-id` fails at once with "Session ID ... is already in
+# use" and the tab looks lost. Here a FAST failure (under OMO_CLAUDE_FALLBACK_SECONDS) of one
+# mode tries the other mode once, so the same tab id always reaches the same conversation.
+# Nothing is typed into a terminal; the real CLI comes from OMO_CLAUDE_REAL_BIN (set by the host).
+bin=${OMO_CLAUDE_REAL_BIN:-}
+if [ -z "$bin" ] || [ ! -x "$bin" ]; then
+    echo "Claude Code is not set up for this tab. Start Claude yourself, or open a new Claude tab." >&2
+    exit 127
+fi
+extra=()
+if [ -n "${OMO_CLAUDE_STATUS_SETTINGS:-}" ]; then extra=(--settings "$OMO_CLAUDE_STATUS_SETTINGS"); fi
+mode=${1:-}
+sid=${2:-}
+case "$mode" in
+    --resume) other=--session-id ;;
+    --session-id) other=--resume ;;
+    *) exec "$bin" "${extra[@]}" "$@" ;;
+esac
+shift 2
+limit=${OMO_CLAUDE_FALLBACK_SECONDS:-8}
+start=$SECONDS
+"$bin" "${extra[@]}" "$mode" "$sid" "$@"
+rc=$?
+if [ "$rc" -ne 0 ] && [ -n "$sid" ] && [ $((SECONDS - start)) -lt "$limit" ]; then
+    if [ "$other" = --resume ]; then
+        printf '\033[2mClaude Code: this tab already has a conversation; resuming it with its history\033[0m\n'
+    else
+        printf '\033[2mClaude Code: no saved conversation for this tab yet; starting it\033[0m\n'
+    fi
+    exec "$bin" "${extra[@]}" "$other" "$sid" "$@"
+fi
+exit "$rc"

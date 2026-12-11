@@ -231,7 +231,7 @@ function validClipboardNotification(value: unknown, viewId: string): { text: str
 }
 
 function describeTab(tab: SessionTab): string {
-    if (tab.state === 'interrupted') return `${tab.name} was interrupted${tab.detail ? ` (${tab.detail})` : ''}. Revive it from the console strip when you are ready.`;
+    if (tab.state === 'interrupted') return `${tab.name} was interrupted${tab.detail ? ` (${tab.detail})` : ''}. ${tab.kind !== 'shell' ? ' Press Resume on the desk bar to start it again' + (tab.kind === 'claude' ? ' with its history.' : '.') : ' Revive it from the console strip when you are ready.'}`;
     if (tab.state === 'exited') return `${tab.name} has exited${tab.detail ? ` (${tab.detail})` : ''}.`;
     if (tab.state === 'sleeping') return `${tab.name} is asleep. It resumes when shown.`;
     return `Live · ${tab.name}${tab.busy ? ' · Process active' : ''}`;
@@ -729,7 +729,7 @@ export class RuntimeConsoleController {
             if (!option.available) { this.set({ error: `${option.label} is not available: ${option.reason}${option.installHint ? ` Install: ${option.installHint}` : ''}` }); return; }
         }
         this.set({ error: '', notice: '', pending: { type: 'revive', tabId, confirmLabel: `Revive ${tab.name}`,
-            message: `Start “${tab.name}” (${AGENT_LABELS[tab.kind]}) again? Commands that were running are not re-run.` } });
+            message: `Start “${tab.name}” (${AGENT_LABELS[tab.kind]}) again?${tab.kind === 'claude' ? ' It opens this tab’s conversation with its history.' : tab.kind === 'hermes' ? ' It resumes this tab’s own Hermes conversation.' : ''} Commands that were running are not re-run.` } });
     }
     cancelPending(): void { this.set({ pending: undefined }); }
     async confirmPending(): Promise<void> {
