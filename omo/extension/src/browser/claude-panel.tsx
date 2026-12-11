@@ -63,7 +63,7 @@ export class OmoClaudeLauncher extends ReactWidget {
                         <button type="button" className="theia-button main" data-testid="claude-ask-go" disabled={this.starting} onClick={send}>Ask Claude</button>
                         <span>Enter to ask</span>
                     </div>
-                    <div className="omo-claude-chips">{['Explain this project', 'Find a bug', 'Write a test'].map(q => <button type="button" key={q} disabled={this.starting} onClick={() => this.onAsk(q)}>{q}</button>)}</div>
+                    <div className="omo-claude-chips">{['Explain this project', 'Find a bug', 'Write a test'].map(q => <button type="button" key={q} data-testid="claude-chip" disabled={this.starting} onClick={() => { this.text = q; this.update(); window.setTimeout(() => this.box.current?.focus(), 0); }}>{q}</button>)}</div>
                     <p className="omo-claude-note">Claude Code starts here, in your project folder, only when you ask. It uses your own Claude account.</p>
                 </>}
         </div>;

@@ -127,6 +127,7 @@ test('RPC: only the five home methods reach the peer', () => {
 
 test('seated layout: the world draws behind the workbench and never takes input; the workbench is one glass material', () => {
     const css = src('seated.css');
+    assert.match(css, /:focus-within[^{]*\{ box-shadow: inset 0 2px 0/, 'the focused part shows where the keys go (personas a-n1..3)');
     assert.match(css, /body\.omo-seated \.omo-world-widget \{[^}]*position: fixed !important[^}]*z-index: -1 !important[^}]*pointer-events: none !important/);
     assert.match(css, /--omo-glass:/); assert.match(css, /--omo-glass-dense:/);
     for (const sel of ['#theia-top-panel', '#theia-statusBar', '#theia-left-content-panel', '#theia-right-content-panel', '#theia-bottom-content-panel'])
@@ -146,6 +147,10 @@ test('Claude panel: nothing starts until the person asks; the question goes in a
     assert.doesNotMatch(reveal, /newTerminal/, 'revealing the panel never starts Claude');
     assert.match(s, /shellPath: claude\.path, shellArgs: question \? \[question\] : \[\]/);
     assert.match(s, /if \(question\) this\.session\.sendText\(question\); \/\/ typed, not sent/);
+    // first-5-minutes persona a-n3: a suggestion chip started Claude in one click. A chip only fills the box; Enter / Ask starts.
+    const chip = s.slice(s.indexOf('data-testid="claude-chip"'), s.indexOf('</button>', s.indexOf('data-testid="claude-chip"')));
+    assert.doesNotMatch(chip, /onAsk/, 'a chip never starts Claude');
+    assert.match(chip, /this\.text = q/);
 });
 
 test('the old first-run screens never show over the home screen or a seated project', () => {
@@ -153,6 +158,7 @@ test('the old first-run screens never show over the home screen or a seated proj
     assert.match(w, /private firstMinuteShown\(\): boolean \{ return this\.configuring && !this\.room && !this\.homeOwnsFirstRun\(\)/);
     assert.match(w, /!this\.firstMinuteShown\(\) && !this\.homeOwnsFirstRun\(\) \/\* ide-home \*\/ && <OnboardingFlow/);
     assert.match(w, /home\.homeShown && <HomeScreen/);
+    assert.match(src('home-screen.tsx'), /shell\?\.setAttribute\('inert', ''\)/, 'the workbench behind the home screen is inert');
     assert.match(w, /void this\.homeController\(\)\.start\(\); \/\/ ide-home/);
 });
 
