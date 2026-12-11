@@ -71,7 +71,7 @@ async function main() {
         const errors = [];
         page.on('pageerror', e => errors.push(String(e && e.message || e)));
         page.on('console', m => { if (m.type() === 'error' && /room-scene|world-scene|THREE|WebGL|three/i.test(m.text())) errors.push(`console: ${m.text()}`); });
-        await page.evaluateOnNewDocument(() => { try { localStorage.setItem('omo.focus.clickAttach', 'false'); localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.escLeaves', '1') /* r3: legacy flows leave a desk with Esc */; } catch {} });
+        await page.evaluateOnNewDocument(() => { try { localStorage.setItem('omo.focus.clickAttach', 'false'); localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.home', 'off') /* ide-home: legacy flows start in the old onboarding */; localStorage.setItem('omo.escLeaves', '1') /* r3: legacy flows leave a desk with Esc */; } catch {} });
         const trust = () => page.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Yes, I trust the authors')?.click());
         const settle = async () => {
             await page.waitForSelector('[data-testid="omo-scene"][data-ready="true"]', { timeout: 90000 });

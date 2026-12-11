@@ -37,6 +37,8 @@ import { WorkspaceServer } from '@theia/workspace/lib/common/workspace-protocol'
 import { OMO_PAGES_PATH } from '../common/omo-pages-protocol'; // promise-agent
 import { OmoPagesStore } from './omo-pages-store'; // promise-agent
 import type { Application } from 'express'; // promise-agent
+import { OMO_HOME_PATH } from '../common/home-protocol'; // ide-home
+import { HomeBackend, homeConnection } from './home-service'; // ide-home
 
 export const OmoRuntimeHost = Symbol('OmoRuntimeHost');
 export const OmoManagedWeb = Symbol('OmoManagedWeb');
@@ -99,6 +101,8 @@ export default new ContainerModule(bind => {
     // end w2:admin
     // promise:onboarding — "Bring your mind with you": reads local chats only, no network (node/mind-import.ts).
     bind(ConnectionHandler).toDynamicValue(() => new RpcConnectionHandler<object>(OMO_MIND_IMPORT_PATH, () => mindImportConnection(new MindImportBackend()))).inSingletonScope();
+    // ide-home: the home screen's local facts (default folder? projects here, sample, clone, Claude Code path).
+    bind(ConnectionHandler).toDynamicValue(() => { const home = new HomeBackend(); return new RpcConnectionHandler<object>(OMO_HOME_PATH, () => homeConnection(home)); }).inSingletonScope();
     // --- w2:mp-client: remote rooms. Backend connects out over WSS; member tokens in <config dir>/omo/remote-rooms.json (0600). ---
     bind(OmoRemoteRoomTokens).toDynamicValue(ctx => {
         // Resolved lazily: only a real remote-room action needs the config dir.

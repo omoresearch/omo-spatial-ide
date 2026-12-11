@@ -1,0 +1,172 @@
+/**
+ * ide-home backend: the facts the home screen needs. Local only; see common/home-protocol.ts.
+ * Git runs with no prompts, no hooks, no lazy fetch and only https/ssh transports.
+ */
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { execFile } from 'node:child_process';
+import { ClaudeCommand, cloneName, HomeInfo, HomeTrust, HomeProject, LAUNCHER_README_HEAD, MAX_PROJECTS, OmoHomeService, PROJECT_ROOTS, validCloneUrl } from '../common/home-protocol';
+
+export interface HomeBackendOptions {
+    /** The user's home directory (tests: a fixture folder). */
+    home?: string;
+    /** Where samples and clones go. Default: <home>/Omo (the desktop launcher's default folder). */
+    homeFolder?: string;
+    /** Extra folders searched for git projects (one level deep), e.g. OMO_HOME_SAMPLES in tests. */
+    extraRoots?: string[];
+    env?: NodeJS.ProcessEnv;
+    git?: string;
+}
+
+const SAMPLE_FILES: Record<string, string> = {
+    'README.md': '# hello-omo\n\nA tiny sample project to try Omo with.\n\n- `python3 hello.py` prints a greeting.\n- Change the greeting in `hello.py`, save (Ctrl+S / Cmd+S) and run it again in the terminal below.\n- Ask Claude (the panel on the right) to add a feature.\n',
+    'hello.py': '#!/usr/bin/env python3\n"""hello-omo: the smallest program to try your first edit on."""\nimport sys\n\n\ndef greet(name: str) -> str:\n    return f"Hello, {name}!"\n\n\nif __name__ == "__main__":\n    print(greet(sys.argv[1] if len(sys.argv) > 1 else "world"))\n',
+    '.gitignore': '__pycache__/\n'
+};
+
+export class HomeBackend implements OmoHomeService {
+    readonly home: string;
+    readonly homeFolder: string;
+    private readonly extraRoots: string[];
+    private readonly env: NodeJS.ProcessEnv;
+    private readonly git: string;
+
+    constructor(options: HomeBackendOptions = {}) {
+        this.env = options.env ?? process.env;
+        this.home = options.home ?? this.env.HOME ?? os.homedir();
+        this.homeFolder = options.homeFolder ?? path.join(this.home, 'Omo');
+        this.extraRoots = (options.extraRoots ?? (this.env.OMO_HOME_SAMPLES ? [this.env.OMO_HOME_SAMPLES] : [])).filter(p => path.isAbsolute(p));
+        this.git = options.git ?? 'git';
+    }
+
+    async describe(input: { root?: string }): Promise<HomeInfo> {
+        const root = typeof input?.root === 'string' ? input.root : undefined;
+        return { isHome: this.isLauncherFolder(root), homeFolder: this.homeFolder, home: this.home, projects: this.findProjects(root) };
+    }
+
+    async trustFor(input: { root: string }): Promise<HomeTrust> {
+        const root = typeof input?.root === 'string' ? input.root : '';
+        if (!root || !path.isAbsolute(root)) return 'ask';
+        let real: string, homeReal: string;
+        try { real = fs.realpathSync(root); homeReal = fs.realpathSync(this.homeFolder); } catch { return 'ask'; }
+        if (real === homeReal) return this.isLauncherFolder(real) ? 'restricted' : 'ask';
+        if (path.dirname(real) !== homeReal || !/^hello-omo(-\d+)?$/.test(path.basename(real))) return 'ask';
+        // The sample is trusted only while it is still Omo's own: the files Omo wrote (any edits to them are the person's).
+        try {
+            const names = fs.readdirSync(real).filter(n => n !== '.git' && n !== '__pycache__' && n !== '.DS_Store');
+            return names.every(n => n in SAMPLE_FILES) && fs.existsSync(path.join(real, 'hello.py')) ? 'trust' : 'ask';
+        } catch { return 'ask'; }
+    }
+
+    /**
+     * No folder, or a folder holding nothing but the launcher's README (any README that starts with its heading). The
+     * default folder itself may also hold sub-folders: that is where samples and clones go.
+     */
+    isLauncherFolder(root: string | undefined): boolean {
+        if (!root) return true;
+        let entries: string[];
+        try { entries = fs.readdirSync(root).filter(e => e !== '.DS_Store'); } catch { return false; }
+        let isDefault = false;
+        try { isDefault = fs.realpathSync(root) === fs.realpathSync(this.homeFolder); } catch { /* no default folder yet */ }
+        if (isDefault) entries = entries.filter(e => { try { return !fs.statSync(path.join(root, e)).isDirectory(); } catch { return true; } });
+        if (entries.length === 0) return true;
+        if (entries.length !== 1 || entries[0] !== 'README.md') return false;
+        try { return fs.readFileSync(path.join(root, 'README.md'), 'utf8').slice(0, 200).startsWith(LAUNCHER_README_HEAD); } catch { return false; }
+    }
+
+    findProjects(exclude?: string): HomeProject[] {
+        const seen = new Set<string>(), found: HomeProject[] = [];
+        const roots = [...this.extraRoots, ...PROJECT_ROOTS.map(r => path.join(this.home, r))];
+        for (const root of roots) {
+            let names: string[] = [];
+            try { if (!fs.statSync(root).isDirectory()) continue; names = fs.readdirSync(root); } catch { continue; }
+            for (const name of names.slice(0, 400)) {
+                if (name.startsWith('.')) continue;
+                const dir = path.join(root, name);
+                let real: string;
+                try { real = fs.realpathSync(dir); } catch { continue; }
+                if (seen.has(real) || (exclude && real === exclude)) continue;
+                try {
+                    const st = fs.statSync(path.join(dir, '.git'));
+                    if (!st.isDirectory()) continue;
+                    seen.add(real);
+                    found.push({ name, path: real, branch: this.branchOf(dir), modified: this.modified(dir) });
+                } catch { /* not a git project */ }
+            }
+        }
+        return found.sort((a, b) => b.modified - a.modified).slice(0, MAX_PROJECTS);
+    }
+    private branchOf(dir: string): string | undefined {
+        try { const head = fs.readFileSync(path.join(dir, '.git', 'HEAD'), 'utf8').trim(); const m = /^ref: refs\/heads\/(.{1,80})$/.exec(head); return m ? m[1] : undefined; } catch { return undefined; }
+    }
+    private modified(dir: string): number {
+        let t = 0;
+        for (const f of ['.git/index', '.git/HEAD', '.git/FETCH_HEAD', '.git/logs/HEAD']) { try { t = Math.max(t, fs.statSync(path.join(dir, f)).mtimeMs); } catch { /* missing */ } }
+        return Math.round(t);
+    }
+
+    async createSample(): Promise<{ path: string }> {
+        fs.mkdirSync(this.homeFolder, { recursive: true, mode: 0o755 });
+        let dir = path.join(this.homeFolder, 'hello-omo');
+        for (let i = 2; fs.existsSync(dir) && !this.isSample(dir); i++) dir = path.join(this.homeFolder, `hello-omo-${i}`);
+        if (!fs.existsSync(dir)) {
+            fs.mkdirSync(dir);
+            for (const [name, text] of Object.entries(SAMPLE_FILES)) fs.writeFileSync(path.join(dir, name), text, { flag: 'wx' });
+            await this.run(['init', '-q'], dir).catch(() => undefined);
+            await this.run(['add', '-A'], dir).catch(() => undefined);
+            await this.run(['-c', 'user.name=Omo', '-c', 'user.email=omo@localhost', 'commit', '-q', '--no-verify', '-m', 'hello-omo: sample project'], dir).catch(() => undefined);
+        }
+        return { path: fs.realpathSync(dir) };
+    }
+    private isSample(dir: string): boolean { return fs.existsSync(path.join(dir, 'hello.py')); }
+
+    async clone(input: { url: string }): Promise<{ path: string }> {
+        const url = String(input?.url ?? '').trim();
+        if (!validCloneUrl(url)) throw new Error('Paste an https:// or git@ address of a Git repository (for example https://github.com/owner/repo).');
+        fs.mkdirSync(this.homeFolder, { recursive: true, mode: 0o755 });
+        const base = cloneName(url);
+        let dir = path.join(this.homeFolder, base);
+        for (let i = 2; fs.existsSync(dir); i++) dir = path.join(this.homeFolder, `${base}-${i}`);
+        try {
+            await this.run(['-c', 'core.hooksPath=/dev/null', '-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always', '-c', 'protocol.ssh.allow=always',
+                'clone', '--quiet', '--no-recurse-submodules', '--', url, dir], this.homeFolder, 180000);
+        } catch (error) {
+            fs.rmSync(dir, { recursive: true, force: true });
+            const text = String(error instanceof Error ? error.message : error);
+            throw new Error(/could not read Username|Authentication failed|Permission denied|terminal prompts disabled/i.test(text)
+                ? 'Git needs a login for this repository. Clone it once in a terminal, then use Open folder.'
+                : /not found|does not exist/i.test(text) ? 'That repository was not found. Check the address.'
+                    : `Clone failed: ${text.split('\n').filter(Boolean).slice(-1)[0] ?? 'unknown error'}`);
+        }
+        return { path: fs.realpathSync(dir) };
+    }
+
+    async claude(): Promise<ClaudeCommand> {
+        const pinned = this.env.OMO_SPATIAL_CLAUDE_BIN;
+        const candidates = [pinned, ...(this.env.PATH ?? '').split(path.delimiter).filter(d => path.isAbsolute(d)).map(d => path.join(d, 'claude')),
+            path.join(this.home, '.local', 'bin', 'claude'), path.join(this.home, '.claude', 'local', 'claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
+        for (const c of candidates) {
+            if (!c) continue;
+            try { if (fs.statSync(c).isFile()) { fs.accessSync(c, fs.constants.X_OK); return { path: c, hint: '' }; } } catch { /* next */ }
+        }
+        return { hint: 'Claude Code is not installed. Install it with: npm install -g @anthropic-ai/claude-code (then reopen this panel).' };
+    }
+
+    private run(args: string[], cwd: string, timeout = 30000): Promise<string> {
+        const env: NodeJS.ProcessEnv = { ...this.env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', SSH_ASKPASS: '', GIT_NO_LAZY_FETCH: '1',
+            GIT_SSH_COMMAND: 'ssh -oBatchMode=yes', GIT_CONFIG_NOSYSTEM: '1' };
+        return new Promise((resolve, reject) => execFile(this.git, args, { cwd, env, timeout, maxBuffer: 1 << 20 }, (err, stdout, stderr) => err ? reject(new Error(`${stderr || err.message}`)) : resolve(stdout)));
+    }
+}
+
+/** Only the four public methods reach the RPC peer (frozen, no prototype). */
+export function homeConnection(backend: OmoHomeService): OmoHomeService {
+    return Object.freeze(Object.assign(Object.create(null), {
+        describe: (input: { root?: string }) => backend.describe(input),
+        trustFor: (input: { root: string }) => backend.trustFor(input),
+        createSample: () => backend.createSample(),
+        clone: (input: { url: string }) => backend.clone(input),
+        claude: () => backend.claude()
+    }));
+}

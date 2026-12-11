@@ -130,7 +130,7 @@ async function runOne(n) {
         page.setDefaultTimeout(30000);
         page.on('pageerror', e => errors.push(String(e.message || e)));
         await page.evaluateOnNewDocument(() => {
-            try { localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.escLeaves', '1') /* r3: legacy flows leave a desk with Esc */; localStorage.setItem('omo.firstMinute', 'off') /* promise:onboarding: these drive the 3-step planner */; } catch {}
+            try { localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.home', 'off') /* ide-home: legacy flows start in the old onboarding */; localStorage.setItem('omo.escLeaves', '1') /* r3: legacy flows leave a desk with Esc */; localStorage.setItem('omo.firstMinute', 'off') /* promise:onboarding: these drive the 3-step planner */; } catch {}
             const trust = () => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Yes, I trust the authors')?.click();
             new MutationObserver(trust).observe(document, { childList: true, subtree: true });
         });
