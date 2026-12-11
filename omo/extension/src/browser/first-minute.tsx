@@ -72,6 +72,18 @@ export function FirstMinute(props: FirstMinuteProps): React.ReactElement {
     const alive = React.useRef(true);
     React.useEffect(() => () => { alive.current = false; }, []);
     React.useEffect(() => { const id = window.setTimeout(() => (scene === 'seed' ? seedBox.current : primary.current)?.focus(), 60); return () => window.clearTimeout(id); }, [scene, read]);
+    // r3 (persona C: the welcome says "or press Enter" but Enter did nothing when the focus was not on the button, e.g. after
+    // Theia's trust prompt): Enter starts from anywhere while the welcome shows. A focused button or field keeps its own Enter.
+    React.useEffect(() => {
+        if (scene !== 'welcome') return;
+        const key = (e: KeyboardEvent): void => {
+            const t = e.target as HTMLElement | null;
+            if (e.key !== 'Enter' || e.repeat || e.defaultPrevented || (t && /^(BUTTON|INPUT|TEXTAREA|SELECT|A)$/.test(t.tagName)) || t?.isContentEditable) return;
+            if (document.querySelector('.dialogOverlay, .theia-dialog-block')) return; // a Theia dialog owns Enter
+            e.preventDefault(); setScene('seed');
+        };
+        window.addEventListener('keydown', key, true); return () => window.removeEventListener('keydown', key, true);
+    }, [scene]);
 
     const preview = (w: WorldSpec): void => { setWorld(w); try { props.onPreview(w); } catch { /* the preview is best effort */ } };
 

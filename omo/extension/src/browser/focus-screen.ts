@@ -7,6 +7,8 @@ import { currentStations } from './world-stations'; // w2:runtime
 export const FOCUS_STATIONS: readonly TerminalWorkstation[] = ['terminal', 'terminal-2'];
 /** Same reach as clicking a monitor in the room. */
 export const FOCUS_REACH = 3.2;
+/** r3 quit reason 3 (persona C: F from the start spot did nothing): F also opens the nearest desk you face this far away. */
+export const FOCUS_VIEW_REACH = 16;
 // Desk monitor in desk-local space (room-scene desk()). Used only if the live mesh is not reachable.
 const DESK_SCREEN = { y: 1.99, z: -0.296, width: 1.58, height: 0.9 };
 
@@ -42,12 +44,12 @@ export function stationScreen(scene: RoomScene | undefined, canvas: HTMLCanvasEl
 }
 
 /** The desk monitor the player is closest to and roughly facing, within reach. */
-export function nearestStation(scene: RoomScene | undefined, canvas: HTMLCanvasElement | undefined, pose: PlayerPose, list: readonly TerminalWorkstation[] = FOCUS_STATIONS /* w2:runtime */): TerminalWorkstation | undefined {
+export function nearestStation(scene: RoomScene | undefined, canvas: HTMLCanvasElement | undefined, pose: PlayerPose, list: readonly TerminalWorkstation[] = FOCUS_STATIONS /* w2:runtime */, reach = FOCUS_REACH): TerminalWorkstation | undefined {
     let best: { station: TerminalWorkstation; score: number } | undefined;
     for (const station of list) {
         const screen = stationScreen(scene, canvas, station); if (!screen) continue;
         const dx = screen.center.x - pose.x, dz = screen.center.z - pose.z, distance = Math.hypot(dx, dz);
-        if (distance > FOCUS_REACH) continue;
+        if (distance > reach) continue;
         // Camera looks along -z rotated by yaw. Ignore screens behind the player.
         const facing = (-Math.sin(pose.yaw) * dx - Math.cos(pose.yaw) * dz) / (distance || 1);
         if (facing < 0.2) continue;

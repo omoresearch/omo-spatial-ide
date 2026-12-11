@@ -274,7 +274,7 @@ function AddTab(props: { build: BuildMode; world: WorldSpec }): React.ReactEleme
         {placingItem && <div className={`omo-wb-placing${s.ghostValid ? ' is-ok' : ' is-bad'}`} data-testid="builder-placing" role="status">
             <div className="omo-wb-placing-head">
                 <BuildGlyph name={placingItem.glyph} size={16} />
-                <span><strong>Placing {placingItem.title.toLowerCase()}</strong><small>{s.ghostValid ? 'Click the floor · R turns · Esc stops' : s.ghostReason || 'Aim at the floor'}</small></span>
+                <span><strong>Placing {placingItem.title.toLowerCase()}</strong><small>{s.ghostValid ? 'Click the floor · R turns · Esc stops' : /^Placed /.test(s.hint) ? s.hint : s.ghostReason || 'Aim at the floor'}</small></span>
                 <button type="button" className="omo-wb-secondary" onMouseDown={e => e.preventDefault()} onClick={() => build.selectTool()}>Stop</button>
             </div>
             {placing === 'agent-desk' && <div className="omo-wb-field"><span>Tabs</span>

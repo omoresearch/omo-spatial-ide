@@ -264,7 +264,7 @@ export class OmoWorldWidget extends ReactWidget {
     private omoRuntime(): RuntimeSnapshot {
         const now = Date.now();
         return { at: now, desks: this.stationList.map(info => { const st = this.deskState(info.id); return { id: info.id, name: info.name, phase: st.phase, activeTab: st.activeTabId,
-            tabs: (st.workspace?.tabs ?? []).map(t => ({ name: t.name, kind: t.kind, ...(t.kind === 'shell' ? {} : { status: mergeStatus(this.agentSignalPoller?.get(`${info.id}:${t.id}`) ?? [], now).status }) })) }; }),
+            tabs: (st.workspace?.tabs ?? []).map(t => ({ name: t.name, kind: t.kind, busy: t.busy, state: t.state /* r3 */, ...(t.kind === 'shell' ? {} : { status: mergeStatus(this.agentSignalPoller?.get(`${info.id}:${t.id}`) ?? [], now).status }) })) }; }),
             ...(this.webState.surface ? { web: { url: this.webState.surface.url, title: this.webState.surface.title } } : {}) };
     }
     private returnKey(): string { return `omo.return.v1:${this.project?.toString() ?? ''}`; }
@@ -400,6 +400,7 @@ export class OmoWorldWidget extends ReactWidget {
 
     @postConstruct()
     protected init(): void {
+        this.buildMode.settled = () => this.settlePreviewBuild(); // r3
         this.taskWorkspaceUiService=scopeTaskWorkspaceService(this.taskWorkspaceService,uri=>this.project?.toString()===uri&&(this.taskWorkspacesOpen||this.taskWorkflowOpen));
         this.id = OmoWorldWidget.ID; this.title.label = 'World'; this.title.caption = 'Omo · Your spatial workspace';
         this.title.closable = false; this.title.iconClass = 'codicon codicon-globe';
@@ -562,11 +563,20 @@ export class OmoWorldWidget extends ReactWidget {
         if (r.ok) { const a = store.apply(); if (!a.ok) this.error = a.error; else { this.feedback = `${room.label ?? room.id} added: 16 x 12 m. Ctrl+Z removes it.`; queueMicrotask(() => this.worldScene?.goFloor(room.id)); } } else this.error = r.error;
         this.closePalette(); this.update();
     }
+    /** r3: HQ floors own Ctrl+1..9 (the rail); without floors the keys go to desks. */
+    private worldHasFloors(): boolean { const w = this.currentWorldStore()?.world; return !!w && railEntries(w).length > 1; }
     private bindFloorKeys(): void { // HQ floors: Ctrl/Cmd+1..9 = rail entry n
         const key = (event: KeyboardEvent): void => {
             if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || !/^[0-9]$/.test(event.key)) return;
-            const w = this.currentWorldStore()?.world; const id = railKeyTarget(w ? railEntries(w) : [], event.key); /* space:rooms C: 0 = HQ, 1..9 = floors 1..9 */
-            if (!id) return; event.preventDefault(); event.stopImmediatePropagation(); this.worldScene?.goFloor(id);
+            const w = this.currentWorldStore()?.world, rail = w ? railEntries(w) : []; const id = railKeyTarget(rail, event.key); /* space:rooms C: 0 = HQ, 1..9 = floors 1..9 */
+            if (!id) {
+                // r3 quit reason 3 (persona C: "Ctrl+1 does nothing", the palette says Ctrl+1 = that desk): a world without
+                // floors goes to desk n while walking. Attached/typing keeps the focus lane's own Ctrl+n desk switch.
+                const c = this.focusMode.controls, n = Number(event.key), desk = rail.length > 1 ? undefined : this.stationList.find(s => s.slot === n);
+                if (!desk || !this.room || this.configuring || (c && (c.attached || c.typing))) return;
+                event.preventDefault(); event.stopImmediatePropagation(); this.closeWorkspacePanels(); this.chooseStation(desk.id); this.focusMode.attachTo(desk.id as TerminalWorkstation); return;
+            }
+            event.preventDefault(); event.stopImmediatePropagation(); this.worldScene?.goFloor(id);
         };
         window.addEventListener('keydown', key, true); this.toDispose.push({ dispose: () => window.removeEventListener('keydown', key, true) });
     }
@@ -623,6 +633,16 @@ export class OmoWorldWidget extends ReactWidget {
     };
     private buildFromData = (world: WorldSpec, source: string): void => { this.dataDialogOpen = false; this.proposeNewWorld(world, source); this.refocusWorld(); };
     /** One planner proposal that replaces the world. Build mode shows it; Apply keeps it, Discard drops it, Undo takes it back. */
+    /**
+     * r3 (persona E: "after Apply of a generated world, Build mode stays on: my first click on a far desk selects it for
+     * Move/Delete, and a stray Del would delete a desk"): build mode opened ONLY to show a whole-world preview closes again
+     * when that preview is applied or discarded. A user who was already building stays in build mode.
+     */
+    private buildForPreview = false;
+    private settlePreviewBuild(): void {
+        if (!this.buildForPreview || this.currentWorldStore()?.proposal) return;
+        this.buildForPreview = false; if (this.buildMode.active) this.buildMode.exit();
+    }
     private proposeNewWorld(target: WorldSpec, source: string, summary?: string): void {
         const store = this.currentWorldStore();
         if (!store) { this.error = 'Create your room first.'; this.update(); return; }
@@ -632,7 +652,7 @@ export class OmoWorldWidget extends ReactWidget {
         if (store.remoteActive && plan.ops.length > 64) { this.error = plan.notes[0] ?? 'This world is too big to send to a shared room at once.'; this.update(); return; }
         const result = store.propose({ source: 'template', summary: plan.summary, ops: plan.ops });
         if (!result.ok) { this.error = result.error; this.update(); return; }
-        if (!this.buildMode.active) this.buildMode.enter();
+        if (!this.buildMode.active) { this.buildMode.enter(); this.buildForPreview = true; } // r3: opened only for Apply/Discard
         this.error = ''; this.feedback = `${summary ? `${summary}. ` : ''}${plan.summary}. You see it first: Apply keeps it, Discard drops it, Ctrl+Z undoes it.`;
         this.update();
     }
@@ -655,7 +675,7 @@ export class OmoWorldWidget extends ReactWidget {
             { id: 'view-task-workspaces', group: 'Go to', label: 'Task workspaces', icon: 'split', disabled: !this.project, run: () => this.openTaskWorkspaces() },
             { id: 'view-code', group: 'Go to', label: 'Code', hint: 'Review project changes', icon: 'terminal', run: () => this.chooseView('code') });
         for (const info of this.stationList) out.push({ id: `desk-${info.id}`, group: 'Desks', label: info.name, hint: this.stations.locked(info.id) ? 'Locked' : 'Walk to its screen',
-            keys: info.slot <= 9 ? `Ctrl+${info.slot}` : undefined, icon: 'monitor',
+            keys: info.slot <= 9 && !this.worldHasFloors() ? `Ctrl+${info.slot}` : undefined, icon: 'monitor', // r3: with floors, Ctrl+n is the floor
             run: () => { this.closeWorkspacePanels(); this.chooseStation(info.id); this.focusMode.attachTo(info.id as TerminalWorkstation); } });
         if (ROOM_KITS[this.room?.kit ?? 'hermes-desk'].webWall) out.push({ id: 'desk-web', group: 'Desks', label: 'Web wall', icon: 'window', run: () => this.chooseStation('web') });
         out.push(
@@ -779,7 +799,9 @@ export class OmoWorldWidget extends ReactWidget {
             if (removed.includes(this.activeStation)) { const first = this.stationList[0]?.id; if (first) this.chooseStation(first); else { this.console = undefined; this.consoleState = RuntimeConsoleController.initial(); } }
             if (removed.includes(this.mirrorTarget)) { this.mirrorAttached = false; this.mirrorMonitor = undefined; this.worldScene?.setMirrorFrame(undefined); }
             for (const id of removed) delete this.consoleStates[id];
-            this.feedback = `${removed.length === 1 ? 'A desk was' : `${removed.length} desks were`} removed from this world. Their tabs keep running on this computer.`;
+            // r3 (persona E: "looks like I lost work"): say the work is safe first and how to get the desk back.
+            this.feedback = `${removed.length === 1 ? 'This world has one desk less' : `This world has ${removed.length} desks less`}. Nothing was lost: ${removed.length === 1 ? 'its terminal keeps' : 'their terminals keep'} running on this computer.`;
+            window.setTimeout(() => { if (/^This world has .* desks? less/.test(this.feedback)) { this.feedback = ''; this.update(); } }, 12000);
         }
     }
     /** Station the classic mirror follows (kept in stationLink.targetStationId; see syncMirrorLink). */
@@ -1337,7 +1359,7 @@ export class OmoWorldWidget extends ReactWidget {
                     {this.room && !this.configuring && !this.immersive.mode.active && <div className="omo-console-dock" onPointerDownCapture={()=>this.worldScene?.releaseTyping()}>
                         {this.dockPieces(taskSourceUri)}
                     </div>}
-                    <SceneView key={`${theme}:${layout}:${this.configuring ? this.draftKit : this.room?.kit ?? 'hermes-desk'}:${this.presetRevision}`} theme={theme} layout={layout} kit={this.configuring ? this.draftKit : this.room?.kit ?? 'hermes-desk'} camera={(this.configuring ? this.draftCamera : undefined) ?? this.room?.camera ?? CAMERA} onSelect={this.selectStation} onTextSelect={this.chooseStation} onCamera={this.cameraChanged} walk={!this.configuring} terminalFrames={this.monitors} webFrame={this.webState.frame} onInstance={scene=>{this.worldScene=scene;scene?.setBackdrop(this.firstMinuteShown()?'neutral':'world');/* promise:onboarding */this.drawStoredWorld(scene);/* w2:render */this.pushLinkedFrames();/* w2:runtime */scene?.setPeers(this.presenceState.snapshot?.members.filter(m=>m.id!==this.presenceState.snapshot?.selfId)??[]);scene?.setMirrorFrame(this.mirrorMonitor);if(this.codeReviewFrame)scene?.setCodeReview(this.codeReviewFrame);if(this.configuring&&!this.onboardingClassic&&this.onboardingWorld)scene?.setWorld(this.onboardingWorld);/* w2:onboard; t2:regress: not under the classic form */if(this.configuring&&this.onboardingClassic&&this.draftWorld)scene?.setWorld({...this.draftWorld,shell:{...this.draftWorld.shell,theme:this.draftTheme}});/* t3:polish2: Customise preview draws the template/imported world */}} onInput={this.terminalInput} onPaste={this.pasteInput} onScroll={this.worldScroll} onWebScroll={this.webScroll} onShortcut={this.monitorShortcut} onOpenLink={this.openTerminalLink} onPose={this.poseChanged} onMessage={text=>{this.feedback=text;this.update();}}>
+                    <SceneView key={`${theme}:${layout}:${this.configuring ? this.draftKit : this.room?.kit ?? 'hermes-desk'}:${this.presetRevision}`} theme={theme} layout={layout} kit={this.configuring ? this.draftKit : this.room?.kit ?? 'hermes-desk'} camera={(this.configuring ? this.draftCamera : undefined) ?? this.room?.camera ?? CAMERA} onSelect={this.selectStation} onTextSelect={this.chooseStation} onCamera={this.cameraChanged} walk={!this.configuring} terminalFrames={this.monitors} webFrame={this.webState.frame} onInstance={scene=>{this.worldScene=scene;scene?.setBackdrop(this.firstMinuteShown()?'neutral':'world');/* promise:onboarding */this.drawStoredWorld(scene);/* w2:render */this.pushLinkedFrames();/* w2:runtime */scene?.setPeers(this.presenceState.snapshot?.members.filter(m=>m.id!==this.presenceState.snapshot?.selfId)??[]);scene?.setMirrorFrame(this.mirrorMonitor);if(this.codeReviewFrame)scene?.setCodeReview(this.codeReviewFrame);if(this.configuring&&!this.onboardingClassic&&this.onboardingWorld)scene?.setWorld(this.onboardingWorld);/* w2:onboard; t2:regress: not under the classic form */if(this.configuring&&this.onboardingClassic&&this.draftWorld)scene?.setWorld({...this.draftWorld,shell:{...this.draftWorld.shell,theme:this.draftTheme}});/* t3:polish2: Customise preview draws the template/imported world */}} onInput={this.terminalInput} onPaste={this.pasteInput} onScroll={this.worldScroll} onWebScroll={this.webScroll} onShortcut={this.monitorShortcut} onOpenLink={this.openTerminalLink} onPose={this.poseChanged} onMessage={text=>{this.feedback=text;this.update();/* r3 (persona E): a scene hint ("Walk closer…") clears itself */window.setTimeout(()=>{if(this.feedback===text){this.feedback='';this.update();}},7000);}}>
                         {/* omo immersive lane (mount hook); world-ui: immersive shows the top bar (main level), not the launch buttons */}{this.room && !this.configuring && !this.immersive.mode.active
                             && <><BuildToggle build={this.buildMode}/>{/* w2:build */}<button type="button" className="omo-immersive-launch" data-testid="immersive-launch" title="Immersive world (G)" onMouseDown={event => event.preventDefault()} onClick={this.toggleImmersiveButton}>
                                 <Icon name="expand" size={14} />Immersive world <kbd>G</kbd></button></>}
