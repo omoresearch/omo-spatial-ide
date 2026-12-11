@@ -21,8 +21,19 @@ import '../../src/browser/git-review.css';
 import { OmoRemoteRoomService, OMO_REMOTE_ROOM_PATH } from '../common/remote-room-protocol'; // w2:mp-client
 import { OmoLocalPresenceService, RoutedPresenceService } from './remote-room-controller'; // w2:mp-client
 import '../../src/browser/remote-room.css'; // w2:mp-client
+// --- ide-home: start in your project, seated at a familiar IDE layout ---
+import { OmoHomeService, OMO_HOME_PATH } from '../common/home-protocol';
+import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
+import { OmoWorkspaceTrustService } from './home-trust';
+import { OmoSeatService } from './seat-service';
+import { OmoClaudeLauncher, OmoClaudePanel } from './claude-panel';
+import { OmoHomeContribution } from './home-contribution';
+import { CommandContribution } from '@theia/core/lib/common/command';
+import { MenuContribution } from '@theia/core/lib/common/menu';
+import { KeybindingContribution } from '@theia/core/lib/browser/keybinding';
+import '../../src/browser/claude-panel.css';
 
-export default new ContainerModule(bind => {
+export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(OmoRuntimeService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoRuntimeService>(ctx.container, OMO_RUNTIME_PATH)).inSingletonScope();
     bind(OmoWebService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoWebService>(ctx.container, OMO_WEB_PATH)).inSingletonScope();
     // w2:mp-client: OmoPresenceService is now the ROUTED service (local room-presence or remote room), so
@@ -43,5 +54,14 @@ export default new ContainerModule(bind => {
     bind(WidgetFactory).toDynamicValue(context => ({ id: OmoWorldWidget.ID,
         createWidget: () => context.container.get(OmoWorldWidget) })).inSingletonScope();
     bindViewContribution(bind, OmoWorldContribution);
+    // ide-home
+    bind(OmoHomeService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoHomeService>(ctx.container, OMO_HOME_PATH)).inSingletonScope();
+    rebind(WorkspaceTrustService).to(OmoWorkspaceTrustService).inSingletonScope();
+    bind(OmoSeatService).toSelf().inSingletonScope();
+    bind(OmoClaudeLauncher).toSelf().inSingletonScope();
+    bind(WidgetFactory).toDynamicValue(ctx => ({ id: OmoClaudeLauncher.ID, createWidget: () => ctx.container.get(OmoClaudeLauncher) })).inSingletonScope();
+    bind(OmoClaudePanel).toSelf().inSingletonScope();
+    bind(OmoHomeContribution).toSelf().inSingletonScope();
+    for (const id of [CommandContribution, KeybindingContribution, MenuContribution, FrontendApplicationContribution]) bind(id).toService(OmoHomeContribution);
     bind(FrontendApplicationContribution).toService(OmoWorldContribution);
 });

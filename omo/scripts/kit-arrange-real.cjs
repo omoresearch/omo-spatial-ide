@@ -61,7 +61,7 @@ const VIEWS = { spawn: undefined, lounge: { x: -1.0, z: 4.3, yaw: -0.95, pitch: 
         const page = await browser.newPage(); page.setDefaultTimeout(60000);
         page.on('pageerror', e => errors.push(String(e.message || e)));
         await page.evaluateOnNewDocument(() => {
-            try { localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.escLeaves', '1') /* r3: legacy flows leave a desk with Esc */; localStorage.setItem('omo.focus.clickAttach', 'false'); localStorage.setItem('omo.firstMinute', 'off'); } catch {}
+            try { localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.home', 'off') /* ide-home: legacy flows start in the old onboarding */; localStorage.setItem('omo.escLeaves', '1') /* r3: legacy flows leave a desk with Esc */; localStorage.setItem('omo.focus.clickAttach', 'false'); localStorage.setItem('omo.firstMinute', 'off'); } catch {}
             new MutationObserver(() => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Yes, I trust the authors')?.click()).observe(document, { childList: true, subtree: true });
         });
         const data = k => page.$eval(CANVAS, (c, k) => c.dataset[k], k);

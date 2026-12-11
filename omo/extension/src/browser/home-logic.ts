@@ -1,0 +1,58 @@
+/**
+ * ide-home — pure decisions for "feel like home" (no Theia imports; unit-tested in extension/test/ide-home.test.cjs).
+ *
+ *   home    the app opened on Omo's own default folder: show the home screen (open / clone / sample / your projects)
+ *   reopen  the same, but this device remembers a last project: open it straight away, like an IDE
+ *   seat    a real project is open: make sure it has a room (the starter penthouse, no wizard) and seat the
+ *           person at desk 1 with the normal IDE layout (files, editor, terminal, Claude) and the world behind it
+ *   legacy  the opt-out (omo.home = off, set by the older real-app drivers): the old first-run flow
+ */
+import type { WorldSpec } from '../common/world-model';
+import { placePose } from '../common/omo-agent';
+
+export const HOME_PREF = 'omo.home';
+export const LAST_PROJECT_KEY = 'omo.home.last';
+/** sessionStorage: the person asked for the home screen in this window; do not bounce them back to the last project. */
+export const SKIP_REOPEN_KEY = 'omo.home.skipReopen';
+export const SEATED_BODY_CLASS = 'omo-seated';
+export const STAND_UP_KEY = 'alt+shift+d';
+
+type Store = Pick<Storage, 'getItem'> | undefined;
+
+export function homeEnabled(storage: Store): boolean { try { return storage?.getItem(HOME_PREF) !== 'off'; } catch { return true; } }
+
+export type HomeDecision = 'home' | 'reopen' | 'seat' | 'legacy';
+export function decideHome(input: { enabled: boolean; isHome: boolean; hasRoom: boolean; lastProject?: string; currentProject?: string; skipReopen: boolean }): HomeDecision {
+    if (!input.enabled) return 'legacy';
+    if (input.isHome) {
+        // A person who already built a world in the default folder keeps it (older installs): no home screen over it.
+        if (input.hasRoom) return 'legacy';
+        if (input.lastProject && input.lastProject !== input.currentProject && !input.skipReopen) return 'reopen';
+        return 'home';
+    }
+    return 'seat';
+}
+
+/** The file to open first in a project the person has not opened here before: its README, else a main/index file. */
+export function pickStartFile(names: readonly string[]): string | undefined {
+    const lower = new Map(names.map(n => [n.toLowerCase(), n]));
+    for (const want of ['readme.md', 'readme', 'readme.txt', 'readme.rst']) if (lower.has(want)) return lower.get(want);
+    const code = names.filter(n => /^(main|index|app|hello)\.(py|js|ts|go|rs|rb|java|c|cpp)$/i.test(n));
+    if (code.length) return code[0];
+    return names.find(n => /\.(py|js|ts|go|rs|rb|java|c|cpp|md)$/i.test(n));
+}
+
+/** Where you sit: the stand spot of the world's first desk, looking at its screens (undefined: keep the spawn). */
+export function seatPose(world: WorldSpec | undefined): { x: number; z: number; yaw: number; pitch: number } | undefined {
+    if (!world) return undefined;
+    const desk = world.entities.find(e => e.kind === 'station');
+    if (!desk) return undefined;
+    const p = placePose(desk, world);
+    return { x: p.x, z: p.z, yaw: p.yaw, pitch: -0.08 };
+}
+
+/** "~/code/tiny-notes" for the home screen list. */
+export function shortPath(full: string, home: string | undefined): string {
+    if (home && (full === home || full.startsWith(home.endsWith('/') ? home : `${home}/`))) return `~${full.slice(home.replace(/\/+$/, '').length)}`;
+    return full;
+}
