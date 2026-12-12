@@ -16,6 +16,7 @@ import { TerminalService } from '@theia/terminal/lib/browser/base/terminal-servi
 import type { TerminalWidget } from '@theia/terminal/lib/browser/base/terminal-widget';
 import type { ClaudeCommand } from '../common/home-protocol';
 import { OmoHomeService } from '../common/home-protocol';
+import { claudePanelWidth } from './home-logic';
 
 export const CLAUDE_LAUNCHER_ID = 'omo-claude';
 export const CLAUDE_TERMINAL_ID = 'omo-claude-session';
@@ -29,6 +30,7 @@ export class OmoClaudeLauncher extends ReactWidget {
     private claude?: ClaudeCommand;
     private text = '';
     private starting = false;
+    private empty = false;
     private readonly box = React.createRef<HTMLTextAreaElement>();
 
     @postConstruct()
@@ -44,11 +46,12 @@ export class OmoClaudeLauncher extends ReactWidget {
     }
     protected override onActivateRequest(msg: Message): void { super.onActivateRequest(msg); this.box.current?.focus(); }
     setStarting(on: boolean): void { this.starting = on; this.update(); }
+    setEmpty(on: boolean): void { this.empty = on; this.update(); }
 
     protected render(): React.ReactNode {
         const missing = this.claude && !this.claude.path;
         const project = this.workspace.tryGetRoots()[0]?.resource.path.base ?? 'this project';
-        const send = (): void => { if (!missing && !this.starting) this.onAsk(this.text.trim()); };
+        const send = (): void => { const q = this.text.trim(); if (missing || this.starting) return; if (!q) { this.box.current?.focus(); this.setEmpty(true); return; } this.onAsk(q); };
         return <div className="omo-claude" data-testid="claude-launcher" data-installed={this.claude ? String(!missing) : undefined}>
             <p className="omo-claude-head">Claude Code, working in <b>{project}</b></p>
             {missing
@@ -56,9 +59,10 @@ export class OmoClaudeLauncher extends ReactWidget {
                 : <>
                     <label className="omo-claude-label" htmlFor="omo-claude-ask">Ask anything about this project, or what to change</label>
                     <textarea id="omo-claude-ask" ref={this.box} data-testid="claude-ask" rows={4} placeholder="What does this project do?"
-                        value={this.text} disabled={this.starting}
-                        onChange={e => { this.text = e.target.value; this.update(); }}
+                        value={this.text} disabled={this.starting} aria-invalid={this.empty || undefined}
+                        onChange={e => { this.text = e.target.value; this.empty = false; this.update(); }}
                         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
+                    {this.empty && <p className="omo-claude-empty" data-testid="claude-empty" role="status">Type your question here first, then press Enter.</p>}
                     <div className="omo-claude-row">
                         <button type="button" className="theia-button main" data-testid="claude-ask-go" disabled={this.starting} onClick={send}>Ask Claude</button>
                         <span>Enter to ask</span>
@@ -113,6 +117,7 @@ export class OmoClaudePanel {
             this.shell.addWidget(widget, { area: 'right', rank: 100 });
             if (this.launcher.isAttached) this.launcher.close();
             await this.shell.activateWidget(widget.id);
+            this.shell.resize(claudePanelWidth(window.innerWidth), 'right');
         } finally { this.launcher.setStarting(false); }
     }
 }

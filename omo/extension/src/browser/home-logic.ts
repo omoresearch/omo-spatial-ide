@@ -51,6 +51,11 @@ export function seatPose(world: WorldSpec | undefined): { x: number; z: number; 
     return { x: p.x, z: p.z, yaw: p.yaw, pitch: -0.08 };
 }
 
+/** Right-panel width once Claude Code runs there: room for its answers (~70 columns), never more than half the window. */
+export function claudePanelWidth(windowWidth: number): number {
+    return Math.round(Math.min(640, windowWidth / 2, Math.max(480, windowWidth * 7 / 18)));
+}
+
 /** "~/code/tiny-notes" for the home screen list. */
 export function shortPath(full: string, home: string | undefined): string {
     if (home && (full === home || full.startsWith(home.endsWith('/') ? home : `${home}/`))) return `~${full.slice(home.replace(/\/+$/, '').length)}`;

@@ -18,3 +18,5 @@
 .omo-claude-row span { color: var(--theia-descriptionForeground); font-size: 11.5px; white-space: nowrap; }
 .omo-claude-note, .omo-claude-missing { margin: 0; color: var(--theia-descriptionForeground); font-size: 12px; line-height: 1.45; }
 .omo-claude-missing { color: var(--theia-editorWarning-foreground, #e5c07b); }
+.omo-claude-empty { margin: -4px 0 0; color: var(--theia-editorWarning-foreground, #e5c07b); font-size: 12px; }
+.omo-claude textarea[aria-invalid="true"] { border-color: var(--theia-editorWarning-foreground, #e5c07b); }
