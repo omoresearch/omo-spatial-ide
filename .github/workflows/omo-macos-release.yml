@@ -82,9 +82,16 @@ jobs:
           echo "DIST=$RUNNER_TEMP/omo-dist" >> "$GITHUB_ENV"
       - name: Install macOS prerequisites (tmux, bash, SVG renderer for the icon)
         if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
         run: |
-          brew install tmux bash librsvg
-          tmux -V; bash --version | head -1; node --version; python3 --version; rsvg-convert --version
+          brew install tmux bash
+          # librsvg has no bottles on the Intel runner: brew builds ~38 formulae (python, glib, ...) from source for over
+          # an hour. It is only the icon renderer; build-icon.sh falls back to qlmanage, which ships with macOS.
+          if [ "$(uname -m)" = arm64 ]; then brew install librsvg; fi
+          tmux -V; bash --version | head -1; node --version; python3 --version; rsvg-convert --version || echo "icon: qlmanage fallback"
       - name: Install Linux prerequisites (SVG renderer for the icon; no system tmux)
         # tmux is removed on purpose: the Linux packages must work with their bundled tmux.
         if: runner.os == 'Linux'
