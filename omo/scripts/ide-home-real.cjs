@@ -113,7 +113,11 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
         await page.keyboard.down('Control'); await page.keyboard.press('KeyS'); await page.keyboard.up('Control'); await pause(1500);
         const saved = fs.readFileSync(path.join(project, 'notes.py'), 'utf8');
         check('3 edit + Ctrl+S in the editor changes the file on disk', saved.includes('print("home")'), saved);
-        await page.click('#theia-bottom-content-panel .xterm'); await pause(400);
+        // first-5-minutes f-n1/f-n2: a click on the terminal panel left the keys in the editor. A DOM click on the terminal's
+        // outer element (not xterm's textarea) must give the terminal the keys; the shell command must not land in the file.
+        await page.$eval('#theia-bottom-content-panel .xterm', e => e.click()); await pause(400);
+        check('3 a click on the terminal panel gives it the keys', await page.evaluate(() => !!document.activeElement?.closest('#theia-bottom-content-panel')),
+            await page.evaluate(() => `${document.activeElement?.tagName}.${String(document.activeElement?.className).slice(0, 40)}`));
         await page.keyboard.type('python3 notes.py > ran.txt', { delay: 20 }); await page.keyboard.press('Enter');
         for (let i = 0; i < 40 && !fs.existsSync(path.join(project, 'ran.txt')); i++) await pause(250); await pause(500);
         const ran = fs.existsSync(path.join(project, 'ran.txt')) ? fs.readFileSync(path.join(project, 'ran.txt'), 'utf8') : '';

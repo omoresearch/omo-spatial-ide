@@ -39,7 +39,20 @@ export class OmoSeatService {
     readonly onDidChange = this.changed.event;
 
     @postConstruct()
-    protected init(): void { this.paintStatus(); }
+    protected init(): void {
+        this.paintStatus();
+        // Seated, a click anywhere in a terminal or editor panel gives that panel the keys, as in VS Code (also on the
+        // panel's padding, and for clicks that do not reach xterm's own textarea). Without it, a click on the terminal
+        // could leave the keys in the editor, and a shell command was typed into source code (first-5-minutes, 6 of 9 runs).
+        document.addEventListener('click', e => {
+            if (!this._seated || !(e.target instanceof Element)) return;
+            const panel = e.target.closest('#theia-bottom-content-panel, #theia-main-content-panel');
+            if (!panel) return;
+            const area = panel.id === 'theia-bottom-content-panel' ? 'bottom' : 'main';
+            const widget = this.shell.getWidgets(area).find(w => w.isVisible && w.node.contains(e.target as Node));
+            if (widget && !widget.node.contains(document.activeElement)) void this.shell.activateWidget(widget.id);
+        });
+    }
 
     get seated(): boolean { return this._seated; }
     /** A real project is open and its room exists (set by the World widget). */

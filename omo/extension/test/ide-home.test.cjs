@@ -36,6 +36,11 @@ test('pickCodeFile: the main code file to land in (not a test), README stays as 
 });
 
 test('pickStartFile: README first, else a main file', () => {
+    // first-5-minutes f-n1/f-n2: a click on the terminal left the keys in the editor; seated, a click gives the panel the keys.
+    const seat = fs.readFileSync(path.join(__dirname, '../src/browser/seat-service.ts'), 'utf8');
+    assert.match(seat, /e\.target\.closest\('#theia-bottom-content-panel, #theia-main-content-panel'\)/);
+    assert.match(seat, /if \(widget && !widget\.node\.contains\(document\.activeElement\)\) void this\.shell\.activateWidget\(widget\.id\)/, 'only when the keys are not already there');
+    assert.match(seat, /if \(!this\._seated \|\| /, 'seated only');
     assert.equal(logic.pickStartFile(['notes.py', 'README.md', '.gitignore']), 'README.md');
     assert.equal(logic.pickStartFile(['setup.cfg', 'main.go']), 'main.go');
     assert.equal(logic.pickStartFile(['a.txt', 'tool.py']), 'tool.py');
