@@ -90,11 +90,13 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
             const c = document.querySelector(C), r = c?.getBoundingClientRect(), cs = c && getComputedStyle(c.closest('.omo-world-widget'));
             const files = [...document.querySelectorAll('#theia-left-content-panel .theia-TreeNode')].map(n => n.textContent.trim());
             return { files, editor: document.querySelector('#theia-main-content-panel .lm-TabBar-tab.lm-mod-current')?.textContent?.trim(), terminal: vis('#theia-bottom-content-panel .xterm'),
+                tabs: [...document.querySelectorAll('#theia-main-content-panel .lm-TabBar-tab')].map(t => t.textContent.trim()), editorFocus: !!document.activeElement?.closest('.monaco-editor') && !!document.activeElement?.closest('#theia-main-content-panel'), active: `${document.activeElement?.tagName}.${String(document.activeElement?.className).slice(0, 40)} @ ${document.activeElement?.closest('[id]')?.id?.slice(0, 40)}`,
                 claude: vis('[data-testid="claude-launcher"]'), canvas: r ? [Math.round(r.width), Math.round(r.height)] : null, z: cs?.zIndex, pe: cs?.pointerEvents,
                 wizard: !!document.querySelector('[data-testid="first-minute"]'), status: document.querySelector('#theia-statusBar')?.innerText ?? '', world: c?.dataset.worldName };
         }, CANVAS);
         check('2 seated: the file tree shows the project files', lay.files.includes('notes.py') && lay.files.includes('README.md'), lay.files);
-        check('2 seated: README is open in the editor', /README\.md/.test(lay.editor ?? ''), lay.editor);
+        check('2 seated: you land in the code file (notes.py active), README open beside it', /notes\.py/.test(lay.editor ?? '') && lay.tabs.some(t => /README\.md/.test(t)), { editor: lay.editor, tabs: lay.tabs });
+        check('2 seated: the keys go to the editor (type straight away)', lay.editorFocus, lay.active);
         check('2 seated: a terminal is open at the bottom', lay.terminal);
         check('2 seated: the Claude panel is on the right', lay.claude);
         check('2 seated: the world draws behind the workbench (full window, behind, no input)', lay.canvas && lay.canvas[0] >= 1400 && lay.z === '-1' && lay.pe === 'none', lay);

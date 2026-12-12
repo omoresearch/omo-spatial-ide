@@ -14,7 +14,7 @@ import type { FileService } from '@theia/filesystem/lib/browser/file-service';
 import type { EditorManager } from '@theia/editor/lib/browser/editor-manager';
 import type { HomeInfo, OmoHomeService } from '../common/home-protocol';
 import type { WorldSpec } from '../common/world-model';
-import { decideHome, homeEnabled, LAST_PROJECT_KEY, pickStartFile, seatPose, SKIP_REOPEN_KEY } from './home-logic';
+import { decideHome, homeEnabled, LAST_PROJECT_KEY, pickCodeFile, pickStartFile, seatPose, SKIP_REOPEN_KEY } from './home-logic';
 import type { HomeScreenProps } from './home-screen';
 import type { OmoSeatService } from './seat-service';
 import type { OmoClaudePanel } from './claude-panel';
@@ -42,6 +42,25 @@ export interface HomeDeps {
 
 function local(): Storage | undefined { try { return window.localStorage; } catch { return undefined; } }
 function session(): Storage | undefined { try { return window.sessionStorage; } catch { return undefined; } }
+
+/**
+ * For the first seconds after seating, keys belong to the code you landed in: when focus falls to <body> (Theia's
+ * one-time trust dialog closing, a panel re-attaching), give it back to that editor. A person's own click always lands
+ * on a real element, never <body>, so it is never overridden. Stops after 15 s or once the person typed anywhere.
+ */
+function keepKeysIn(editor: { activate?: () => void; editor?: { focus(): void }; isDisposed?: boolean }): void {
+    const focus = (): void => { try { if (!editor.isDisposed) editor.editor?.focus(); } catch { /* gone */ } };
+    focus();
+    let typed = false;
+    const onKey = (): void => { typed = true; };
+    const timer = window.setInterval(() => {
+        if (typed) return;
+        const a = document.activeElement;
+        if (!a || a === document.body) focus();
+    }, 150);
+    document.addEventListener('keydown', onKey, true);
+    window.setTimeout(() => { window.clearInterval(timer); document.removeEventListener('keydown', onKey, true); }, 15000);
+}
 
 export class HomeController {
     /** 'pending' until start() decided; then the decision. */
@@ -86,18 +105,25 @@ export class HomeController {
         const pose = seatPose(this.host.world());
         if (pose) this.host.placeAt(pose);
         if (this.deps.seat.preferSeated) { this.deps.seat.sit(false); void this.openStartFile(); }
-        void this.deps.claude?.reveal(false);
+        else void this.deps.claude?.reveal(false);
     }
 
     private async openStartFile(): Promise<void> {
         const root = this.host.project();
         if (!root) return;
+        await this.deps.seat.deskReady.catch(() => undefined); // files / terminal / Claude first, then the keys go to the code
         try {
             if (this.deps.editors.all.length) return;
             const stat = await this.deps.files.resolve(root);
             const names = (stat.children ?? []).filter(c => c.isFile).map(c => c.name);
             const pick = pickStartFile(names);
-            if (pick) await this.deps.editors.open(root.resolve(pick), { mode: 'activate' });
+            const code = pickCodeFile(names);
+            // README as context in a second tab; you land in the code with the cursor in it (first-5-minutes: every
+            // newcomer's first job was finding and opening the code file).
+            if (pick && pick !== code) await this.deps.editors.open(root.resolve(pick), { mode: 'open' });
+            const landed = code ? await this.deps.editors.open(root.resolve(code), { mode: 'activate' })
+                : pick ? await this.deps.editors.open(root.resolve(pick), { mode: 'activate' }) : undefined;
+            if (landed) keepKeysIn(landed);
         } catch { /* nothing to open */ }
     }
 
