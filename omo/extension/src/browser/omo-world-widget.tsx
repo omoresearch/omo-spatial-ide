@@ -95,6 +95,13 @@ import { OnboardingWorldSink, saveOnboardingWorld, readLocalWorld } from './onbo
 import { v1RoomFor } from './onboarding-planner';
 import { FirstMinute, firstMinuteEnabled } from './first-minute'; // promise:onboarding
 import { MindImportService } from '../common/mind-import-protocol'; // promise:onboarding
+import { OmoHomeService } from '../common/home-protocol'; // ide-home
+import { HomeController } from './home-controller'; // ide-home
+import { HomeScreen } from './home-screen'; // ide-home
+import { OmoSeatService } from './seat-service'; // ide-home
+import { OmoClaudePanel } from './claude-panel'; // ide-home
+import { starterWorld } from './starter-world'; // ide-home
+import { HOME_SHOW_EVENT } from './home-contribution'; // ide-home
 import { classifyDesks, setDeskPriority } from './desk-activity'; // w3:perf
 import { SharedPointerController, PointerScene } from './shared-pointer-controller'; // promise:share
 import { PRESENCE_COLOUR_HEX } from '../common/presence-protocol'; // promise:share
@@ -205,7 +212,27 @@ export class OmoWorldWidget extends ReactWidget {
     // promise:onboarding — the first minute (welcome -> your mind's home -> bring your mind -> ready) on a true first run.
     @inject(MindImportService) @optional() protected readonly mindImport?: MindImportService;
     private firstMinuteDone = false;
-    private firstMinuteShown(): boolean { return this.configuring && !this.room && !this.firstMinuteDone && !this.onboardingClassic && !this.savedOnboardingWorld() && firstMinuteEnabled(safeStorage()); }
+    // --- ide-home: start in your project (home screen / seated at desk 1). See home-controller.ts. ---
+    @inject(OmoHomeService) @optional() protected readonly homeService?: OmoHomeService;
+    @inject(OmoSeatService) protected readonly seat!: OmoSeatService;
+    @inject(OmoClaudePanel) @optional() protected readonly claudePanel?: OmoClaudePanel;
+    private home?: HomeController;
+    private homeController(): HomeController {
+        return this.home ??= new HomeController({
+            project: () => this.project, hasRoom: () => !!this.room, world: () => this.currentWorldStore()?.world ?? this.savedWorld(),
+            createStarterRoom: async () => { if (this.room || !this.project) return; const w = starterWorld(this.draftName || this.project.path.base); if (w) await this.onboardingCreate(w); else this.createRoom(); this.feedback = ''; this.update(); },
+            placeAt: pose => { // the scene and its world load after the room: retry for a few seconds, then place once
+                let tries = 0; const go = (): void => { const c = adminSceneControls(this.worldScene), canvas = this.node.querySelector<HTMLCanvasElement>('canvas[data-testid="omo-world-canvas"]');
+                    if (c && canvas?.dataset.worldName) { if (canvas.dataset.styleKit) { canvas.dataset.seatPose = 'kit-arrival'; return; } /* a kit's arrival is already the seat behind the desk row, facing the view */
+                        c.pose = { ...c.pose, ...pose }; this.worldScene?.invalidate(); canvas.dataset.seatPose = `${pose.x.toFixed(2)},${pose.z.toFixed(2)}`; return; }
+                    if (++tries < 60 && !this.isDisposed) window.setTimeout(go, 200); }; go(); },
+            update: () => this.update()
+        }, { service: this.homeService, workspace: this.workspace, dialogs: this.dialogs, files: this.files, editors: this.editors, seat: this.seat, claude: this.claudePanel });
+    }
+    /** ide-home: the open-project home screen or seating decided the first run; the old first-run screens stay away. */
+    private homeOwnsFirstRun(): boolean { return this.homeController().suppressOnboarding; }
+    // --- end ide-home ---
+    private firstMinuteShown(): boolean { return this.configuring && !this.room && !this.homeOwnsFirstRun() /* ide-home */ && !this.firstMinuteDone && !this.onboardingClassic && !this.savedOnboardingWorld() && firstMinuteEnabled(safeStorage()); }
     private onboardingSaved?: { key: string; world?: WorldSpec };
     private savedOnboardingWorld(): WorldSpec | undefined {
         if (!this.project) return undefined;
@@ -509,6 +536,10 @@ export class OmoWorldWidget extends ReactWidget {
         this.toDispose.push({ dispose: () => { this.stations.dispose(); this.console = undefined; void this.web?.dispose(); this.web = undefined; } });
         this.toDispose.push(this.workspace.onWorkspaceChanged(roots => this.projectChanged(roots[0]?.resource)));
         this.initialize().catch(error => { this.error = String(error); this.initialized = true; this.update(); });
+        // ide-home: File → Open Project (Omo home) / palette "Omo: Open project…" brings the home screen back.
+        const showHome = (): void => { this.seat.setAvailable(false); this.homeController().showHome(); };
+        window.addEventListener(HOME_SHOW_EVENT, showHome);
+        this.toDispose.push({ dispose: () => { window.removeEventListener(HOME_SHOW_EVENT, showHome); this.seat.setAvailable(false); } });
     }
     // --- omo immersive lane: engaged only while this widget shows a saved room (never during setup). ---
     private syncImmersive(): void { this.immersive.mode.setEngaged(!this.isDisposed && this.isVisible && this.initialized && !!this.room && !this.configuring); }
@@ -699,6 +730,8 @@ export class OmoWorldWidget extends ReactWidget {
         const v = this.voiceHub?.state, voiceOn = v?.voice.phase === 'on';
         out.push(
             { id: 'view-world', group: 'Go to', label: 'World', icon: 'walk', run: () => this.chooseView('world') },
+            ...(this.seat.available ? [{ id: 'sit-at-desk', group: 'Go to', label: 'Sit at my desk (IDE layout)', hint: 'Alt+Shift+D', icon: 'monitor' as const, run: () => { this.closePalette(); this.seat.sit(); } }] : []), // ide-home
+            { id: 'open-project', group: 'Go to', label: 'Open project…', hint: 'Open folder, clone or sample', icon: 'monitor', run: () => { this.closePalette(); window.dispatchEvent(new CustomEvent(HOME_SHOW_EVENT)); } }, // ide-home
             { id: 'view-tasks', group: 'Go to', label: 'Tasks', hint: 'Task overview', icon: 'check', run: () => this.chooseView('tasks') },
             { id: 'view-task-workspaces', group: 'Go to', label: 'Task workspaces', icon: 'split', disabled: !this.project, run: () => this.openTaskWorkspaces() },
             { id: 'view-code', group: 'Go to', label: 'Code', hint: 'Review project changes', icon: 'terminal', run: () => this.chooseView('code') });
@@ -796,6 +829,7 @@ export class OmoWorldWidget extends ReactWidget {
         // Reconnect a workspace this room already opened. Never starts anything new.
         if (this.room) this.stations.reconnectSaved(this.bindingContext());
         if (this.room) { this.readReturnBase(); this.settleSince(); this.reopenOwnPage(); } // promise-agent
+        void this.homeController().start(); // ide-home
     }
     // --- w2:runtime: world-driven stations ---
     private bindingContext(): { projectUri: string; roomName: string; personal?: PresenceJoin } | undefined {
@@ -1327,7 +1361,9 @@ export class OmoWorldWidget extends ReactWidget {
         this.worldScene?.setBackdrop(this.firstMinuteShown() ? 'neutral' : 'world'); // promise:onboarding — no city behind the first minute (idempotent)
         const layout = this.configuring ? this.draftLayout : this.room?.layout ?? 'classic';
         const taskSourceUri=this.project?.toString();
-        return <main className={`omo-root omo-${theme}`} data-testid="omo-world" data-web-url={this.webState.surface?.url ?? ''} data-project-uri={this.project?.toString()||''} data-configured={this.room ? 'true' : 'false'} data-active-station={this.activeMode} data-immersive={String(this.immersive.mode.active)} data-first-minute={this.firstMinuteShown() ? 'true' : undefined}>
+        const home = this.homeController(); // ide-home
+        return <main className={`omo-root omo-${theme}`} data-home={home.phase} /* ide-home */ data-testid="omo-world" data-web-url={this.webState.surface?.url ?? ''} data-project-uri={this.project?.toString()||''} data-configured={this.room ? 'true' : 'false'} data-active-station={this.activeMode} data-immersive={String(this.immersive.mode.active)} data-first-minute={this.firstMinuteShown() ? 'true' : undefined}>
+            {/* ide-home (mount hook): the open-project home screen */}{home.homeShown && <HomeScreen {...home.homeProps()} />}
             {/* world-ui (mount hook): immersive = the ONE slim floating top bar, ⌘K palette and settings sheet. */}
             {this.room && !this.configuring && this.immersive.mode.active && <WorldTopBar roomName={this.shownWorldName()} view={this.worldView} presence={this.presenceState} hud={this.hudHub} voice={this.voiceHub}
                 error={this.error} onView={this.chooseView} onShare={() => this.openSheet('share')} onPalette={this.openPalette} onSettings={() => this.openSheet('room')}/>}
@@ -1348,7 +1384,7 @@ export class OmoWorldWidget extends ReactWidget {
                 {/* w2:onboard (mount hook): new 3-step flow; the classic form below stays reachable via "Room settings" */}
                 {this.firstMinuteShown() && <FirstMinute initialName={this.draftName} projectPath={this.project?.path.toString()} busy={this.busy || this.presetLoading} mind={this.mindImport}
                     onPreview={this.onboardingPreview} onCreate={this.onboardingCreate} onChooseProject={this.chooseProject} onManual={() => { this.firstMinuteDone = true; this.update(); }}/>}{/* promise:onboarding */}
-                {this.configuring && !this.onboardingClassic && !this.firstMinuteShown() && <OnboardingFlow key={`${this.project?.toString() ?? ''}:${this.onboardingEpoch}`} initialName={this.draftName} initialTheme={this.draftTheme}
+                {this.configuring && !this.onboardingClassic && !this.firstMinuteShown() && !this.homeOwnsFirstRun() /* ide-home */ && <OnboardingFlow key={`${this.project?.toString() ?? ''}:${this.onboardingEpoch}`} initialName={this.draftName} initialTheme={this.draftTheme}
                     savedWorld={this.savedOnboardingWorld()} projectPath={this.project?.path.toString()} hasRoom={!!this.room} busy={this.busy || this.presetLoading}
                     hermes={this.onboardingPlanner} fullPreview={typeof (this.worldScene as unknown as { setWorld?: unknown } | undefined)?.setWorld === 'function'}
                     onPreview={this.onboardingPreview} onCreate={this.onboardingCreate} onChooseProject={this.chooseProject} onCancel={this.cancelConfiguration}
