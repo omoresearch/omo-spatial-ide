@@ -21,6 +21,20 @@ test('decideHome: the launcher folder shows the home screen; a real project seat
     assert.equal(logic.homeEnabled({ getItem: () => null }), true);
 });
 
+test('pickCodeFile: the main code file to land in (not a test), README stays as a second tab', () => {
+    const { pickCodeFile } = logic;
+    assert.equal(pickCodeFile(['README.md', 'test_notes.py', 'notes.py', '.gitignore']), 'notes.py', 'tests are never the landing file');
+    assert.equal(pickCodeFile(['README.md', 'util.py', 'main.py']), 'main.py');
+    assert.equal(pickCodeFile(['index.ts', 'index.test.ts']), 'index.ts');
+    assert.equal(pickCodeFile(['README.md', 'setup.cfg']), undefined);
+    assert.equal(pickCodeFile(['notes_test.go', 'notes.go']), 'notes.go');
+    const ctl = fs.readFileSync(path.join(__dirname, '../src/browser/home-controller.ts'), 'utf8');
+    assert.match(ctl, /const code = pickCodeFile\(names\)/);
+    assert.match(ctl, /code \? await this\.deps\.editors\.open\(root\.resolve\(code\), \{ mode: 'activate' \}\)/, 'you land in the code, ready to edit');
+    assert.match(ctl, /if \(landed\) keepKeysIn\(landed\)/, 'a closing trust dialog gives the keys back to the code');
+    assert.match(ctl, /if \(!a \|\| a === document\.body\) focus\(\)/, 'only a focus drop to <body> is taken back, never a click elsewhere');
+});
+
 test('pickStartFile: README first, else a main file', () => {
     assert.equal(logic.pickStartFile(['notes.py', 'README.md', '.gitignore']), 'README.md');
     assert.equal(logic.pickStartFile(['setup.cfg', 'main.go']), 'main.go');

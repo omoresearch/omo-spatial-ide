@@ -54,6 +54,9 @@ export class OmoSeatService {
         this.paintStatus();
     }
 
+    /** Settles when the desk layout (files, terminal, Claude) from the last sit is in place. */
+    deskReady: Promise<void> = Promise.resolve();
+
     sit(remember = true): void {
         if (!this._available) return;
         if (remember) { try { store()?.setItem(SEATED_PREF, '1'); } catch { /* this session only */ } }
@@ -73,7 +76,7 @@ export class OmoSeatService {
         if (on) {
             // The workbench is the desk: leave the full-window world, and show files / terminal / Claude.
             if (this.immersive.mode.enabled) this.immersive.mode.setEnabled(false);
-            if (layout) void this.openDesk();
+            if (layout) this.deskReady = this.openDesk();
         } else {
             this.immersive.mode.setEnabled(true);
         }

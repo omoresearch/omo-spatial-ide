@@ -42,6 +42,12 @@ export function pickStartFile(names: readonly string[]): string | undefined {
     return names.find(n => /\.(py|js|ts|go|rs|rb|java|c|cpp|md)$/i.test(n));
 }
 
+/** The code file to land in, ready to edit: a main/index/app file, else the only non-test source file at the top. */
+export function pickCodeFile(names: readonly string[]): string | undefined {
+    const src = names.filter(n => /\.(py|js|ts|go|rs|rb|java|c|cpp)$/i.test(n) && !/(^test_|_test\.|\.test\.|\.spec\.|^tests?\.)/i.test(n));
+    return src.find(n => /^(main|index|app)\./i.test(n)) ?? src.find(n => !/^(setup|conftest|util|utils)\./i.test(n)) ?? src[0];
+}
+
 /** Where you sit: the stand spot of the world's first desk, looking at its screens (undefined: keep the spawn). */
 export function seatPose(world: WorldSpec | undefined): { x: number; z: number; yaw: number; pitch: number } | undefined {
     if (!world) return undefined;
