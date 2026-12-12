@@ -120,12 +120,18 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
 
         // 4. Claude panel
         check('4 nothing started Claude before the person asked', !fs.existsSync(claudeLog));
+        // personas d-n2/d-n3: Ask on an empty box started an empty Claude. Now it starts nothing and says to type first.
+        await page.click('[data-testid="claude-ask-go"]'); await pause(800);
+        check('4 Ask with an empty box starts nothing and says to type first', !fs.existsSync(claudeLog) && await page.evaluate(() => !!document.querySelector('[data-testid="claude-empty"]')
+            && document.activeElement?.getAttribute('data-testid') === 'claude-ask'));
         await page.click('[data-testid="claude-ask"]'); await page.keyboard.type('what does notes.py do?', { delay: 15 }); await page.keyboard.press('Enter');
         for (let i = 0; i < 60 && !fs.existsSync(claudeLog); i++) await pause(250);
         const argv = fs.existsSync(claudeLog) ? fs.readFileSync(claudeLog, 'utf8').trim() : '';
         check('4 Ask starts Claude Code in the project folder with the question', argv.startsWith(fs.realpathSync(project) + '|') && argv.endsWith('what does notes.py do?'), argv);
         await pause(1200);
         check('4 the Claude session is a terminal in the right panel', await page.evaluate(() => !!document.querySelector('#theia-right-content-panel .xterm')));
+        const rightW = await page.evaluate(() => Math.round(document.querySelector('#theia-right-content-panel')?.getBoundingClientRect().width ?? 0));
+        check('4 the right panel widens for Claude\'s answers (>= 480 px at 1440)', rightW >= 480, rightW);
         await shot('4-claude');
 
         // 5. stand up / sit

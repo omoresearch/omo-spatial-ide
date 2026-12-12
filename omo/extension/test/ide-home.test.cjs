@@ -151,6 +151,20 @@ test('Claude panel: nothing starts until the person asks; the question goes in a
     const chip = s.slice(s.indexOf('data-testid="claude-chip"'), s.indexOf('</button>', s.indexOf('data-testid="claude-chip"')));
     assert.doesNotMatch(chip, /onAsk/, 'a chip never starts Claude');
     assert.match(chip, /this\.text = q/);
+    // first-5-minutes personas d-n2, d-n3: Ask with an empty box started an empty Claude and the question was lost.
+    const send = s.slice(s.indexOf('const send = '), s.indexOf('\n', s.indexOf('const send = ')));
+    assert.match(send, /if \(!q\) \{ this\.box\.current\?\.focus\(\); this\.setEmpty\(true\); return; \}/, 'an empty Ask never starts Claude; it points at the box');
+    // persona d-n1: Claude's answer was squeezed into a ~220 px column. A started session widens the right panel.
+    const start = s.slice(s.indexOf('async start('));
+    assert.match(start, /this\.shell\.resize\(claudePanelWidth\(window\.innerWidth\), 'right'\)/);
+});
+
+test('claudePanelWidth: wide enough for Claude Code, never more than half the window', () => {
+    const { claudePanelWidth } = require('../lib/browser/home-logic.js');
+    assert.equal(claudePanelWidth(1440), 560);
+    assert.equal(claudePanelWidth(1920), 640, 'capped');
+    assert.equal(claudePanelWidth(1000), 480, 'at least 480 when the window allows');
+    assert.equal(claudePanelWidth(800), 400, 'never more than half a small window');
 });
 
 test('the old first-run screens never show over the home screen or a seated project', () => {
