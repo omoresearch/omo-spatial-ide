@@ -148,9 +148,22 @@ export class HomeBackend implements OmoHomeService {
             path.join(this.home, '.local', 'bin', 'claude'), path.join(this.home, '.claude', 'local', 'claude'), '/opt/homebrew/bin/claude', '/usr/local/bin/claude'];
         for (const c of candidates) {
             if (!c) continue;
-            try { if (fs.statSync(c).isFile()) { fs.accessSync(c, fs.constants.X_OK); return { path: c, hint: '' }; } } catch { /* next */ }
+            try { if (fs.statSync(c).isFile()) { fs.accessSync(c, fs.constants.X_OK); return { path: c, args: this.claudeModeArgs(), hint: '' }; } } catch { /* next */ }
         }
         return { hint: 'Claude Code is not installed. Install it with: npm install -g @anthropic-ai/claude-code (then reopen this panel).' };
+    }
+
+    /**
+     * Kaviru's pick ("manual"): Claude inside the IDE starts in manual mode, so it asks before every edit, instead of
+     * Claude Code's own auto mode. A person who set their own `permissions.defaultMode` in Claude's settings keeps it.
+     */
+    private claudeModeArgs(): string[] {
+        const dir = this.env.CLAUDE_CONFIG_DIR && path.isAbsolute(this.env.CLAUDE_CONFIG_DIR) ? this.env.CLAUDE_CONFIG_DIR : path.join(this.home, '.claude');
+        try {
+            const mode = JSON.parse(fs.readFileSync(path.join(dir, 'settings.json'), 'utf8'))?.permissions?.defaultMode;
+            if (typeof mode === 'string' && mode.trim()) return [];
+        } catch { /* no or unreadable settings: manual */ }
+        return ['--permission-mode', 'manual'];
     }
 
     private run(args: string[], cwd: string, timeout = 30000): Promise<string> {

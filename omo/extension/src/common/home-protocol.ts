@@ -29,7 +29,8 @@ export interface HomeInfo {
     /** Git projects on this computer, newest first (at most MAX_PROJECTS). */
     projects: HomeProject[];
 }
-export interface ClaudeCommand { path?: string; hint: string }
+/** `args` go before the first prompt (the permission mode: manual unless the person set their own default). */
+export interface ClaudeCommand { path?: string; args?: string[]; hint: string }
 export type HomeTrust = 'trust' | 'restricted' | 'ask';
 
 export interface OmoHomeService {

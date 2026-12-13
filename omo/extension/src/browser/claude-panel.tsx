@@ -108,7 +108,7 @@ export class OmoClaudePanel {
         try {
             const widget = await this.terminals.newTerminal({
                 id: CLAUDE_TERMINAL_ID, title: 'Claude', cwd: root.toString(), destroyTermOnClose: true, useServerTitle: false,
-                iconClass: 'codicon codicon-sparkle', shellPath: claude.path, shellArgs: question ? [question] : []
+                iconClass: 'codicon codicon-sparkle', shellPath: claude.path, shellArgs: [...(claude.args ?? []), ...(question ? [question] : [])]
             });
             widget.title.caption = 'Claude Code in this project';
             await widget.start();

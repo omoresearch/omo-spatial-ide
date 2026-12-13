@@ -610,8 +610,9 @@ class OwnedInteractiveRealTmuxTests(unittest.TestCase):
             self.assertEqual(res["fresh"], kind == "codex")
             start, sentinel = self.assert_interactive_owned(ws, tab, window, view["viewId"], kind, original, draft)
             if kind == "claude":
-                self.assertEqual(start["argv"][0], "--session-id")
-                self.assertEqual(start["argv"][1], first["argv"][1], "same tab-derived Claude session id")
+                # Kaviru's pick: a new Claude conversation starts in manual mode (asks before edits)
+                self.assertEqual(start["argv"][:3], ["--permission-mode", "manual", "--session-id"])
+                self.assertEqual(start["argv"][3], first["argv"][first["argv"].index("--session-id") + 1], "same tab-derived Claude session id")
             else:
                 self.assertEqual(start["argv"], [])
             self.assertEqual(start["cwd"], str(self.h.project.resolve()))

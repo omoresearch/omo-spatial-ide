@@ -134,6 +134,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
         for (let i = 0; i < 60 && !fs.existsSync(claudeLog); i++) await pause(250);
         const argv = fs.existsSync(claudeLog) ? fs.readFileSync(claudeLog, 'utf8').trim() : '';
         check('4 Ask starts Claude Code in the project folder with the question', argv.startsWith(fs.realpathSync(project) + '|') && argv.endsWith('what does notes.py do?'), argv);
+        check('4 Claude starts in manual mode, asking before edits (Kaviru: "manual")', argv.split('|')[1]?.startsWith('--permission-mode manual '), argv);
         await pause(1200);
         check('4 the Claude session is a terminal in the right panel', await page.evaluate(() => !!document.querySelector('#theia-right-content-panel .xterm')));
         const rightW = await page.evaluate(() => Math.round(document.querySelector('#theia-right-content-panel')?.getBoundingClientRect().width ?? 0));

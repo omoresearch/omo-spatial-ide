@@ -138,6 +138,27 @@ test('HomeBackend: Claude Code is found from the pinned bin, PATH or ~/.local/bi
     assert.equal((await new HomeBackend({ home, env: { PATH: bin, OMO_SPATIAL_CLAUDE_BIN: pinned } }).claude()).path, pinned);
 });
 
+test('HomeBackend: Claude in the IDE starts in manual mode (asks before edits) unless the person set their own default (Kaviru: "manual")', async () => {
+    const home = tmp(), bin = path.join(home, 'bin'); fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
+    const manual = ['--permission-mode', 'manual'];
+    assert.deepEqual((await new HomeBackend({ home, env: { PATH: bin } }).claude()).args, manual, 'no settings: manual');
+    const cfg = path.join(home, '.claude'); fs.mkdirSync(cfg);
+    fs.writeFileSync(path.join(cfg, 'settings.json'), '{ not json');
+    assert.deepEqual((await new HomeBackend({ home, env: { PATH: bin } }).claude()).args, manual, 'unreadable settings: manual');
+    fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash(ls)'] } }));
+    assert.deepEqual((await new HomeBackend({ home, env: { PATH: bin } }).claude()).args, manual, 'settings without a default mode: manual');
+    fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'acceptEdits' } }));
+    assert.deepEqual((await new HomeBackend({ home, env: { PATH: bin } }).claude()).args, [], 'their own ~/.claude default wins');
+    const other = path.join(home, 'other-cfg'); fs.mkdirSync(other);
+    assert.deepEqual((await new HomeBackend({ home, env: { PATH: bin, CLAUDE_CONFIG_DIR: other } }).claude()).args, manual, 'CLAUDE_CONFIG_DIR is the settings that count');
+    fs.writeFileSync(path.join(other, 'settings.json'), JSON.stringify({ permissions: { defaultMode: 'plan' } }));
+    assert.deepEqual((await new HomeBackend({ home, env: { PATH: bin, CLAUDE_CONFIG_DIR: other } }).claude()).args, []);
+    assert.equal((await new HomeBackend({ home: tmp(), env: { PATH: path.join(home, 'none') } }).claude()).args, undefined, 'not installed: nothing to start');
+    // The panel puts the mode before the question: `claude --permission-mode manual "<question>"`.
+    assert.match(src('claude-panel.tsx'), /shellArgs: \[\.\.\.\(claude\.args \?\? \[\]\), \.\.\.\(question \? \[question\] : \[\]\)\]/);
+});
+
 test('RPC: only the five home methods reach the peer', () => {
     const c = homeConnection(new HomeBackend({ home: tmp(), env: {} }));
     assert.deepEqual(Object.keys(c).sort(), ['claude', 'clone', 'createSample', 'describe', 'trustFor']);
@@ -164,7 +185,7 @@ test('Claude panel: nothing starts until the person asks; the question goes in a
     assert.match(s, /the launcher\. Starts nothing\. \*\/\n    async reveal\(activate = false\)/);
     const reveal = s.slice(s.indexOf('async reveal('), s.indexOf('async start('));
     assert.doesNotMatch(reveal, /newTerminal/, 'revealing the panel never starts Claude');
-    assert.match(s, /shellPath: claude\.path, shellArgs: question \? \[question\] : \[\]/);
+    assert.match(s, /shellPath: claude\.path, shellArgs: \[\.\.\.\(claude\.args \?\? \[\]\), \.\.\.\(question \? \[question\] : \[\]\)\]/);
     assert.match(s, /if \(question\) this\.session\.sendText\(question\); \/\/ typed, not sent/);
     // first-5-minutes persona a-n3: a suggestion chip started Claude in one click. A chip only fills the box; Enter / Ask starts.
     const chip = s.slice(s.indexOf('data-testid="claude-chip"'), s.indexOf('</button>', s.indexOf('data-testid="claude-chip"')));
