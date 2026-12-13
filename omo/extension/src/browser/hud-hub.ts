@@ -1,3 +1,4 @@
+import { inTypingBurst } from './key-burst'; // agent-devs fix 2
 import type { ChatEmote, OmoPresenceService, PresenceColour, RoomMember, RoomSnapshot } from '../common/presence-protocol';
 import type { RoomLayoutId } from '../common/player-state';
 import type { PresenceState } from './presence-controller';
@@ -99,6 +100,7 @@ export class HudHub {
             if (event.ctrlKey || event.metaKey || event.altKey) return;
             const c = sceneControls(this.host.scene());
             if (!c?.enabled || document.activeElement !== c.element || c.typing || c.cameraOwned) return;
+            if ((event.key === 'Enter' || event.key === '/') && inTypingBurst(event)) return; // agent-devs fix 2: the Enter that ends typed text does not open chat
             if (event.key === 'Enter' || event.key === '/') { event.preventDefault(); event.stopImmediatePropagation(); this.chat.setOpen(true); this.focusChat?.(event.key === '/' ? '/' : ''); return; }
             // Taking the controls back (any walking key) ends follow at once; the key still walks.
             if (this.peers.following && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(event.key.toLowerCase())) this.follow(undefined);

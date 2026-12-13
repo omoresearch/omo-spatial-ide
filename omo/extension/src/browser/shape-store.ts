@@ -3,6 +3,7 @@
  * in-world experience (shape-mode.tsx) agree without passing props through the widget.
  * Nothing here touches the world: it only says whether Shape is open, and asks to toggle it.
  */
+import { inTypingBurst } from './key-burst'; // agent-devs fix 2 (first import: its recorder sees keys first)
 export const SHAPE_TOGGLE_EVENT = 'omo:shape-toggle';
 
 type Listener = (open: boolean) => void;
@@ -32,6 +33,7 @@ export function setShapeKeyHandler(handler: ((event: KeyboardEvent) => boolean) 
 if (typeof window !== 'undefined') {
     window.addEventListener('keydown', event => {
         if (!keyHandler) return;
+        if (!open && inTypingBurst(event)) return; // agent-devs fix 2: a Space inside typed text never opens Shape
         try { if (keyHandler(event)) { event.preventDefault(); event.stopImmediatePropagation(); } } catch { /* never break typing */ }
     }, true);
 }

@@ -37,10 +37,11 @@ export function ChatPanel(props: { hub: HudHub; view: HudView; chat: ChatState }
     const quiet = React.useRef(false);
     const toggleQuiet = React.useCallback((): void => { quiet.current = true; hub.chat.setOpen(!hub.chat.state.open); }, [hub]);
     React.useEffect(() => {
-        const listener = (): void => toggleQuiet();
+        // agent-devs fix 2: while walking, Ctrl+Shift+M opens chat ready to type; over a screen it stays a quiet drawer.
+        const listener = (event: Event): void => { if ((event as CustomEvent<{ attached?: boolean }>).detail?.attached || hub.chat.state.open) { toggleQuiet(); return; } hub.chat.setOpen(true); hub.focusChat?.(); };
         window.addEventListener('omo:chat-toggle', listener);
         return () => window.removeEventListener('omo:chat-toggle', listener);
-    }, [toggleQuiet]);
+    }, [toggleQuiet, hub]);
     // Opening the panel means the user wants to type: focus the box once it exists (not for a quiet drawer open).
     React.useEffect(() => { if (chat.open && !quiet.current) input.current?.focus(); quiet.current = false; }, [chat.open]);
     const keepKeys = (event: React.MouseEvent): void => { if (attachedNow()) event.preventDefault(); };

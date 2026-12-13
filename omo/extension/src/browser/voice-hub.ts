@@ -1,3 +1,4 @@
+import { inTypingBurst, noteKeyCommand } from './key-burst'; // agent-devs fix 2
 import * as THREE from 'three';
 import type { OmoPresenceService, RoomMember } from '../common/presence-protocol';
 import type { PlayerPose, RoomLayoutId } from '../common/player-state';
@@ -127,9 +128,10 @@ export class VoiceHub {
         const walking = (): boolean => { const c = this.canvas(); return !!c && document.activeElement === c && c.dataset.typing !== 'true' && !editable(document.activeElement); };
         const down = (event: KeyboardEvent): void => {
             if (event.ctrlKey || event.metaKey || event.altKey || !walking()) return;
+            if (inTypingBurst(event)) return; // agent-devs fix 2: t/m/v inside typed text are not voice keys
             const key = event.key.toLowerCase();
-            if (key === 'v' && this.voice && this.voice.state.phase === 'on') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) this.voice.setPushHeld(true); }
-            else if (key === 'm' && this.voice && this.voice.state.phase === 'on') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) this.voice.toggleMuted(); }
+            if (key === 'v' && this.voice && this.voice.state.phase === 'on') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) { this.voice.setPushHeld(true); const v = this.voice; noteKeyCommand(event, () => v.setPushHeld(false)); } }
+            else if (key === 'm' && this.voice && this.voice.state.phase === 'on') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) { this.voice.toggleMuted(); const v = this.voice; noteKeyCommand(event, () => v.toggleMuted()); } }
             else if (key === 't' && this.dictation.state.phase !== 'off' && this.dictation.state.phase !== 'error') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) this.startDictation(this.aimed()); }
         };
         const up = (event: KeyboardEvent): void => {

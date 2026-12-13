@@ -65,6 +65,7 @@ import { HudOverlay } from './hud-overlay';
 // --- omo focus lane (mount hook): attach-to-screen + full-screen terminal ---
 import { FocusMode } from './focus-mode';
 import { FocusOverlay } from './focus-overlay';
+import { CONTEXT_LOST_MESSAGE } from './context-loss'; // agent-devs fix 1
 import { ShortcutsLane } from './shortcuts-lane'; // omo keys6 lane
 import { OmoImmersiveService } from './immersive-service'; // omo immersive lane
 import { WorldTopBar, WorldView } from './world-topbar'; // world-ui: the one slim top bar
@@ -128,6 +129,7 @@ function SceneView(props: { theme: RoomTheme; layout: RoomLayoutId; kit: RoomKit
     const [error, setError] = React.useState('');
     const [ready, setReady] = React.useState(false);
     const [mode,setMode]=React.useState<'walk'|'overview'>(props.walk?'walk':'overview');
+    const [lost,setLost]=React.useState(false); const [rebuild,setRebuild]=React.useState(0); // agent-devs fix 1
     React.useEffect(()=>{setMode(props.walk?'walk':'overview');},[props.walk]);
     React.useEffect(()=>{instance.current?.setNavigation(mode);if(instance.current)callbacks.current.onPose?.(instance.current.getPlayerPose());/* w3:perf: overview <-> walk re-ranks desks via poseChanged */},[mode]);
     React.useEffect(()=>{instance.current?.setTerminalFrames(props.terminalFrames);},[props.terminalFrames]);
@@ -140,12 +142,15 @@ function SceneView(props: { theme: RoomTheme; layout: RoomLayoutId; kit: RoomKit
             onShortcut: shortcut=>callbacks.current.onShortcut?.(shortcut), onOpenLink:url=>callbacks.current.onOpenLink?.(url), onPose:pose=>callbacks.current.onPose?.(pose),
             onSelect: (action,point) => callbacks.current.onSelect(action,point), onCameraChange: camera => callbacks.current.onCamera(camera),
             onTextSelect: station => callbacks.current.onTextSelect(station),
-            onReady: () => setReady(true), onError: message => setError(message) });
+            onReady: () => setReady(true), onError: message => setError(message),
+            onContextLost: isLost => { if (isLost) setLost(true); else { setLost(false); setRebuild(n => n + 1); } } }); // agent-devs fix 1
         instance.current = scene;scene.setTerminalFrames(callbacks.current.terminalFrames);if(callbacks.current.webFrame)scene.setWebFrame(callbacks.current.webFrame);callbacks.current.onInstance?.(scene);
         return () => { scene.dispose(); instance.current = undefined; callbacks.current.onInstance?.(undefined); };
-    }, [props.theme, props.layout, props.kit]);
+    }, [props.theme, props.layout, props.kit, rebuild]);
     return <div className={`omo-scene-wrap ${mode==='walk'?'omo-walking':''}`} data-theme={props.theme} data-navigation={mode}>
         <div ref={host} className="omo-scene" data-testid="omo-scene" data-ready={ready ? 'true' : 'false'} />
+        {lost && <div className="omo-render-error" role="alert" data-testid="context-lost"><strong>The 3D view stopped.</strong><p>{CONTEXT_LOST_MESSAGE}</p>
+            <button type="button" data-testid="context-lost-reload" onClick={() => { setLost(false); setRebuild(n => n + 1); }}>Reload 3D view</button></div>}
         {error && <div className="omo-render-error" role="alert"><strong>3D rendering could not start.</strong><p>{error}</p><p>The project terminal and editor are still available from the toolbar.</p></div>}
         {mode==='walk'&&<div className="omo-crosshair" aria-hidden="true">+</div>}
         {props.walk&&<div className="omo-navigation-switch"><button data-testid="walk-mode" aria-pressed={mode==='walk'} onClick={()=>setMode('walk')}>First person</button><button data-testid="overview-mode" aria-pressed={mode==='overview'} onClick={()=>setMode('overview')}>Overview</button></div>}
