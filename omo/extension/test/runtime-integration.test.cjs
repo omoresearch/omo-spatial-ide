@@ -137,7 +137,7 @@ test('confirmed agent tabs start their CLI in the project directory', { skip }, 
   const hermes = log.find(l => l[0] === 'hermes');
   assert.ok(claude && hermes, `both fixtures started: ${JSON.stringify(log)}`);
   assert.equal(claude[1], project);
-  assert.match(claude[2], /^--session-id [0-9a-f-]{36}$/);
+  assert.match(claude[2], /^--permission-mode manual --session-id [0-9a-f-]{36}$/);
   assert.equal(hermes[1], project);
   assert.match(hermes[2], /^-p alpha chat --tui -c omo:[0-9a-f]{12}:[0-9a-f]{12} --create-if-missing$/);
   const tab = w.tabs.find(t => t.kind === 'claude');
