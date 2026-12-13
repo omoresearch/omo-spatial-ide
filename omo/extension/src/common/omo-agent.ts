@@ -17,7 +17,7 @@ import { activeKit, kitBlocksFor, kitGroupOf, kitGroupRect, kitProp } from './wo
 // ---- runtime state (what the widget knows live) --------------------------------------------------------
 
 export type DeskStatus = 'working' | 'waiting' | 'idle' | 'shell' | 'off';
-export interface RuntimeTab { name: string; kind: string; /** merged agent status (working, waiting-approval, idle, exited, unknown) */ status?: string }
+export interface RuntimeTab { name: string; kind: string; /** merged agent status (working, waiting-approval, idle, exited, unknown) */ status?: string; /** r3: a command runs in the tab */ busy?: boolean; state?: string }
 export interface RuntimeDesk { id: string; name?: string; /** runtime console phase: live, connecting, idle, error … */ phase?: string; tabs: RuntimeTab[]; activeTab?: string }
 export interface RuntimeSnapshot { at?: number; desks: RuntimeDesk[]; web?: { url: string; title: string } }
 
@@ -353,9 +353,10 @@ export function pageRequest(text: string): PageRequest | undefined {
 
 // ---- walking back in ------------------------------------------------------------------------------------
 
-export interface ReturnRecord { at: number; desks: Array<{ id: string; name: string; status: DeskStatus }> }
+/** r3: `busy` = a command was running in one of the desk's tabs (top, ping, a build), so a restart that ends it is reported. */
+export interface ReturnRecord { at: number; desks: Array<{ id: string; name: string; status: DeskStatus; busy?: boolean }> }
 export function returnRecord(snap: RuntimeSnapshot, names: (id: string) => string, at = Date.now()): ReturnRecord {
-    return { at, desks: snap.desks.map(d => ({ id: d.id, name: names(d.id) || d.name || d.id, status: deskStatus(d) })) };
+    return { at, desks: snap.desks.map(d => ({ id: d.id, name: names(d.id) || d.name || d.id, status: deskStatus(d), ...(d.tabs.some(t => t.busy) ? { busy: true } : {}) })) };
 }
 function away(ms: number): string {
     const m = Math.round(ms / 60000);
@@ -368,8 +369,15 @@ function away(ms: number): string {
 export function sinceYouLeft(before: ReturnRecord | undefined, now: ReturnRecord): string | undefined {
     if (!before || !before.desks.length) return undefined;
     const prev = new Map(before.desks.map(d => [d.id, d.status]));
-    let finished = 0, waiting = 0, started = 0, stopped = 0;
+    let finished = 0, waiting = 0, started = 0, stopped = 0, ended = 0;
+    const wasBusy = new Map(before.desks.map(d => [d.id, !!d.busy]));
     for (const d of now.desks) {
+        // r3 (persona D: "nothing changed · 12 desks still open" after a restart killed every top/ping loop): a command that
+        // was running and is not now (the app or computer restarted, or it ended) is reported, never "nothing changed".
+        // review r3: not a desk whose agent was working or waiting, so it keeps its own "finished" line (an idle agent tab next
+        // to a shell loop is still counted: persona D's desks each have one). The words cover both
+        // causes truthfully ("ended or restarted"): a command that ended normally while you were away is reported too.
+        if (wasBusy.get(d.id) && !d.busy && prev.get(d.id) !== 'working' && prev.get(d.id) !== 'waiting' && d.status !== 'working' && d.status !== 'waiting') { ended++; continue; }
         const was = prev.get(d.id), busy = was === 'working' || was === 'waiting';
         if (d.status === 'waiting') waiting++;
         // An agent that was busy and is now idle, or gone back to its plain shell, has finished.
@@ -384,6 +392,7 @@ export function sinceYouLeft(before: ReturnRecord | undefined, now: ReturnRecord
     if (waiting) parts.push(`${waiting} waiting for you`);
     if (started) parts.push(`${n(started, 'desk')} started working`);
     if (stopped) parts.push(`${n(stopped, 'desk')} stopped (not connected now)`);
+    if (ended) parts.push(`${n(ended, 'desk')} no longer running ${ended === 1 ? 'its' : 'their'} command (ended or restarted; nothing was re-run)`);
     const gap = away(now.at - before.at);
     if (!parts.length) {
         const ready = now.desks.filter(d => d.status !== 'off').length;

@@ -11,6 +11,7 @@ import type { WorldEntity, WorldShell, WorldSpec, DecorKind, Rect } from '../com
 import { roomRect, rooms } from '../common/world-model';
 import { roomWallRects } from './world-scene-rooms'; // w3:render
 import { kitGroupOf, kitGroupRect } from '../common/world-style-kits'; // arrange-kit-furniture
+import { deskRoomHome } from '../common/space-footprints'; // r3
 
 /** A rectangle in entity-local floor space, before rotation and decor scale. */
 export interface LocalRect { left: number; right: number; front: number; back: number }
@@ -80,6 +81,14 @@ export function walkBounds(shell: WorldShell): { minX: number; maxX: number; min
     return { minX: -shell.width / 2 + 0.5, maxX: shell.width / 2 - 0.5, minZ: -shell.depth / 2 + 1.2, maxZ: shell.depth / 2 - 0.55 };
 }
 /** Where the player stands on reset in this shell (PLAYER_HOME for a v1 room). */
+/**
+ * r3 quit reason 5: where the player ARRIVES in a world without a kit or pack (the scene's walker home and Reset view).
+ * An open world whose rooms hold desks starts in the desk room facing the desks (deskRoomHome); everything else is
+ * worldHome. worldHome itself stays the origin auto-arrange and the space metrics measure from.
+ */
+export function worldArrival(shell: WorldShell, entities: readonly WorldEntity[] = []): PlayerPose {
+    return deskRoomHome(shell, entities, p => freeSpawn(shell, entities, p)) ?? worldHome(shell, entities);
+}
 export function worldHome(shell: WorldShell, entities: readonly WorldEntity[] = []): PlayerPose {
     const plaza = shell.open ? openPlazaHome(shell, entities) : undefined; // w3:look (6)
     const home = freeSpawn(shell, entities, plaza ?? { x: 0, z: Math.min(4.1, shell.depth / 2 - 0.9), yaw: 0, pitch: 0 });

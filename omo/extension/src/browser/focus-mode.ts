@@ -1,6 +1,6 @@
 import type { RoomScene, TerminalWorkstation, Workstation } from './room-scene';
 import type { FirstPersonControls, FocusState } from './first-person-controls';
-import { FOCUS_STATIONS, nearestStation, sceneControls, stationScreen } from './focus-screen';
+import { FOCUS_STATIONS, FOCUS_VIEW_REACH, nearestStation, sceneControls, stationScreen } from './focus-screen';
 import type { StationInfo } from './world-stations'; // w2:runtime
 
 export interface FocusModeOptions {
@@ -109,8 +109,9 @@ export class FocusMode {
     /** F while walking: the desk monitor in front of the player. */
     fullScreenNearest(): void {
         const c = this.bound?.controls; if (!c || !this.bound) return;
-        const station = nearestStation(this.bound.scene, c.element, c.pose, stationIds()); // w2:runtime
-        if (!station) { this.options.message('Walk up to a desk monitor, then press F for full screen.'); return; }
+        const station = nearestStation(this.bound.scene, c.element, c.pose, stationIds()) // w2:runtime
+            ?? nearestStation(this.bound.scene, c.element, c.pose, stationIds(), FOCUS_VIEW_REACH); // r3: a desk in view further away
+        if (!station) { this.options.message('No desk in front of you. Turn towards a desk monitor and press F, or press Ctrl+K and type a desk name.'); return; }
         this.open(station, true);
     }
     setFull(full: boolean): void { const c = this.bound?.controls; if (!c) return; c.setFull(full); if (c.attached) c.focusTerminal(); }

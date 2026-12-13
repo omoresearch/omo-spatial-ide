@@ -134,7 +134,7 @@ export class HudPeers {
     teleportTo(member: RoomMember): string {
         const controls = sceneControls(this.scene());
         if (!controls?.enabled) return 'Switch to First person to go to someone.';
-        if (controls.cameraOwned) return 'Leave the attached screen first (Esc), then go to someone.';
+        if (controls.cameraOwned) return 'Leave the attached screen first (Ctrl+Shift+L), then go to someone.';
         const spot = placeBeside(member.pose, this.layout(), controls.pose.pitch);
         if (!spot) return `There is no free spot next to ${member.name} right now.`;
         controls.releaseTyping(); controls.pose = spot; this.scene()?.invalidate();

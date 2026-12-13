@@ -818,7 +818,9 @@ export class WebRuntimeService implements OmoWebService {
                     this.#get(s.id);
                 }
                 const text = errorText(err);
-                t.error = /timeout/i.test(text) ? `Navigation timeout: ${url} did not load within ${this.#navigationTimeoutMs} ms` : text;
+                // r3 (persona A: the error named the PREVIOUS page's host): Chrome's net::ERR_* text ends with " at <url>";
+                // keep the address that failed in it, because t.url goes back to what the page still shows.
+                t.error = /timeout/i.test(text) ? `Navigation timeout: ${url} did not load within ${this.#navigationTimeoutMs} ms` : / at \S+$/.test(text) ? text : `${text} at ${url}`;
                 // Leave the page on whatever it was showing; stop the pending load so it cannot finish later unseen.
                 await withTimeout(this.#stopLoading(page), 2000, 'stop').catch(() => undefined);
                 t.url = /^https?:/i.test(page.url()) ? page.url() : url;

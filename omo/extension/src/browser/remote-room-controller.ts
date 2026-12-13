@@ -22,6 +22,7 @@ import type { WorldOp, WorldProposal, WorldSpec } from '../common/world-model';
 import { applyWorldOps } from '../common/world-model';
 import type { AgentPresence } from './agent-avatars';
 import type { PresenceState } from './presence-controller';
+import { DEFAULT_DISPLAY_NAME, nameForRoom, readDisplayName, rememberDisplayName } from './display-name'; // r3
 
 /** DI symbol for the raw LOCAL presence proxy; OmoPresenceService itself is the routed service. */
 export const OmoLocalPresenceService = Symbol('OmoLocalPresenceService');
@@ -213,7 +214,7 @@ export class RemoteRoomController {
     private timer?: unknown;
     private agentsSent = '';
     private disposed = false;
-    private name = 'Builder';
+    private name = readDisplayName(); // r3: the last name used on this device
     private voice?: { channel: ReturnType<typeof remoteVoiceChannel> }; // t3:mp2
 
     constructor(private readonly service: OmoRemoteRoomService, private readonly router: RoutedPresenceService, private readonly host: RemoteRoomHost) {
@@ -255,8 +256,10 @@ export class RemoteRoomController {
         if (!roomId) { this.emit({ error: 'Paste the owner key that “omo-room-server create-room” printed. It names the room.' }); return Promise.resolve(); }
         return this.connect(name, () => this.service.host({ server: input.server, ownerToken: input.ownerToken.trim(), roomId, roomName: input.roomName, seedWorld }, { name: name.trim() }));
     }
-    rejoin(room: SavedRemoteRoom, name: string): Promise<void> {
-        return this.connect(name, () => this.service.rejoin(room.server, room.roomId, { name: name.trim() }));
+    rejoin(room: SavedRemoteRoom, name?: string): Promise<void> {
+        // r3 quit reason 4: rejoin keeps the name you used in that room (a reload no longer makes you Builder).
+        const who = name?.trim() && name.trim() !== DEFAULT_DISPLAY_NAME ? name.trim() : nameForRoom(room.server, room.roomId);
+        return this.connect(who, () => this.service.rejoin(room.server, room.roomId, { name: who }));
     }
     async forget(room: SavedRemoteRoom): Promise<void> {
         try { await this.service.forget(room.server, room.roomId); } catch (error) { this.emit({ error: String((error as Error).message ?? error) }); }
@@ -317,6 +320,7 @@ export class RemoteRoomController {
             this.emit({ status, busy: false });
             await this.world.sync(status.worldRevision);
             this.setVoice(true); // t3:mp2
+            rememberDisplayName(this.name, status.server, status.roomId); // r3 quit reason 4
             if (status.roomId) this.host.joinPresence(status.roomId, this.name);
             await this.loadSaved();
         } catch (error) {

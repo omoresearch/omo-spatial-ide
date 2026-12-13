@@ -47,7 +47,7 @@ const check = (name, pass, detail) => { checks.push({ name, pass: !!pass, detail
         page.on('pageerror', e => errors.push(String(e.message || e)));
         page.on('console', m => { if (/world pack|omo-kits/i.test(m.text())) console.log('CONSOLE', m.text().slice(0, 300)); });
         await page.evaluateOnNewDocument(() => {
-            try { localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.focus.clickAttach', 'false'); } catch {}
+            try { localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.escLeaves', '1') /* r3: legacy flows leave a desk with Esc */; localStorage.setItem('omo.focus.clickAttach', 'false'); } catch {}
             new MutationObserver(() => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Yes, I trust the authors')?.click()).observe(document, { childList: true, subtree: true });
         });
         const data = k => page.$eval(CANVAS, (c, k) => c.dataset[k], k);

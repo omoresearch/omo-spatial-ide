@@ -151,6 +151,11 @@ export function FocusTabs(props: { state: RuntimeConsoleState; controller?: Runt
             {tab.busy && <i className="omo-focus-tab-busy" aria-label="Process active" />}
             {tab.state !== 'running' && <small>{STATE_LABEL[tab.state]}</small>}
         </button>)}
+        {/* r3 quit reason 2: an agent tab stopped by an app restart comes back in one click (the start is still confirmed). */}
+        {ws.tabs.filter(t => t.kind !== 'shell' && (t.state === 'interrupted' || t.state === 'exited')).slice(0, 2).map(t => <button key={`revive-${t.id}`} type="button"
+            className="omo-focus-tab-new is-agent is-revive" data-testid={`focus-revive-${t.id}`} disabled={locked}
+            title={`Start ${t.name} again${t.kind === 'claude' ? ' with its conversation history' : ''} (asks first)`}
+            onClick={() => controller?.requestRevive(t.id)}><Icon name="refresh" size={13} /><span className="omo-focus-tab-label">Resume {t.name}</span></button>)}
         {repeat && <button type="button" className="omo-focus-tab-new is-repeat" data-testid="focus-new-last" data-kind={repeat.kind} disabled={locked || !repeat.available}
             title={repeat.available ? `New ${repeat.label} tab, like the last one${repeat.kind === 'shell' ? '' : ' (asks first)'}` : repeat.reason}
             onClick={() => { void controller?.requestNewTab(repeat.kind); if (repeat.kind === 'shell') done(); }}><Icon name="plus" size={13} className="omo-tab-plus" />{repeat.kind === 'shell' ? <Icon name="terminal" size={13} className="omo-tab-shell" /> : <AgentGlyph kind={repeat.kind} size={13} />}<span className="omo-focus-tab-label">{repeat.label}</span></button>}

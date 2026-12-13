@@ -53,7 +53,7 @@ const check = (name, pass, detail) => { checks.push({ name, pass: !!pass, detail
         page.on('console', m => { if (/room module|omo-kits/i.test(m.text())) console.log('CONSOLE', m.text().slice(0, 300)); });
         page.on('response', r => { if (/omo-kits\/modules/.test(r.url()) && r.status() >= 400) console.log('HTTP', r.status(), r.url()); });
         await page.evaluateOnNewDocument((MODULES_ON) => {
-            try { localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.focus.clickAttach', 'false'); if (MODULES_ON) localStorage.setItem('omo.modules.force', '1'); } catch {}
+            try { localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.escLeaves', '1') /* r3: legacy flows leave a desk with Esc */; localStorage.setItem('omo.focus.clickAttach', 'false'); if (MODULES_ON) localStorage.setItem('omo.modules.force', '1'); } catch {}
             new MutationObserver(() => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Yes, I trust the authors')?.click()).observe(document, { childList: true, subtree: true });
         }, MODULES_ON);
         const click = sel => page.$eval(sel, e => e.click());

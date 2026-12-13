@@ -43,13 +43,19 @@ async function connect() {
     return { send, evaluate, errors, close: () => ws.close() };
 }
 
+/** r3: what a desk click did (runs in the page). */
+function READ_CLICK() {
+    const cv = document.querySelector('canvas[data-testid="omo-world-canvas"]');
+    const m = document.body.innerText.match(/(Walking to[^\n]*|[^\n]*behind a wall[^\n]*|[^\n]*too far to type[^\n]*|Walk closer[^\n]*)/);
+    return { typing: cv && cv.dataset.typing, layer: (document.querySelector('[data-testid="focus-layer"]') || { dataset: {} }).dataset.station || '', msg: m ? m[0] : '' };
+}
 setTimeout(() => { console.error('watchdog: 40 min, giving up'); process.exit(2); }, 40 * 60 * 1000).unref();
 (async () => {
     const c = await connect();
     await c.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: DPR, mobile: false });
     await c.send('Page.enable'); await c.send('Runtime.enable');
     if (CPU > 1) await c.send('Emulation.setCPUThrottlingRate', { rate: CPU });
-    await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `try{localStorage.setItem('omo.coach.v1','seen');localStorage.setItem('omo.focus.clickAttach','false');}catch{}
+    await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `try{localStorage.setItem('omo.coach.v1','seen');localStorage.setItem('omo.focus.clickAttach',${JSON.stringify(process.env.R3_CLICKS ? 'true' : 'false')});}catch{}
         window.__lt=[];try{new PerformanceObserver(l=>{for(const e of l.getEntries())window.__lt.push([Math.round(e.startTime),Math.round(e.duration)]);}).observe({type:'longtask',buffered:true});}catch{}
         new MutationObserver(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()==='Yes, I trust the authors')?.click()).observe(document,{childList:true,subtree:true});` });
     const step = t => console.log(`[${new Date().toISOString().slice(11, 19)}] ${t}`);
@@ -84,7 +90,26 @@ setTimeout(() => { console.error('watchdog: 40 min, giving up'); process.exit(2)
         const still = await frames(2000);
         const walkTasks = await ltSince(walkT);
         const tris = Number(await data('frameTriangles') || 0) || Number(await data('worldPackTriangles') || 0);
-        const r = { world: name, loadS, loadTasks, walkTasks, dpr: DPR, spawn: p0, after: p1, desks: stations.length, desksVisibleFromSpawn: visible, walk, turn, still, walkedM: Math.round(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * 100) / 100, triangles: tris, renderScale: await data('renderScale'), styleKit: await data('styleKit'), worldPack: await data('worldPack') };
+        // r3 quit reason 3: from the spawn, click each desk monitor in view; each must open (attached / typing) or say why.
+        const clicks = [];
+        if (process.env.R3_CLICKS) for (const s of stations.filter(s => targets[s]?.visible).slice(0, 6)) {
+            await c.send('Page.navigate', { url: APP }); await pause(1500);
+            await waitFor(`${CANVAS} && ${CANVAS}.dataset.worldName && !document.querySelector('.theia-preload')`, 120000); await pause(2500);
+            await c.evaluate(`${CANVAS}?.focus()`);
+            const t = JSON.parse(await data('stationTargets') || '{}')[s]; if (!t || !t.visible) { clicks.push({ desk: s, outcome: 'not-in-view-after-reload' }); continue; }
+            const msg0 = await c.evaluate(`document.querySelector('.omo-footer, [data-testid="world-feedback"]')?.textContent || ''`).catch(() => '');
+            const r0 = await c.evaluate(`(()=>{const r=${CANVAS}.getBoundingClientRect();return {x:r.left,y:r.top};})()`);
+            for (const type of ['mousePressed', 'mouseReleased']) await c.send('Input.dispatchMouseEvent', { type, x: r0.x + t.x, y: r0.y + t.y, button: 'left', clickCount: 1 });
+            let outcome = 'nothing', text = '';
+            for (let i = 0; i < 30 && outcome === 'nothing'; i++) {
+                await pause(200);
+                const st = await c.evaluate(`(${READ_CLICK.toString()})()`);
+                if (st.layer) { outcome = 'attached'; text = st.layer; } else if (st.typing === 'true') outcome = 'typing';
+                else if (st.msg && !/^Walking to/.test(st.msg) && st.msg !== msg0) { outcome = 'message'; text = st.msg; }
+            }
+            clicks.push({ desk: s, outcome, text: text.slice(0, 120) });
+        }
+        const r = { world: name, loadS, deskClicks: clicks.length ? clicks : undefined, loadTasks, walkTasks, dpr: DPR, spawn: p0, after: p1, desks: stations.length, desksVisibleFromSpawn: visible, walk, turn, still, walkedM: Math.round(Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * 100) / 100, triangles: tris, renderScale: await data('renderScale'), styleKit: await data('styleKit'), worldPack: await data('worldPack') };
         console.log(JSON.stringify(r)); results.push(r); save(); return r;
     };
     const want = n => !ONLY.length || ONLY.includes(n);

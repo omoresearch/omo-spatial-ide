@@ -55,7 +55,8 @@ export class WebSurfaceController {
             this.set({ phase: 'loading' });
             const next = before ? await this.service.navigate({ id: before.id, url }) : await this.service.open({ url, width: 960, height: 600 });
             if (epoch !== this.epoch || this.disposed) { if (!before) await this.service.close(next.id).catch(() => undefined); return; }
-            this.set({ surface: next, frame: undefined });
+            // r3: a page that did not load (404, refused, timeout) may paint no new frame; never stay on "Loading" for it.
+            this.set(next.error && !next.loading ? { surface: next, frame: undefined, phase: 'live' } : { surface: next, frame: undefined });
             this.point = { x: next.width / 2, y: next.height / 2 };
             await this.poll(epoch);
         } catch (error) {
