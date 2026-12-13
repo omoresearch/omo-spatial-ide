@@ -21,6 +21,11 @@
     },
     "licenses": { "url": "https://github.com/tmux/tmux-builds/releases/download/v3.7c/LICENSES.tar.gz", "sha256": "094905d3ba42397c65fecd817dc29736dd14bd35e75600441403a365125f47d1" }
   },
+  "macos-trash": {
+    "source": "https://www.npmjs.com/package/trash/v/8.1.1 (sindresorhus/macos-trash helper, universal arm64 + x86_64). Theia's filesystem uses trash 7.2.0, whose helper is x86_64-only, so macOS flagged the arm64 app as an Intel app. package-release.cjs swaps it in on macOS.",
+    "url": "https://registry.npmjs.org/trash/-/trash-8.1.1.tgz", "sha256": "f8c94775f5158d734fda4a171265fdd55ce21de0ac6f978b3a8c256b7bf333da",
+    "member": "package/lib/macos-trash", "binarySha256": "2bbf920981a95e662d6ef17849b313a7f166cc6452042cd6ea818ff3bee9949c"
+  },
   "appimage": {
     "source": "https://github.com/AppImage/appimagetool/releases/tag/1.9.1 and https://github.com/AppImage/type2-runtime/releases/tag/20251108 (GitHub release asset digests)",
     "appimagetool-x64": { "url": "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage", "sha256": "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0" },

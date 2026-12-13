@@ -82,7 +82,7 @@ export class FloorRail {
         this.el.replaceChildren(...entries.map((e, i) => {
             const b = document.createElement('button');
             b.type = 'button'; b.dataset.testid = 'floor-rail-item'; b.dataset.floor = e.id; b.dataset.current = String(e.id === current);
-            b.title = `${e.label}${i < 9 ? `  (Ctrl+${i + 1})` : ''}`;
+            b.title = `${e.label}${i <= 9 ? `  (Ctrl+${i})` : ''}`; // r2 bug hunt (persona D): the keys are 0 = HQ, 1..9 = floors (railKeyTarget); the tips said one more
             b.style.cssText = `display:flex;align-items:center;gap:12px;width:224px;padding:6px;border:0;border-radius:11px;cursor:pointer;text-align:left;color:inherit;background:${e.id === current ? RAIL_INK.current : 'transparent'}`;
             const icon = document.createElement('span');
             icon.textContent = ICON[e.icon] ?? '◻';

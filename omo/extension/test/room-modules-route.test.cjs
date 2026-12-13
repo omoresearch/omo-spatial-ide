@@ -72,3 +72,27 @@ test('room modules route: serves module files, rejects traversal over HTTP', asy
     }
   } finally { server.close(); }
 });
+
+test('World Director: /omo-kits/worlds.json lists installed packs; packs are served; traversal stays refused', async () => {
+  const root = fixture();
+  fs.mkdirSync(path.join(root, 'worlds', 'kyoto-tea-house'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'worlds', 'kyoto-tea-house', 'pack.json'), JSON.stringify({ prompt: 'a Kyoto tea house in the rain', walkable_m2: 480.3 }));
+  fs.mkdirSync(path.join(root, 'worlds', 'Bad Name'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'worlds', 'Bad Name', 'pack.json'), '{}');
+  fs.mkdirSync(path.join(root, 'worlds', 'nopack'), { recursive: true });
+  assert.deepEqual(route.listWorldPacks(root), [{ id: 'kyoto-tea-house', prompt: 'a Kyoto tea house in the rain', walkable: 480.3 }]);
+  assert.deepEqual(route.listWorldPacks(undefined), []);
+  const app = express();
+  route.mountStyleKits(app, root);
+  app.use((err, _req, res, _next) => res.status(err.status || 500).end());
+  const server = app.listen(0, '127.0.0.1'); await new Promise(r => server.once('listening', r));
+  const port = server.address().port;
+  try {
+    const list = await get(port, '/omo-kits/worlds.json');
+    assert.equal(list.status, 200); assert.equal(JSON.parse(list.body)[0].id, 'kyoto-tea-house');
+    assert.equal((await get(port, '/omo-kits/worlds/kyoto-tea-house/pack.json')).status, 200);
+    for (const p of ['/omo-kits/worlds/kyoto-tea-house/../../secret.txt', '/omo-kits/worlds/%2e%2e/secret.txt', '/omo-kits/worlds/..%2fsecret.txt']) {
+      const r = await get(port, p); assert.notEqual(r.status, 200, p); assert.ok(!r.body.includes('SECRET'), p);
+    }
+  } finally { server.close(); }
+});

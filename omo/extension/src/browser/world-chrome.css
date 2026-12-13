@@ -134,3 +134,8 @@
 .omo-scene-wrap:not(.omo-walking) .omo-crosshair-hint, .omo-walking:has(canvas[data-typing="true"]) .omo-crosshair-hint,
 .omo-root[data-focus="attaching"] .omo-crosshair-hint, .omo-root[data-focus="attached"] .omo-crosshair-hint,
 .omo-walking:has(canvas[data-aim-screen]) .omo-crosshair-hint { display: none; } /* world-ui r4: on a monitor its card says what to do */
+
+/* r2 bug hunt: the web wall's address strip, floating over the immersive world (the dock is hidden there). */
+.omo-web-float { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 6; width: min(720px, calc(100% - 32px));
+    border-radius: 10px; background: rgba(8, 12, 16, .82); box-shadow: 0 8px 30px rgba(0, 0, 0, .35); }
+.omo-web-float .omo-console-strip { box-shadow: none; background: transparent; }

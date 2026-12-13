@@ -114,6 +114,20 @@ jobs:
           rm -rf kits && mkdir -p kits && unzip -q "$RUNNER_TEMP/$KITS_ZIP" -d kits
           node scripts/fetch-style-kits.cjs --check
           echo "OMO_REQUIRE_KITS=1" >> "$GITHUB_ENV"
+      - name: Install the World Director world packs (generated worlds) from the checksum-verified packs release
+        # World Director spike: the 3 proof worlds (lighthouse / Kyoto / Mars), baked on the lab GPUs, ~65 MB each, not in git.
+        # Same pattern as the style kits: a zip + .sha256 on the build mirror; each pack is checked by world-packs.lock.json.
+        env:
+          PACKS_URL: https://github.com/omoresearch/omo-spatial-ide-build/releases/download/omo-worlds-v1
+          PACKS_ZIP: omo-world-packs-v1.zip
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$PACKS_ZIP" "$PACKS_URL/$PACKS_ZIP"
+          want="$(curl -fsSL --retry 3 "$PACKS_URL/$PACKS_ZIP.sha256" | awk '{print $1}')"
+          if command -v sha256sum >/dev/null 2>&1; then got="$(sha256sum "$RUNNER_TEMP/$PACKS_ZIP" | awk '{print $1}')"; else got="$(shasum -a 256 "$RUNNER_TEMP/$PACKS_ZIP" | awk '{print $1}')"; fi
+          test -n "$want" && test "$want" = "$got" || { echo "world packs zip checksum mismatch: want $want got $got"; exit 1; }
+          mkdir -p kits && unzip -q -o "$RUNNER_TEMP/$PACKS_ZIP" -d kits
+          node scripts/world-packs.cjs --check
+          echo "OMO_REQUIRE_WORLDS=1" >> "$GITHUB_ENV"
       - name: Cache checksum-verified IDE extension downloads
         uses: actions/cache@27d5ce7f107fe9357f9df03efb73ab90386fccae # v5.0.5
         with:

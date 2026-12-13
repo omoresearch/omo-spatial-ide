@@ -16,7 +16,11 @@ export interface PaletteCommand {
 export function filterCommands(commands: readonly PaletteCommand[], query: string): PaletteCommand[] {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return [...commands];
-    return commands.filter(c => { const text = `${c.label} ${c.group} ${c.hint ?? ''}`.toLowerCase(); return words.every(w => text.includes(w)); });
+    const hits = commands.filter(c => { const text = `${c.label} ${c.group} ${c.hint ?? ''}`.toLowerCase(); return words.every(w => text.includes(w)); });
+    // r2 bug hunt (persona D): typing a desk's exact name and Enter opened another desk ("Studio 2 desk 2" -> "Studio desk 2",
+    // listed first). An exact label match, then a label that starts with the query, come first; the rest keep their order.
+    const q = words.join(' '), rank = (c: PaletteCommand): number => { const l = c.label.toLowerCase().replace(/\s+/g, ' ').trim(); return l === q ? 0 : l.startsWith(q) ? 1 : 2; };
+    return hits.map((c, i) => [c, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([c]) => c);
 }
 
 /** True when the key event should open the palette. `typing` = keys go to a terminal screen. */

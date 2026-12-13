@@ -202,7 +202,7 @@ export class FirstPersonControls {
             if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyG') {
                 event.preventDefault(); if (!event.repeat) window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT)); return;
             }
-            // Ctrl+Shift+M: room chat as a drawer over the work area. Keys stay here until the chat box is clicked.
+            // Ctrl+Shift+M: room chat over the work area; the chat box takes the keys (r2: never type a chat line into the shell).
             if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === 'KeyM') {
                 event.preventDefault(); if (attached && this.focusState.full) this.setFull(false);
                 window.dispatchEvent(new CustomEvent('omo:chat-toggle', { detail: { attached } })); return;
@@ -352,6 +352,29 @@ export class FirstPersonControls {
         this.pose = { ...pose };
         this.canvas.dataset.walkTo = `${pose.x.toFixed(2)},${pose.z.toFixed(2)}`;
         this.apply();
+        return true;
+    }
+    /**
+     * r2 (round-2 bug hunt, personas A/C/E: "clicking a desk screen from the start spot does nothing"): can the player walk
+     * the straight line from here to `pose` under the world's own collision (mover), with no sliding? No mover (classic v1
+     * room) = the old free walk = reachable.
+     */
+    canWalkTo(pose: PlayerPose, maxM = 14): boolean {
+        if (!this.mover) return true;
+        const p0 = this.pose, dx = pose.x - p0.x, dz = pose.z - p0.z, d = Math.hypot(dx, dz);
+        if (d > maxM) return false;
+        if (d < 0.3) return true;
+        // walkTo glides the camera in a straight line, so the straight line itself must be walkable: every 0.1 m step along
+        // it moves the full step under the world's mover (a slide along furniture = blocked; review r2: a sliding path passed
+        // while the glide went through a desk).
+        const yaw = Math.atan2(-dx, -dz), n = Math.ceil(d / 0.1), step = d / n;
+        let p: PlayerPose = { ...p0, yaw };
+        for (let i = 0; i < n; i++) {
+            const want = { x: p0.x + dx * (i + 1) / n, z: p0.z + dz * (i + 1) / n };
+            const q = this.mover(p, { forward: 1, right: 0 }, step / 2.7);
+            if (Math.hypot(q.x - want.x, q.z - want.z) > 0.02) return false;
+            p = { ...q, yaw };
+        }
         return true;
     }
     /** Ease back to the exact walking pose. */

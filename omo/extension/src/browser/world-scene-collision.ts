@@ -45,6 +45,8 @@ export function entityRect(entity: WorldEntity): LocalRect | undefined {
             const s = entity.scale ?? 1;
             return { left: rect.left * s, right: rect.right * s, front: rect.front * s, back: rect.back * s };
         }
+        // foundation:v3 — a floor prop blocks like a plant until catalogue colliders arrive (milestone 3); a raised one (on a shelf / table) does not.
+        case 'prop': { if ((entity.y ?? 0) > 0.05) return undefined; const r = 0.42 * (entity.scale ?? 1); return { left: -r, right: r, front: -r, back: r }; }
     }
 }
 export function footprints(world: WorldSpec): Footprint[] {
@@ -80,7 +82,46 @@ export function walkBounds(shell: WorldShell): { minX: number; maxX: number; min
 /** Where the player stands on reset in this shell (PLAYER_HOME for a v1 room). */
 export function worldHome(shell: WorldShell, entities: readonly WorldEntity[] = []): PlayerPose {
     const plaza = shell.open ? openPlazaHome(shell, entities) : undefined; // w3:look (6)
-    return freeSpawn(shell, entities, plaza ?? { x: 0, z: Math.min(4.1, shell.depth / 2 - 0.9), yaw: 0, pitch: 0 });
+    const home = freeSpawn(shell, entities, plaza ?? { x: 0, z: Math.min(4.1, shell.depth / 2 - 0.9), yaw: 0, pitch: 0 });
+    return plaza ? home : deskViewSpawn(shell, entities, home, freeSpawn);
+}
+/** r2: half the walk view across (65 deg vertical fov on a 16:10 screen), less a small margin so a screen is not on the edge. */
+export const DESK_VIEW_HALF = Math.atan(Math.tan(65 / 2 * Math.PI / 180) * 1.6) - 0.05;
+/** Desk monitors in view from a pose (the monitor sits 0.1 m behind the desk centre, facing the desk's front). */
+export function desksInView(entities: readonly WorldEntity[], pose: { x: number; z: number; yaw: number }): number {
+    const fx = -Math.sin(pose.yaw), fz = -Math.cos(pose.yaw);
+    return entities.filter(e => {
+        if (e.kind !== 'station') return false;
+        const r = e.transform.rotation, mx = e.transform.x - 0.1 * Math.sin(r), mz = e.transform.z - 0.1 * Math.cos(r);
+        const dx = mx - pose.x, dz = mz - pose.z, d = Math.hypot(dx, dz);
+        return d > 1.2 && Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / d))) < DESK_VIEW_HALF;
+    }).length;
+}
+/**
+ * r2 (Kaviru: "did not see computer desks much"): in a closed world, step back (towards the back wall, 0.25 m at a
+ * time, up to the walk bounds; side lanes too) while that shows more desk monitors, keeping a spawn that freeSpawn accepts unchanged
+ * (free, 1.5 m clear ahead). Research library went from 1 to 3 desks in view, Review studio from 0 to 2.
+ */
+export function deskViewSpawn(shell: WorldShell, entities: readonly WorldEntity[], home: PlayerPose,
+    free: (shell: WorldShell, entities: readonly WorldEntity[], home: PlayerPose) => { x: number; z: number }): PlayerPose {
+    let best = home, seen = desksInView(entities, home);
+    const total = entities.filter(e => e.kind === 'station').length;
+    if (seen >= total) return home;
+    const maxZ = shell.depth / 2 - 0.6;
+    const desks = entities.filter(e => e.kind === 'station'), cx = desks.reduce((a, e) => a + e.transform.x, 0) / desks.length, cz = desks.reduce((a, e) => a + e.transform.z, 0) / desks.length;
+    // every spot behind the start (0.25 m rows, lanes 0.6 m apart either side) that is a good spawn as it is: the most
+    // desks in view wins, then the nearest to the start (so a world that already shows its desks keeps its spot).
+    let bestD = 0;
+    for (let z = Math.round((home.z + 0.25) * 100) / 100; z <= maxZ + 1e-9; z = Math.round((z + 0.25) * 100) / 100) {
+        for (const dx of [0, -0.6, 0.6, -1.2, 1.2, -1.8, 1.8, -2.4, 2.4]) {
+            const x = Math.round((home.x + dx) * 1000) / 1000;
+            const p = { ...home, x, z, yaw: dx ? Math.round(Math.atan2(x - cx, z - cz) * 1000) / 1000 : home.yaw }, f = free(shell, entities, p); // a side lane faces the desks' centre
+            if (f.x !== p.x || f.z !== p.z) continue;   // not a good spawn spot as it is
+            const n = desksInView(entities, p), d = Math.hypot(dx, z - home.z);
+            if (n > seen || (n === seen && n > 0 && best !== home && d < bestD)) { best = p; seen = n; bestD = d; }
+        }
+    }
+    return best;
 }
 /**
  * space:arrange (A) — never spawn inside furniture: when the home spot is inside a footprint (a sofa on the back
@@ -88,19 +129,27 @@ export function worldHome(shell: WorldShell, entities: readonly WorldEntity[] = 
  * spot with 0.5 m of clear floor round it, searching rings 0.25 m apart. A free home spot is returned unchanged.
  */
 export function freeSpawn(shell: WorldShell, entities: readonly WorldEntity[], home: PlayerPose): PlayerPose {
-    const blocks = footprints({ entities } as WorldSpec), walls = roomWalls({ entities } as WorldSpec), b = walkBounds(shell);
+    const blocks = footprints({ shell, entities } as WorldSpec), walls = roomWalls({ shell, entities } as WorldSpec), b = walkBounds(shell); // r2 bug hunt (persona D blocker): kitGroupOf reads world.shell (TypeError after Auto-arrange)
     const hit = (x: number, z: number, pad: number): boolean => x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ
         || blocks.some(f => inside(f, x, z, pad)) || walls.some(r => x > r.minX - pad && x < r.maxX + pad && z > r.minZ - pad && z < r.maxZ + pad);
-    if (!hit(home.x, home.z, 0)) return home;
+    // r2: the first W press must move you. A spot is good when it is free AND the floor straight ahead is clear for
+    // SPAWN_AHEAD m (Agent lab's lamp and Jungle's crystal stood 0.2 m in front of the old spot: "it feels stuck").
+    const ahead = (x: number, z: number): boolean => { for (let i = 1, d = 0.1; i <= Math.round(SPAWN_AHEAD * 10); i++, d = i / 10) if (hit(x - Math.sin(home.yaw) * d, z - Math.cos(home.yaw) * d, 0)) return false; return true; };
+    if (!hit(home.x, home.z, 0) && ahead(home.x, home.z)) return home;
+    let fallback: PlayerPose | undefined;
     for (let ring = 1; ring <= 40; ring++) {
         const r = ring * 0.25, n = Math.max(8, Math.round(2 * Math.PI * r / 0.25));
         for (let i = 0; i < n; i++) {
             const a = (i / n) * 2 * Math.PI, x = Math.round((home.x + Math.sin(a) * r) * 1000) / 1000, z = Math.round((home.z - Math.cos(a) * r) * 1000) / 1000;
-            if (!hit(x, z, 0.5)) return { ...home, x, z };
+            if (hit(x, z, 0.5)) continue;
+            if (ahead(x, z)) return { ...home, x, z };
+            fallback ??= { ...home, x, z };
         }
     }
-    return home;
+    return fallback ?? home;
 }
+/** r2: clear floor (m) a spawn spot needs straight ahead, so the first W press walks. */
+export const SPAWN_AHEAD = 1.5;
 /**
  * w3:look (6) — open-world spawn: stand ~9 m out from the doorway nearest the world centre, facing into it,
  * so the first view shows a room and its desks (never a blank wall). No rooms: the classic spot.
@@ -114,7 +163,7 @@ export function openPlazaHome(shell: WorldShell, entities: readonly WorldEntity[
     const lim = (v: number, h: number): number => Math.max(-h + 0.6, Math.min(h - 0.6, v));
     // 9 m out and 3 m to the side: the doorway, the room's corner and open ground beyond are all in view.
     // promise:onboarding — never inside another room (two rows facing a narrow street): step closer until the spot is free.
-    const inRoom = (px: number, pz: number): boolean => rooms({ entities } as WorldSpec).some(r => { const b = roomRect(r); return px > b.minX - 2.5 && px < b.maxX + 2.5 && pz > b.minZ - 2.5 && pz < b.maxZ + 2.5; });
+    const inRoom = (px: number, pz: number): boolean => rooms({ shell, entities } as WorldSpec).some(r => { const b = roomRect(r); return px > b.minX - 2.5 && px < b.maxX + 2.5 && pz > b.minZ - 2.5 && pz < b.maxZ + 2.5; });
     let x = 0, z = 0;
     search: for (const out of [13, 11, 9, 7, 5.5, 4]) for (const side of [5, 3, 0]) {
         x = lim(d.x + d.nx * out - d.nz * side, shell.width / 2); z = lim(d.z + d.nz * out + d.nx * side, shell.depth / 2);
@@ -149,10 +198,14 @@ export function worldMover(world: WorldSpec, extra: readonly Footprint[] = []): 
         const step = 2.7 * Math.max(0, Math.min(seconds, 0.1));
         const dx = (-Math.sin(player.yaw) * input.forward + Math.cos(player.yaw) * input.right) / length * step;
         const dz = (-Math.cos(player.yaw) * input.forward - Math.sin(player.yaw) * input.right) / length * step;
+        // r2 (Kaviru: "it feels stuck"): a player already standing inside a footprint (an old spawn spot, furniture
+        // moved onto them, a world edit) may walk in any direction until they are out. Before, every step that ended
+        // inside was refused, so W/A/S/D all did nothing and the only way out was a reset.
+        const trapped = blocked(player.x, player.z);
         let x = Math.max(b.minX, Math.min(b.maxX, player.x + dx));
-        if (blocked(x, player.z)) x = player.x;
+        if (!trapped && blocked(x, player.z)) x = player.x;
         let z = Math.max(b.minZ, Math.min(b.maxZ, player.z + dz));
-        if (blocked(x, z)) z = player.z;
+        if (!trapped && blocked(x, z)) z = player.z;
         return { ...player, x, z };
     };
 }

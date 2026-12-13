@@ -155,7 +155,7 @@ export function plazaHome(shell: WorldShell, entities: readonly WorldEntity[]): 
     if (!doors.length) return undefined;
     const d = doors.find(x => x.room === 'home') ?? doors.reduce((a, b) => (Math.hypot(a.x, a.z) <= Math.hypot(b.x, b.z) ? a : b));
     const lim = (v: number, h: number): number => Math.max(-h + 0.6, Math.min(h - 0.6, v));
-    const inRoom = (px: number, pz: number): boolean => rooms({ entities } as WorldSpec).some(r => { const b = roomRect(r); return px > b.minX - 2.5 && px < b.maxX + 2.5 && pz > b.minZ - 2.5 && pz < b.maxZ + 2.5; });
+    const inRoom = (px: number, pz: number): boolean => rooms({ shell, entities } as WorldSpec).some(r => { const b = roomRect(r); return px > b.minX - 2.5 && px < b.maxX + 2.5 && pz > b.minZ - 2.5 && pz < b.maxZ + 2.5; });
     let x = 0, z = 0;
     search: for (const out of [13, 11, 9, 7, 5.5, 4]) for (const side of [5, 3, 0]) {
         x = lim(d.x + d.nx * out - d.nz * side, shell.width / 2); z = lim(d.z + d.nz * out + d.nx * side, shell.depth / 2);
@@ -174,19 +174,59 @@ function insideRect(e: WorldEntity, x: number, z: number, pad: number): boolean 
 
 /** Spawn of a world without a style kit (same as collision worldHome + freeSpawn). */
 export function homeOf(shell: WorldShell, entities: readonly WorldEntity[]): SpawnPose {
-    const home = (shell.open ? plazaHome(shell, entities) : undefined) ?? { x: 0, z: Math.min(4.1, shell.depth / 2 - 0.9), yaw: 0, pitch: 0 };
-    const walls = allRoomWalls({ entities } as WorldSpec), b = walkRect(shell);
+    const plaza = shell.open ? plazaHome(shell, entities) : undefined;
+    const spot = freeHome(shell, entities, plaza ?? { x: 0, z: Math.min(4.1, shell.depth / 2 - 0.9), yaw: 0, pitch: 0 });
+    return plaza ? spot : deskViewHome(shell, entities, spot);
+}
+/** r2: = collision DESK_VIEW_HALF / desksInView / deskViewSpawn (step back while that shows more desk monitors). */
+const DESK_VIEW_HALF = Math.atan(Math.tan(65 / 2 * Math.PI / 180) * 1.6) - 0.05;
+function desksSeen(entities: readonly WorldEntity[], pose: SpawnPose): number {
+    const fx = -Math.sin(pose.yaw), fz = -Math.cos(pose.yaw);
+    return entities.filter(e => {
+        if (e.kind !== 'station') return false;
+        const r = e.transform.rotation, mx = e.transform.x - 0.1 * Math.sin(r), mz = e.transform.z - 0.1 * Math.cos(r);
+        const dx = mx - pose.x, dz = mz - pose.z, d = Math.hypot(dx, dz);
+        return d > 1.2 && Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / d))) < DESK_VIEW_HALF;
+    }).length;
+}
+function deskViewHome(shell: WorldShell, entities: readonly WorldEntity[], home: SpawnPose): SpawnPose {
+    let best = home, seen = desksSeen(entities, home);
+    const total = entities.filter(e => e.kind === 'station').length;
+    if (seen >= total) return home;
+    const maxZ = shell.depth / 2 - 0.6;
+    const desks = entities.filter(e => e.kind === 'station'), cx = desks.reduce((a, e) => a + e.transform.x, 0) / desks.length, cz = desks.reduce((a, e) => a + e.transform.z, 0) / desks.length;
+    // every spot behind the start (0.25 m rows, lanes 0.6 m apart either side) that is a good spawn as it is: the most
+    // desks in view wins, then the nearest to the start (so a world that already shows its desks keeps its spot).
+    let bestD = 0;
+    for (let z = Math.round((home.z + 0.25) * 100) / 100; z <= maxZ + 1e-9; z = Math.round((z + 0.25) * 100) / 100) {
+        for (const dx of [0, -0.6, 0.6, -1.2, 1.2, -1.8, 1.8, -2.4, 2.4]) {
+            const x = Math.round((home.x + dx) * 1000) / 1000;
+            const p = { ...home, x, z, yaw: dx ? Math.round(Math.atan2(x - cx, z - cz) * 1000) / 1000 : home.yaw }, f = freeHome(shell, entities, p); // a side lane faces the desks' centre
+            if (f.x !== p.x || f.z !== p.z) continue;   // not a good spawn spot as it is
+            const n = desksSeen(entities, p), d = Math.hypot(dx, z - home.z);
+            if (n > seen || (n === seen && n > 0 && best !== home && d < bestD)) { best = p; seen = n; bestD = d; }
+        }
+    }
+    return best;
+}
+/** freeSpawn of collision: the spot, or the nearest free one with clear floor ahead. */
+function freeHome(shell: WorldShell, entities: readonly WorldEntity[], home: SpawnPose): SpawnPose {
+    const walls = allRoomWalls({ shell, entities } as WorldSpec), b = walkRect(shell);
     const hit = (x: number, z: number, pad: number): boolean => x < b.minX || x > b.maxX || z < b.minZ || z > b.maxZ
         || entities.some(e => insideRect(e, x, z, pad)) || walls.some(r => x > r.minX - pad && x < r.maxX + pad && z > r.minZ - pad && z < r.maxZ + pad);
-    if (!hit(home.x, home.z, 0)) return home;
+    const ahead = (x: number, z: number): boolean => { for (let i = 1, d = 0.1; i <= 15; i++, d = i / 10) if (hit(x - Math.sin(home.yaw) * d, z - Math.cos(home.yaw) * d, 0)) return false; return true; }; // r2: = collision SPAWN_AHEAD
+    if (!hit(home.x, home.z, 0) && ahead(home.x, home.z)) return home;
+    let fallback: SpawnPose | undefined;
     for (let ring = 1; ring <= 40; ring++) {
         const r = ring * 0.25, n = Math.max(8, Math.round(2 * Math.PI * r / 0.25));
         for (let i = 0; i < n; i++) {
             const a = (i / n) * 2 * Math.PI, x = Math.round((home.x + Math.sin(a) * r) * 1000) / 1000, z = Math.round((home.z - Math.cos(a) * r) * 1000) / 1000;
-            if (!hit(x, z, 0.5)) return { ...home, x, z };
+            if (hit(x, z, 0.5)) continue;
+            if (ahead(x, z)) return { ...home, x, z };
+            fallback ??= { ...home, x, z };
         }
     }
-    return home;
+    return fallback ?? home;
 }
 
 /** Gap between two boxes: negative = overlap depth, else the clear distance (corner to corner when diagonal). */
