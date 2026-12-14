@@ -19,6 +19,7 @@ import { addFloorOps, MAX_FLOORS, railKeyTarget } from '../common/floor-size'; /
 import { floorRooms } from '../common/world-model'; /* space:rooms C */
 import { WorldPresetPanel } from './world-preset-panel'; // w2:templates
 import { starterWorldEntries, starterWorld as starterTemplateWorld } from '../common/starter-worlds'; // r4
+import { worldUndoEntries } from './world-undo-palette'; // r4
 import { ROOM_LAYOUTS, ROOM_KITS } from '../common/player-state';
 import type { RoomLayoutId, RoomKitId, PlayerPose } from '../common/player-state';
 import { OmoRuntimeService } from '../common/runtime-protocol';
@@ -572,6 +573,19 @@ export class OmoWorldWidget extends ReactWidget {
             this.proposeNewWorld(worldFromPack(pack), `the generated world “${pack.prompt.slice(0, 60)}”`, `Generated world “${pack.prompt.slice(0, 60)}” (${Math.round(pack.walkable_m2 ?? 0)} m² walkable)`);
         } catch (error) { this.error = error instanceof Error ? error.message : 'That generated world could not be opened.'; this.update(); }
     };
+    /** r4 (persona n1, 3 min lost): undo an applied world change (a generated world, a template, an arrange) from Ctrl+K. */
+    private undoWorldChange = (): void => {
+        const store = this.currentWorldStore(); if (!store) return;
+        const label = store.undoLabel, r = store.undo();
+        if (r.ok) { this.error = ''; this.feedback = `Undone: ${label ?? 'the last change'}. Ctrl+K → Redo puts it back.`; } else this.error = r.error;
+        this.update();
+    };
+    private redoWorldChange = (): void => {
+        const store = this.currentWorldStore(); if (!store) return;
+        const r = store.redo();
+        if (r.ok) { this.error = ''; this.feedback = `Redone: ${store.undoLabel ?? 'the change'}.`; } else this.error = r.error;
+        this.update();
+    };
     /** r4: a starter world (Open campus, NYC skyscraper, …) from Ctrl+K, as the same Apply/Discard preview as a generated world. */
     private openStarterWorld = (templateId: string): void => {
         this.closePalette();
@@ -775,6 +789,7 @@ export class OmoWorldWidget extends ReactWidget {
                 run: () => { if (voiceOn) this.voiceHub?.voice?.toggleMuted(); else void this.voiceHub?.voice?.enable(); } },
             { id: 'voice-settings', group: 'Voice', label: 'Voice and speech settings', hint: 'Speech download, voice check, read aloud', icon: 'volume', run: () => this.openSheet('voice') },
             { id: 'build', group: 'Room', label: this.buildMode.active ? 'Leave build mode' : 'Build mode', keys: 'B', icon: 'plus', run: () => { this.closeWorkspacePanels(); this.buildMode.toggle(); } },
+            ...worldUndoEntries(this.currentWorldStore(), this.canEditWorld(), () => { this.closePalette(); this.undoWorldChange(); }, () => { this.closePalette(); this.redoWorldChange(); }), /* r4 */
             { id: 'auto-arrange', group: 'Room', label: 'Auto-arrange room', hint: 'Clear walkways and tidy desk rows. Ctrl+Z puts it back', keys: 'Shift+A', icon: 'refresh', disabled: !this.currentWorldStore() || !this.canEditWorld(), run: () => this.autoArrangeRoom() }, /* space:arrange B */
             { id: 'admin', group: 'Room', label: 'World admin', keys: 'H', icon: 'pencil', disabled: !this.admin, run: () => this.admin?.toggle() },
             { id: 'full-screen-terminal', group: 'Desks', label: 'Full-screen terminal', keys: 'F', hint: 'The nearest desk, full window', icon: 'maximize', disabled: !this.room || this.configuring, run: () => this.focusMode.fullScreenActive() }, // world-ui r4/4: was a chip in the view
