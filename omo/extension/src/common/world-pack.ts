@@ -78,18 +78,27 @@ const DESK_STANDOFF = 1.1;
  * one desk, standing in front of their middle. Screens further apart stay separate desks.
  */
 const PAIR_M = 0.95;
-export function mergeScreenPairs<S extends WorldPack['screens'][number]>(screens: readonly S[]): S[] {
-    const out: S[] = [];
+const angleGap = (a: number, b: number): number => { const d = a - b; return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); };
+/**
+ * r4 review: each kept screen carries `ordinal`, the 1-based number of its FIRST screen among the pack's terminal screens. Desk
+ * ids use it, so a merged pack keeps every surviving desk's old id (wd-<pack>-desk-<n>) and the tmux session bound to it: a
+ * renumbering would put one desk's live shell on another desk after re-opening the pack.
+ */
+export function mergeScreenPairs<S extends WorldPack['screens'][number]>(screens: readonly S[]): Array<S & { ordinal: number }> {
+    const out: Array<S & { ordinal: number }> = [];
     const used = new Set<number>();
+    const ordinal = new Map<number, number>();
+    screens.forEach((s, i) => { if (s.kind === 'terminal') ordinal.set(i, ordinal.size + 1); });
     screens.forEach((s, i) => {
         if (used.has(i)) return;
-        if (s.kind !== 'terminal') { out.push(s); return; }
-        const j = screens.findIndex((t, k) => k > i && !used.has(k) && t.kind === 'terminal' && t.room === s.room && Math.abs(t.rotY - s.rotY) < 0.05
+        const o = ordinal.get(i) ?? 0;
+        if (s.kind !== 'terminal') { out.push({ ...s, ordinal: o }); return; }
+        const j = screens.findIndex((t, k) => k > i && !used.has(k) && t.kind === 'terminal' && t.room === s.room && angleGap(t.rotY, s.rotY) < 0.05
             && Math.hypot(t.pos[0] - s.pos[0], t.pos[2] - s.pos[2]) < PAIR_M);
-        if (j < 0) { out.push(s); return; }
+        if (j < 0) { out.push({ ...s, ordinal: o }); return; }
         used.add(j);
         const t = screens[j];
-        out.push({ ...s, pos: [(s.pos[0] + t.pos[0]) / 2, s.pos[1], (s.pos[2] + t.pos[2]) / 2] as S['pos'] });
+        out.push({ ...s, ordinal: o, pos: [(s.pos[0] + t.pos[0]) / 2, s.pos[1], (s.pos[2] + t.pos[2]) / 2] as S['pos'] });
     });
     return out;
 }
@@ -118,11 +127,11 @@ export function worldFromPack(pack: WorldPack, name = pack.prompt.slice(0, 60) |
         const bx = s.pos[0], by = -s.pos[2];
         const p = packToWorld(pack, bx, by);
         if (s.kind === 'terminal') {
-            n++;
+            n++; // label numbering (Desk n) stays by position in the merged list
             // the screen faces into the room along +Z rotated by rotY; the desk stands DESK_STANDOFF in front of it and faces it
             const fx = Math.sin(s.rotY), fz = Math.cos(s.rotY);
             const label = deskName(s.room, `Desk ${n}`);
-            const d: StationEntity = { id: `${pre}-desk-${n}`, kind: 'station', label,
+            const d: StationEntity = { id: `${pre}-desk-${s.ordinal}`, kind: 'station', label, // r4 review: the original desk number
                 transform: { x: round(p.x + fx * DESK_STANDOFF), z: round(p.z + fz * DESK_STANDOFF), rotation: round(s.rotY) },
                 station: { name: label.slice(0, 26), kind: 'shell', tabs: [{ name: 'Shell', kind: 'shell' }], locked: false } };
             entities.push(d);

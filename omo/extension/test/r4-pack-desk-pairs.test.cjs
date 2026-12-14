@@ -35,3 +35,24 @@ test('screens further apart, facing another way, or in another room stay separat
         });
     }
 }
+
+test('review S4: merging never renumbers desk ids; each surviving desk keeps its pre-merge id and room (tmux sessions stay bound)', () => {
+    // lighthouse-like: 3 pairs in 3 rooms -> before r4 ids desk-1..6; now desk-1, desk-3, desk-5 in the same rooms
+    const rooms = ['r3', 'r6', 'r4'];
+    const screens = [];
+    rooms.forEach((room, k) => { screens.push({ ...term, id: `a${k}`, room, pos: [term.pos[0] + 3 * k, term.pos[1], term.pos[2]] }); screens.push({ ...term, id: `b${k}`, room, pos: [term.pos[0] + 3 * k + 0.9, term.pos[1], term.pos[2]] }); });
+    const pack = { ...PACK, rooms: [...PACK.rooms, ...rooms.map(id => ({ ...PACK.rooms[0], id }))], screens: [...PACK.screens.filter(s => s.kind !== 'terminal'), ...screens] };
+    const old = new Map(); screens.forEach((s, i) => old.set(`desk-${i + 1}`, s.room));
+    const desks = wp.worldFromPack(pack).entities.filter(e => e.kind === 'station');
+    assert.equal(desks.length, 3);
+    for (const d of desks) { const n = d.id.replace(/^.*-(desk-\d+)$/, '$1'); assert.ok(old.has(n), d.id); }
+    assert.deepEqual(desks.map(d => d.id.replace(/^.*-(desk-\d+)$/, '$1')), ['desk-1', 'desk-3', 'desk-5']);
+    // an unmerged pack keeps exactly its old ids
+    const apart = { ...pack, screens: pack.screens.map((s, i) => s.kind === 'terminal' ? { ...s, pos: [s.pos[0] + i * 2, s.pos[1], s.pos[2]] } : s) };
+    assert.deepEqual(wp.worldFromPack(apart).entities.filter(e => e.kind === 'station').map(d => d.id.replace(/^.*-(desk-\d+)$/, '$1')), ['desk-1', 'desk-2', 'desk-3', 'desk-4', 'desk-5', 'desk-6']);
+});
+
+test('review nit: a pair at rotY pi and -pi (the same facing) is merged', () => {
+    const a = { ...term, id: 'p1', rotY: Math.PI }, b = { ...term, id: 'p2', rotY: -Math.PI + 0.01, pos: [term.pos[0] + 0.9, term.pos[1], term.pos[2]] };
+    assert.equal(wp.mergeScreenPairs([a, b]).length, 1);
+});
