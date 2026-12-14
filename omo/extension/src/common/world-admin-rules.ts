@@ -175,7 +175,7 @@ export function describeOp(world: WorldSpec, op: WorldOp): string {
         }
         case 'reshape': return `Resize room ${name(op.id)} to ${round(op.width)} × ${round(op.depth)} m${op.doors ? doorText(op.doors) : ''}`; // w3:admin
         case 'name': return `Rename the world to “${op.name}”`;
-        case 'site': return op.site.kit?.startsWith('wd-') ? `Draw the generated world “${op.site.kit.slice(3)}”` : `Site: ${[op.site.kit && `kit ${op.site.kit}`, op.site.time, op.site.weather, op.site.vista].filter(Boolean).join(', ') || 'no change'}`; // World Director
+        case 'site': return op.site === null ? 'Clear the scenery' : op.site.kit?.startsWith('wd-') ? `Draw the generated world “${op.site.kit.slice(3)}”` : `Site: ${[op.site.kit && `kit ${op.site.kit}`, op.site.time, op.site.weather, op.site.vista].filter(Boolean).join(', ') || 'no change'}`; // World Director
     }
     return 'Unknown change';
 }

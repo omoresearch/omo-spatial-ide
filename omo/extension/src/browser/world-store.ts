@@ -365,7 +365,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
 }
 /** Same content (entity order and revision ignored). */
 export function sameWorld(a: WorldSpec, b: WorldSpec): boolean {
-    if (a.name !== b.name || !deepEqual(a.shell, b.shell) || a.entities.length !== b.entities.length) return false;
+    if (a.name !== b.name || !deepEqual(a.shell, b.shell) || !deepEqual(a.site, b.site) || a.entities.length !== b.entities.length) return false; // r4: + site
     const map = new Map(b.entities.map(e => [e.id, e]));
     return a.entities.every(e => deepEqual(e, map.get(e.id)));
 }
@@ -384,6 +384,9 @@ export function diffWorlds(a: WorldSpec, b: WorldSpec): WorldOp[] {
         if (a.shell.open && !b.shell.open) shell.open = false; // w3:build: undo of "Open world" (the shell op drops open: false)
         edits.push({ op: 'shell', shell });
     }
+    // r4 (r3 persona D, 4 min lost): undo of a generated world left its scenery (HQ desks on Mars). The site is replaced
+    // whole: cleared, then set to b's site when b has one.
+    if (!deepEqual(a.site, b.site)) { edits.push({ op: 'site', site: null }); if (b.site) edits.push({ op: 'site', site: clone(b.site) }); }
     const inB = new Map(b.entities.map(e => [e.id, e]));
     const inA = new Map(a.entities.map(e => [e.id, e]));
     for (const ea of a.entities) {
@@ -427,6 +430,7 @@ export function diffWorlds(a: WorldSpec, b: WorldSpec): WorldOp[] {
     const rebuild: WorldOp[] = [...unlocks];
     if (a.name !== b.name) rebuild.push({ op: 'name', name: b.name });
     if (!deepEqual(a.shell, b.shell)) rebuild.push({ op: 'shell', shell: { ...clone(b.shell), open: !!b.shell.open } }); // w3:build
+    if (!deepEqual(a.site, b.site)) { rebuild.push({ op: 'site', site: null }); if (b.site) rebuild.push({ op: 'site', site: clone(b.site) }); } // r4
     for (const ea of a.entities) if (!deepEqual(ea, inB.get(ea.id)) && !(ea.kind === 'mirror' && inB.get(ea.id) === undefined && removedWithStation(ea, b))) rebuild.push({ op: 'remove', id: ea.id });
     for (const eb of b.entities) if (!deepEqual(eb, inA.get(eb.id))) rebuild.push({ op: 'add', entity: clone(eb) });
     return rebuild;

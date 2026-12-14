@@ -1,4 +1,4 @@
-// GENERATED from omo/extension/src/common/world-model.ts (sha256 ea143789b4d52fd7fe3717e036ee0d38d9d07e2f02241197bf60a955e951e9a8). Do not edit.
+// GENERATED from omo/extension/src/common/world-model.ts (sha256 591f093d24a4e50d6004cc497bba056253329076d2ec6e21ccfcb21e85b86bba). Do not edit.
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.worldStorageKey = exports.SLOT_RE = exports.PURPOSE_RE = exports.ASSET_ID_RE = exports.SITE_VISTAS = exports.SITE_WEATHERS = exports.SITE_TIMES = exports.WORLD_ID_RE = exports.WALL_SIDES = exports.ROOM_MAX = exports.ROOM_MIN = exports.SHELL_MAX = exports.SHELL_MIN = exports.WORLD_MAX_BYTES = exports.WORLD_MAX_STATIONS = exports.WORLD_MAX_ENTITIES = exports.WORLD_VERSION_V2 = exports.WORLD_VERSION = void 0;
@@ -267,6 +267,10 @@ function applyWorldOps(world, ops) {
                 break;
             }
             case 'site': {
+                if (o.site === null) {
+                    delete next.site;
+                    break;
+                } // r4: clear
                 if (!o.site || typeof o.site !== 'object' || Array.isArray(o.site))
                     return { ok: false, error: 'site needs fields.' };
                 const site = { ...(next.site ?? {}), ...o.site };

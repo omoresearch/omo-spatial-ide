@@ -142,7 +142,8 @@ export type WorldOp =
     /** w3:expand — resize a room entity (width x depth, metres) and optionally set its doorways / theme. */
     | { op: 'reshape'; id: string; width: number; depth: number; doors?: WallSide[]; theme?: RoomTheme }
     /** foundation:v3 — set site fields (merged into the current site; a world with no site needs `kit`). */
-    | { op: 'site'; site: Partial<Site> }
+    /** r4: `site: null` clears the site (undo of a generated world must take its scenery away again). */
+    | { op: 'site'; site: Partial<Site> | null }
     | { op: 'name'; name: string };
 
 /** A proposed change (from the build mode, onboarding or the Hermes admin) awaiting explicit Apply. */
@@ -302,6 +303,7 @@ export function applyWorldOps(world: WorldSpec, ops: readonly WorldOp[]): WorldR
                 break;
             }
             case 'site': {
+                if (o.site === null) { delete next.site; break; } // r4: clear
                 if (!o.site || typeof o.site !== 'object' || Array.isArray(o.site)) return { ok: false, error: 'site needs fields.' };
                 const site = { ...(next.site ?? {}), ...o.site } as Site;
                 for (const k of Object.keys(site) as Array<keyof Site>) if (site[k] === undefined) delete site[k];
