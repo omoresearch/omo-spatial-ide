@@ -36,7 +36,8 @@ const APP_ENV_KEYS = Object.freeze([
     'THEIA_CONFIG_DIR', 'CHROME_PATH',
     'OMO_SPATIAL_DATA', 'OMO_SPATIAL_TMUX_SOCKET', 'OMO_SPATIAL_TMUX', 'OMO_SPATIAL_PYTHON',
     'OMO_SPATIAL_HOST_SCRIPT', 'OMO_SPATIAL_CHROME', 'OMO_SPATIAL_WEB_AUDIO', 'OMO_SPATIAL_FAULT',
-    'OMO_SPATIAL_HERMES_ROOT', 'OMO_SPATIAL_HERMES_BIN', 'OMO_SPATIAL_CLAUDE_BIN', 'OMO_SPATIAL_CODEX_BIN'
+    'OMO_SPATIAL_HERMES_ROOT', 'OMO_SPATIAL_HERMES_BIN', 'OMO_SPATIAL_CLAUDE_BIN', 'OMO_SPATIAL_CODEX_BIN',
+    'OMO_MIND_HOME' // promise:onboarding — tests point the local chat importer at a fixture folder
 ]);
 
 function applicationEnvironment(source = process.env) {
@@ -45,6 +46,7 @@ function applicationEnvironment(source = process.env) {
         if (source[key] !== undefined) env[key] = source[key];
     }
     env.THEIA_CONFIG_DIR = source.THEIA_CONFIG_DIR || path.join(os.homedir(), '.config', 'omo-spatial-ide');
+    try { fs.mkdirSync(env.THEIA_CONFIG_DIR, { recursive: true, mode: 0o700 }); env.THEIA_CONFIG_DIR = fs.realpathSync(env.THEIA_CONFIG_DIR); } catch { /* validated again when the private plugin copy is made */ }
     // Pinned Python plugin files must not be mutated by debugger bytecode output.
     env.PYTHONDONTWRITEBYTECODE = '1';
     return env;
@@ -56,8 +58,10 @@ function main(args = process.argv.slice(2)) {
         console.log('Usage: npm start -- [--workspace /path/to/project] [--port 3190]\nLocal single-user IDE. Listens only on 127.0.0.1. Default: the bundled demo project.');
         return;
     }
-    if (Number(process.versions.node.split('.')[0]) < 22) throw new Error('Omo requires Node.js 22 or newer.');
-    const appRoot = path.resolve(__dirname, '..');
+    if (Number(process.versions.node.split('.')[0]) < 24) throw new Error('Omo requires Node.js 24 or newer (Theia 1.77 needs Node 24+).');
+    // Canonical roots: macOS /var, /tmp and some install paths are symlinks to /private/...; the strict
+    // per-entry symlink checks below then apply inside the canonical tree.
+    const appRoot = fs.realpathSync(path.resolve(__dirname, '..'));
     const backend = path.join(appRoot, 'browser-app/lib/backend/main.js');
     if (!fs.existsSync(backend)) throw new Error('Build the application first: npm run build');
     const manifest = JSON.parse(fs.readFileSync(path.join(appRoot, 'ide-extensions.lock.json'), 'utf8'));

@@ -1,0 +1,36 @@
+PASS The room server listens on 127.0.0.1 only — "http://127.0.0.1:40917"
+PASS Chrome renders on the GPU (not SwiftShader) — "ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 5060 Ti/PCIe/SSE2, OpenGL ES 3.2)"
+PASS ⌘K has Share this world / Open a world file / Build a world from data (enabled) — [{"id":"world-share","label":"Share this world","disabled":false},{"id":"world-open","label":"Open a world file","disabled":false},{"id":"world-from-data","label":"Build a world from data","disabled":false}]
+PASS The data dialog groups customers.csv by region into 4 rooms with note boards — [{"room":"North · 5 rows","boards":"1 · Acme Bakery · Pro | 3 · Cobalt Books · Pro | 6 · Fable Toys · Starter | +2 more rows"},{"room":"South · 3 rows","boards":"2 · Blue Fern Cafe · Starter | 5 · Echo Yoga · Starter | 11 · Kite Studio · Team"},{"room":"East · 2 rows","boards":"4 · Delta Dental · Team | 8 · Harbor, Lights & Co · Pro"},{"room":"West · 2 rows","boards":"7 · Granite Gym · Team | 10 ·
+PASS Build makes ONE pending planner proposal (nothing saved yet) — "26 pending changesNot saved until you apply. Nothing starts.Open world: no outer wallsThe world grows to 64 × 45 m to fit thisRename world to “customers by regi"
+PASS After Apply the saved world has the 4 region rooms and their boards — {"roomsA":["North · 5 rows","South · 3 rows","East · 2 rows","West · 2 rows"],"boards":11}
+PASS Boards carry CSV rows (customer names), not paths or ids — ["1 · Acme Bakery · Pro","3 · Cobalt Books · Pro","6 · Fable Toys · Starter","+2 more rows","2 · Blue Fern Cafe · Starter","5 · Echo Yoga · Starter"]
+PASS Up close the data boards are drawn with their notes (readable size on screen) — [{"note":"3 · Cobalt Books · Pro","w":142477,"h":7563},{"note":"2 · Blue Fern Cafe · Starter","w":301,"h":145},{"note":"5 · Echo Yoga · Starter","w":221,"h":124}]
+PASS The nearest board shows dark ink text on a light board (pixel check) — {"light":0.6,"ink":0.091}
+PASS The room panel has the three world buttons — [{"id":"world-share","text":"Share this world","disabled":false},{"id":"world-open","text":"Open a world file","disabled":false},{"id":"world-from-data","text":"Build a world from data","disabled":false}]
+PASS Share this world downloads a .omo-world.json file — {"file":"customers-by-region.omo-world.json","bytes":4752}
+PASS The world file holds no paths, tokens, room codes or the owner key — {"redacted":0}
+PASS Open a world file makes a pending proposal on B — "“customers by region”: 4 rooms, 1 desk, 11 decor items · 64 × 45 m open world. Build “customers by region”: 4 rooms, 12 things. You see it first: Apply keeps it, Discard drops it, Ctrl+Z undoes it."
+PASS Round trip: B's world after Apply has the same rooms, boards and labels as A's — {"a":16,"b":16,"name":"customers by region"}
+PASS A hosts the room on the room server — {"err":"","transport":"remote-room"}
+PASS The owner sees a short room code (4 letters, 4 digits) — "QYRR-5926"
+PASS B joins with only the code and the server address — {"statusB":"Connected to Share room on http://127.0.0.1:40917 · your role: member.","err":"","transport":"remote-room"}
+PASS Both people are in the room
+PASS A member (B) may share the world but cannot open or build a world — [{"id":"world-share","disabled":false},{"id":"world-open","disabled":true},{"id":"world-from-data","disabled":true}]
+PASS B sees the shared room world (the data world A seeded) — {"a":{"rooms":["data-north","data-south","data-east","data-west"],"name":"customers by region","peers":"{\"m_98d37e06c8ba5148\":{\"name\":\"Ben\",\"x\":-12.5,\"z\":1.5,\"yaw\":-0.3671738338182192,\"pitch\":0,\"screenX\":720.0000000000005,\"screenY\":439.6956989338443,\"visible\":false}}","pose":{"x":-7.578,"z":-11.296},"transport":"remote-room","presence":"?","chip":"?","people":"AB","alert":"","f
+room data audit.log 434
+room data rooms/share-room.invites/i_8c45ee7f60120cc8.json 211
+room data rooms/share-room.json 5676
+room data server.lock 8
+poses {"a":["-7.578","-11.296",null,null]}
+room state after join {"a":{"status":"Connected to Share room on http://127.0.0.1:40917 · you host this room.","err":"","members":2},"b":{"status":"Connected to Share room on http://127.0.0.1:40917 · your role: member.","err":"","members":2},"ta":"remote-room","tb":"remote-room"}
+PASS Voice is on for both and each hears the other through a real gain node — {"a":"[{\"id\":\"m_98d37e06c8ba5148\",\"name\":\"Ben\",\"distance\":13.7,\"volume\":0,\"gain\":0.041,\"spatial\":true,\"panning\":\"HRTF\"}]","b":"[{\"id\":\"m_f0daeb16a30ed044\",\"name\":\"Ana\",\"distance\":13.7,\"volume\":0,\"gain\":0.058,\"spatial\":true,\"panning\":\"HRTF\"}]","da":{"rooms":["data-north","data-south","data-east","data-west"],"name":"customers by region","peers":"{\"m_98d37e06
+PASS A holds Q: A draws its own beam — {"pointingA":"true","pointersA":[{"id":"self","colour":"#ff6fc4","to":{"x":-5.11,"y":1.75,"z":-17.71}}]}
+PASS B sees A's pointer dot (a remote beam to A's spot, in A's colour) — {"pointersB":[{"id":"m_f0daeb16a30ed044","colour":"#ff6fc4","to":{"x":-5.11,"y":1.75,"z":-17.71}}],"selfA":[],"da":{"rooms":["data-north","data-south","data-east","data-west"],"name":"customers by region","peers":"{\"m_98d37e06c8ba5148\":{\"name\":\"Ben\",\"x\":-12.5,\"z\":1.5,\"yaw\":-0.3671738338182192,\"pitch\":0,\"screenX\":720.0000000000005,\"screenY\":439.69569893445885,\"visible\":false}}",
+PASS Release Q: the pointer is gone for B — "[]"
+PASS At ~1 m the volume A hears for B is ~1.0 (volume and the real gain node) — {"id":"m_98d37e06c8ba5148","name":"Ben","distance":0.8,"volume":1,"gain":1,"spatial":true,"panning":"HRTF"}
+PASS At ~7 m it is about half — {"id":"m_98d37e06c8ba5148","name":"Ben","distance":7.2,"volume":0.48,"gain":0.481,"spatial":true,"panning":"HRTF"}
+PASS At ~13 m the volume A hears for B is 0 (volume and the real gain node) — {"id":"m_98d37e06c8ba5148","name":"Ben","distance":13,"volume":0,"gain":0,"spatial":true,"panning":"HRTF"}
+PASS B never holds the owner key, an invite token or A's terminal text — {"owner":false,"invite":false}
+PASS no page errors — []
+29/29 checks passed

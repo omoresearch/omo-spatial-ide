@@ -1,0 +1,5 @@
+python (runtime/tests, 67 tests) in the gate: 1 failure, test_m1_zoom_failure_retry_shows_the_running_agent_not_busy_refusal (0 != 1 owned starts).
+This branch changes no runtime file (git diff --stat 610747a3d HEAD -- omo/runtime is empty).
+Reruns of the full runtime suite on this exact tree, outside the gate, same command (TMPDIR=/tmp/op11 and /tmp/op12):
+4/4 runs "Ran 67 tests ... OK" (load 9-14). Master 610747a3d runtime, same command: 2/2 OK.
+It failed only while the gate's other steps ran at the same time on the host; treat it as a load flake that was not root-caused.

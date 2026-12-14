@@ -13,7 +13,7 @@ export interface RoomPreset {
 }
 
 const PRESET_KEYS = ['format', 'version', 'theme', 'layout', 'camera'] as const;
-const CAMERA_KEYS = ['azimuth', 'elevation', 'distance'] as const;
+export const CAMERA_KEYS = ['azimuth', 'elevation', 'distance'] as const; // w2:templates: exported for world-preset.ts
 
 function invalidPreset(): never {
     throw new Error('Invalid room preset');
@@ -23,11 +23,13 @@ function oversizedPreset(): never {
     throw new Error('Room preset exceeds 8192 bytes');
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+/** @internal shared with world-preset.ts (w2:templates) */
+export function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
+/** @internal shared with world-preset.ts (w2:templates) */
+export function hasExactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
     const keys = Object.keys(value);
     return keys.length === expected.length && expected.every(key => Object.prototype.hasOwnProperty.call(value, key));
 }
@@ -51,14 +53,15 @@ function isUtf8WithinLimit(value: string): boolean {
 }
 
 function validTheme(value: unknown): value is RoomTheme {
-    return value === 'station' || value === 'jungle';
+    return value === 'station' || value === 'jungle' || value === 'skyline';
 }
 
 function validLayout(value: unknown): value is RoomLayoutId {
     return value === 'classic' || value === 'wide';
 }
 
-function validCamera(camera: Record<string, unknown>): boolean {
+/** @internal shared with world-preset.ts (w2:templates) */
+export function validCamera(camera: Record<string, unknown>): boolean {
     return Number.isFinite(camera.azimuth)
         && Number.isFinite(camera.elevation)
         && Number.isFinite(camera.distance)
@@ -128,3 +131,6 @@ export function exportRoomPreset(room: Pick<RoomState, 'theme' | 'layout' | 'cam
         invalidPreset();
     }
 }
+
+// w2:templates — the version 2 world preset (WorldSpec export/import) lives in ./world-preset.ts.
+// It is kept in its own module so this v1 codec stays dependency-free.

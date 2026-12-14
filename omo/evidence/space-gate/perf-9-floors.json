@@ -1,0 +1,72 @@
+[
+ {
+  "key": "Ctrl+0",
+  "want": "hq",
+  "at": "hq",
+  "fps": 60,
+  "tris": 735972
+ },
+ {
+  "key": "Ctrl+1",
+  "want": "floor-library",
+  "at": "floor-library",
+  "fps": 60,
+  "tris": 167570
+ },
+ {
+  "key": "Ctrl+2",
+  "want": "floor-lounge",
+  "at": "floor-lounge",
+  "fps": 60,
+  "tris": 111699
+ },
+ {
+  "key": "Ctrl+3",
+  "want": "floor-studio",
+  "at": "floor-studio",
+  "fps": 60,
+  "tris": 94414
+ },
+ {
+  "key": "Ctrl+4",
+  "want": "floor-studio-2",
+  "at": "floor-studio-2",
+  "fps": 60,
+  "tris": 94366
+ },
+ {
+  "key": "Ctrl+5",
+  "want": "floor-library-2",
+  "at": "floor-library-2",
+  "fps": 60,
+  "tris": 167570
+ },
+ {
+  "key": "Ctrl+6",
+  "want": "floor-lounge-2",
+  "at": "floor-lounge-2",
+  "fps": 60,
+  "tris": 111655
+ },
+ {
+  "key": "Ctrl+7",
+  "want": "floor-studio-3",
+  "at": "floor-studio-3",
+  "fps": 60,
+  "tris": 94414
+ },
+ {
+  "key": "Ctrl+8",
+  "want": "floor-library-3",
+  "at": "floor-library-3",
+  "fps": 60,
+  "tris": 167570
+ },
+ {
+  "key": "Ctrl+9",
+  "want": "floor-lounge-3",
+  "at": "floor-lounge-3",
+  "fps": 60,
+  "tris": 111655
+ }
+]

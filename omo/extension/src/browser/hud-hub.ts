@@ -1,3 +1,4 @@
+import { inTypingBurst } from './key-burst'; // agent-devs fix 2
 import type { ChatEmote, OmoPresenceService, PresenceColour, RoomMember, RoomSnapshot } from '../common/presence-protocol';
 import type { RoomLayoutId } from '../common/player-state';
 import type { PresenceState } from './presence-controller';
@@ -7,9 +8,10 @@ import type { AgentPresence, DeskId } from './agent-avatars';
 import type { RoomVoiceState } from './voice-controller';
 import { ChatController, Toast, ToastKind } from './chat-controller';
 import { NotificationsHub, AgentNotice } from './notifications-hub';
+import type { AgentStatusReading } from '../common/agent-status-signals'; // w2:agents
 import { HudPeers } from './hud-peers';
 import { sceneControls } from './focus-screen';
-import { DESK_NAME, slug } from './chat-mentions';
+import { DESKS, DESK_NAME, slug } from './chat-mentions'; // w2:runtime: DESKS
 
 /** What the widget lends the HUD. Getters only; the HUD owns no terminals, rooms or microphones. */
 export interface HudHost {
@@ -21,6 +23,9 @@ export interface HudHost {
     activeDesk(): DeskId | 'web' | string;
     /** Agent tabs (from the voice lane's roster). */
     agents(): AgentPresence[];
+    /** w2:agents: real status readings per agent key (optional; the screen hint is the fallback). */
+    signals?(key: string): AgentStatusReading[];
+    signalsReady?(): boolean; // t2:agents
     /** Existing room voice state (read only). */
     voice(): RoomVoiceState | undefined;
     /** Choose the desk that receives keys and frame its screen. Opens/starts nothing new. */
@@ -71,7 +76,7 @@ export class HudHub {
             command: (name, arg) => this.command(name, arg), onChange: () => this.changed()
         });
         this.notices = new NotificationsHub({
-            desk: desk => host.desk(desk).state, agents: () => host.agents(), now: () => Date.now(),
+            desk: desk => host.desk(desk).state, agents: () => host.agents(), now: () => Date.now(), signals: key => host.signals?.(key) ?? [], signalsReady: () => host.signalsReady?.() ?? true, // w2:agents, t2:agents
             watching: () => this.watching()
         }, notice => this.toast('info', notice.text, undefined, notice.kind === 'approval' ? 'alert' : notice.kind === 'finished' ? 'check' : 'bell'));
         this.view = this.compute();
@@ -85,8 +90,8 @@ export class HudHub {
     private canvas(): HTMLCanvasElement | undefined { return sceneControls(this.host.scene())?.element; }
     private watching(): DeskId | undefined {
         const c = sceneControls(this.host.scene()); const active = this.host.activeDesk();
-        if (active !== 'terminal' && active !== 'terminal-2') return undefined;
-        return c && (c.typing || c.attached) ? active : undefined;
+        if (!(DESKS as string[]).includes(active)) return undefined; // w2:runtime: any world station
+        return c && (c.typing || c.attached) ? active as DeskId : undefined;
     }
 
     private bindKeys(): void {
@@ -95,6 +100,7 @@ export class HudHub {
             if (event.ctrlKey || event.metaKey || event.altKey) return;
             const c = sceneControls(this.host.scene());
             if (!c?.enabled || document.activeElement !== c.element || c.typing || c.cameraOwned) return;
+            if ((event.key === 'Enter' || event.key === '/') && inTypingBurst(event)) return; // agent-devs fix 2: the Enter that ends typed text does not open chat
             if (event.key === 'Enter' || event.key === '/') { event.preventDefault(); event.stopImmediatePropagation(); this.chat.setOpen(true); this.focusChat?.(event.key === '/' ? '/' : ''); return; }
             // Taking the controls back (any walking key) ends follow at once; the key still walks.
             if (this.peers.following && ['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(event.key.toLowerCase())) this.follow(undefined);
@@ -152,7 +158,7 @@ export class HudHub {
         this.host.goToDesk(notice.desk);
         if (notice.kind === 'bell') this.host.desk(notice.desk).controller?.acknowledgeBells();
         this.notices.markRead(notice.id);
-        this.toast('info', `At ${DESK_NAME[notice.desk]}. Nothing was typed or started.`);
+        this.toast('info', `At ${DESK_NAME[notice.desk] ?? notice.desk}. Nothing was typed or started.`);
         this.changed();
     }
     markAllRead(): void { this.notices.markRead(); this.changed(); }

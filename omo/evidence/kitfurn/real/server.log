@@ -1,0 +1,319 @@
+Backend main: entry point loaded [0.136 s since backend process start]
+Backend server: loading modules... [0.137 s since backend process start]
+Backend server: container created [0.225 s since backend process start]
+Backend server: modules loaded [0.279 s since backend process start]
+2026-12-10T11:36:20.986Z core:EnvVariablesServerImpl INFO Configuration directory URI: 'file://<scratch>/og/t4800/omo-kitarr-92WYGS/theia'
+Backend server: resolving application [0.289 s since backend process start]
+2026-12-10T11:36:21.042Z plugin-ext:PluginApiContribution INFO Configuring to accept webviews on '^.+\.webview\..+$' hostname.
+2026-12-10T11:36:21.093Z core:Stopwatch WARN Backend PluginLocalizationServer.initialize took longer than the expected maximum 50 milliseconds: 96.8 ms [0.396 s since backend process start]
+2026-12-10T11:36:21.094Z core:SettingServiceImpl INFO Settings file not found at '<scratch>/og/t4800/omo-kitarr-92WYGS/theia/backend-settings.json'. Falling back to defaults.
+2026-12-10T11:36:21.094Z core:Stopwatch WARN Backend ShellIntegrationInjector.initialize took longer than the expected maximum 50 milliseconds: 97.6 ms [0.397 s since backend process start]
+2026-12-10T11:36:21.098Z core:BackendApplication INFO configured all backend app contributions
+2026-12-10T11:36:21.101Z core:BackendApplication INFO Theia app listening on http://127.0.0.1:3771.
+2026-12-10T11:36:21.104Z core:Stopwatch INFO Backend application startup sequence completed (async work may still be pending): 7.3 ms [0.407 s since backend process start]
+2026-12-10T11:36:21.104Z core:Stopwatch INFO All backend contributions settled: 116.6 ms [0.407 s since backend process start]
+2026-12-10T11:36:21.104Z plugin-ext:LocalPluginDeployerResolver WARN The local plugin referenced by local-dir:<scratch>/og/t4800/omo-kitarr-92WYGS/theia/plugins does not exist.
+2026-12-10T11:36:21.104Z plugin-ext:LocalPluginDeployerResolver WARN The local plugin referenced by local-dir:<scratch>/og/t4800/omo-kitarr-92WYGS/theia/deployedPlugins does not exist.
+2026-12-10T11:36:21.162Z core:Stopwatch INFO Resolve plugins list: 59.3 ms [0.464 s since backend process start]
+2026-12-10T11:36:21.165Z root ERROR Failed to load plugin localization bundles from file://<scratch>/og/t4800/omo-kitarr-92WYGS/theia/.omo-ide-runtime-a0PHSz/ms-python.python/./l10n. Error: ENOENT: no such file or directory, scandir '<scratch>/og/t4800/omo-kitarr-92WYGS/theia/.omo-ide-runtime-a0PHSz/ms-python.python/./l10n'
+2026-12-10T11:36:21.165Z root ERROR Failed to load plugin localization bundles from file://<scratch>/og/t4800/omo-kitarr-92WYGS/theia/.omo-ide-runtime-a0PHSz/ms-python.debugpy/./l10n. Error: ENOENT: no such file or directory, scandir '<scratch>/og/t4800/omo-kitarr-92WYGS/theia/.omo-ide-runtime-a0PHSz/ms-python.debugpy/./l10n'
+2026-12-10T11:36:21.166Z root ERROR Failed to load plugin localization bundles from file://<scratch>/og/t4800/omo-kitarr-92WYGS/theia/.omo-ide-runtime-a0PHSz/ms-python.python/./l10n. Error: ENOENT: no such file or directory, scandir '<scratch>/og/t4800/omo-kitarr-92WYGS/theia/.omo-ide-runtime-a0PHSz/ms-python.python/./l10n'
+2026-12-10T11:36:21.209Z core:Stopwatch INFO Deploy batch of 93 accepted plugins: 47.3 ms [0.512 s since backend process start]
+2026-12-10T11:36:21.209Z core:Stopwatch INFO Deploy plugins list: 106.8 ms [0.512 s since backend process start]
+2026-12-10T11:36:22.186Z core:WebsocketFrontendConnectionService INFO creating connection for bc4d3e53-c6e4-4725-a9ec-e091430c1688
+2026-12-10T11:36:22.647Z core:PreferenceSchemaServiceImpl WARN Default overrides registered for these keys, but preferences not registered [ 'git.openRepositoryInParentFolders' ]
+2026-12-10T11:36:22.669Z core:BrowserKeyboardLayoutProvider INFO Detected keyboard layout from browser API: US (PC)
+2026-12-10T11:36:22.708Z core:FrontendStopwatch INFO Start frontend contributions: 137.6 ms [1.214 s since frontend page start]
+2026-12-10T11:36:22.708Z core:FrontendApplicationStateService INFO Changed application state from 'init' to 'started_contributions'.
+2026-12-10T11:36:22.718Z core:FrontendApplicationStateService INFO Changed application state from 'started_contributions' to 'attached_shell'.
+2026-12-10T11:36:22.718Z core:ShellLayoutRestorer INFO >>> Restoring the layout state...
+2026-12-10T11:36:22.731Z core:FrontendStopwatch INFO [7295d212-9c5e-4825-a398-3f7fd84f06c3] Waiting for backend deployment: 28.4 ms [1.242 s since frontend page start]
+2026-12-10T11:36:22.872Z plugin-ext:HostedPluginProcess INFO [hosted-plugin: 1288971] PLUGIN_HOST(1288971) starting instance
+2026-12-10T11:36:22.955Z core:FrontendStopwatch INFO [7295d212-9c5e-4825-a398-3f7fd84f06c3] Sync of 93 plugins: 215.0 ms [1.457 s since frontend page start]
+2026-12-10T11:36:22.959Z core:ShellLayoutRestorer INFO <<< Nothing to restore.
+2026-12-10T11:36:23.051Z plugin-ext:HostedPluginSupport INFO [7295d212-9c5e-4825-a398-3f7fd84f06c3] Loading plugin contributions
+2026-12-10T11:36:23.051Z core:PreferenceSchemaServiceImpl WARN Property with id 'python.venvPath' already exists
+2026-12-10T11:36:23.051Z core:PreferenceSchemaServiceImpl WARN Trying to register default override for non-existent preference: workbench.editor.restoreViewState
+2026-12-10T11:36:23.051Z core:PreferenceSchemaServiceImpl WARN Trying to register default override for non-existent preference: workbench.editor.restoreViewState
+2026-12-10T11:36:23.051Z core:FrontendStopwatch INFO [7295d212-9c5e-4825-a398-3f7fd84f06c3] Load contributions of 93 plugins: 56.9 ms [1.560 s since frontend page start]
+2026-12-10T11:36:23.059Z monaco:TextmateRegistry WARN 'cpp' language is remapped from 'source.cpp.embedded.macro' to 'source.cpp' scope
+2026-12-10T11:36:23.059Z monaco:TextmateRegistry WARN a registered grammar configuration for 'cpp' language is overridden
+2026-12-10T11:36:23.061Z plugin-ext:PluginContributionHandler WARN [7295d212-9c5e-4825-a398-3f7fd84f06c3][vscode.html]: Language for 'source.smarty' not found.
+2026-12-10T11:36:23.061Z plugin-ext:PluginContributionHandler WARN [7295d212-9c5e-4825-a398-3f7fd84f06c3][vscode.markdown]: Language for 'meta.embedded.block.vs_net' not found.
+2026-12-10T11:36:23.061Z plugin-ext:PluginContributionHandler WARN [7295d212-9c5e-4825-a398-3f7fd84f06c3][vscode.markdown]: Language for 'meta.embedded.block.dosbatch' not found.
+2026-12-10T11:36:23.061Z plugin-ext:PluginContributionHandler WARN [7295d212-9c5e-4825-a398-3f7fd84f06c3][vscode.markdown]: Language for 'meta.embedded.block.coffee' not found.
+2026-12-10T11:36:23.061Z plugin-ext:PluginContributionHandler WARN [7295d212-9c5e-4825-a398-3f7fd84f06c3][vscode.markdown]: Language for 'meta.embedded.block.objc' not found.
+2026-12-10T11:36:23.061Z plugin-ext:PluginContributionHandler WARN [7295d212-9c5e-4825-a398-3f7fd84f06c3][vscode.markdown]: Language for 'meta.embedded.block.perl6' not found.
+2026-12-10T11:36:23.061Z plugin-ext:PluginContributionHandler WARN [7295d212-9c5e-4825-a398-3f7fd84f06c3][vscode.markdown]: Language for 'meta.embedded.block.scala' not found.
+2026-12-10T11:36:23.061Z monaco:TextmateRegistry WARN 'php' language is remapped from 'source.php' to 'text.html.php' scope
+2026-12-10T11:36:23.061Z monaco:TextmateRegistry WARN a registered grammar configuration for 'php' language is overridden
+2026-12-10T11:36:23.141Z core:FrontendStopwatch WARN Frontend TerminalFrontendContribution.initializeLayout took longer than the expected maximum 100 milliseconds: 181.1 ms [1.653 s since frontend page start]
+2026-12-10T11:36:23.194Z core:FrontendStopwatch INFO Initialize the workbench layout: 473.2 ms [1.704 s since frontend page start]
+2026-12-10T11:36:23.195Z core:FrontendApplicationStateService INFO Changed application state from 'attached_shell' to 'initialized_layout'.
+2026-12-10T11:36:28.114Z core:ApplicationShell WARN Widget was activated, but did not accept focus after 2000ms: omo-world
+2026-12-10T11:36:28.114Z core:FrontendStopwatch WARN Frontend OmoWorldContribution.onDidInitializeLayout took longer than the expected maximum 100 milliseconds: 4909.9 ms [6.626 s since frontend page start]
+2026-12-10T11:36:28.115Z core:Stopwatch INFO Frontend application startup sequence completed (async work may still be pending): 5490.1 ms [7.418 s since backend process start]
+2026-12-10T11:36:28.115Z core:FrontendStopwatch INFO Reveal the workbench UI (start fading out the loading indicator): 1.3 ms [6.627 s since frontend page start]
+2026-12-10T11:36:28.116Z core:FrontendApplicationStateService INFO Changed application state from 'initialized_layout' to 'ready'.
+2026-12-10T11:36:28.116Z core:FrontendStopwatch INFO All frontend contributions settled: 5550.7 ms [6.627 s since frontend page start]
+2026-12-10T11:36:28.217Z plugin-host INFO PLUGIN_HOST(1288971): PluginManagerExtImpl/init()
+2026-12-10T11:36:28.237Z plugin-manager WARN Unsupported activation events: onLanguageModelTool:get_python_environment_details, onLanguageModelTool:get_python_executable_details, onLanguageModelTool:install_python_packages, onLanguageModelTool:configure_python_environment, onLanguageModelTool:create_virtual_environment, onTerminalShellIntegration:python, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:28.237Z plugin-manager WARN Unsupported activation events: onProfile, onProfile:github, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:28.237Z plugin-manager WARN Unsupported activation events: onOpenExternalUri:http, onOpenExternalUri:https, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:28.237Z plugin-manager WARN Unsupported activation events: onWalkthrough:nodejsWelcome, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:28.237Z plugin-manager WARN Unsupported activation events: onEditSession:file, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:28.237Z plugin-manager WARN Unsupported activation events: onTerminalShellIntegration:*, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:28.237Z plugin-manager WARN Unsupported activation events: onTunnel, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:28.597Z plugin-ext:HostedPluginSupport INFO [7295d212-9c5e-4825-a398-3f7fd84f06c3] Starting plugins.
+2026-12-10T11:36:29.159Z core:FrontendStopwatch INFO [7295d212-9c5e-4825-a398-3f7fd84f06c3] Start of 93 plugins: 6110.8 ms [7.672 s since frontend page start]
+2026-12-10T11:36:34.131Z ai-core:DefaultSkillService INFO Loaded 23 skills
+2026-12-10T11:36:35.178Z core:FrontendApplicationStateService INFO Changed application state from 'ready' to 'closing_window'.
+2026-12-10T11:36:35.178Z core:ShellLayoutRestorer INFO >>> Storing the layout...
+2026-12-10T11:36:35.178Z core:ShellLayoutRestorer INFO <<< The layout has been successfully stored.
+2026-12-10T11:36:35.178Z core:FrontendApplication INFO >>> Stopping frontend contributions...
+2026-12-10T11:36:35.178Z core:FrontendApplication INFO <<< All frontend contributions have been stopped.
+2026-12-10T11:36:35.183Z core:WebsocketFrontendConnectionService INFO socket closed
+2026-12-10T11:36:35.183Z core:WebsocketFrontendConnectionService INFO closing connection for bc4d3e53-c6e4-4725-a9ec-e091430c1688
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/localization-server'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/os'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/logger'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/commands'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/messageService'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/remote-filesystem'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/envs'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/workspace'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/quickInput'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/stopwatch'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/application'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/i18n'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/debug'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/task'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/quickPick'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/shell-terminal'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/search'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/hostedPlugin'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/plugin-ext'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/plugin-paths'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/vsx-registry'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/cli-preferences'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/mcpservermanagerserver'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/mcpservermanager'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/mcpOAuthFrontendDelegate'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/request-service'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/search-in-workspace'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/vsx-environment'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/terminals/1070941223'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-runtime'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-web'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-presence'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-remote-room'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-git-review'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-task-workspaces'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-world-admin'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-mind-import'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-voice-settings'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-agent-signals'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-pages'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/keyStore'.
+2026-12-10T11:36:35.183Z core:DefaultMessagingService INFO Closing channel on service path '/services/languagePackService'.
+2026-12-10T11:36:35.183Z core:BackendApplication ERROR Error: Unexpected SIGPIPE
+    at process.<anonymous> (file://<repo>/omo/browser-app/lib/backend/main.js:134043:29)
+    at process.emit (node:events:514:28)
+2026-12-10T11:36:35.183Z core:BackendApplication ERROR Error: Unexpected SIGPIPE
+    at process.<anonymous> (file://<repo>/omo/browser-app/lib/backend/main.js:134043:29)
+    at process.emit (node:events:514:28)
+2026-12-10T11:36:35.404Z core:WebsocketFrontendConnectionService INFO creating connection for 5e8427d7-6a70-4f64-b0bd-4256e10f30a8
+2026-12-10T11:36:35.658Z core:PreferenceSchemaServiceImpl WARN Default overrides registered for these keys, but preferences not registered [ 'git.openRepositoryInParentFolders' ]
+2026-12-10T11:36:35.672Z core:BrowserKeyboardLayoutProvider INFO Detected keyboard layout from browser API: US (PC)
+2026-12-10T11:36:35.701Z core:FrontendStopwatch INFO Start frontend contributions: 91.2 ms [0.524 s since frontend page start]
+2026-12-10T11:36:35.701Z core:FrontendApplicationStateService INFO Changed application state from 'init' to 'started_contributions'.
+2026-12-10T11:36:35.704Z core:FrontendApplicationStateService INFO Changed application state from 'started_contributions' to 'attached_shell'.
+2026-12-10T11:36:35.704Z core:ShellLayoutRestorer INFO >>> Restoring the layout state...
+2026-12-10T11:36:35.712Z core:FrontendStopwatch INFO [3bb4de05-ccd9-460f-85a0-de4f8615275c] Waiting for backend deployment: 18.0 ms [0.542 s since frontend page start]
+2026-12-10T11:36:35.868Z plugin-ext:HostedPluginProcess INFO [hosted-plugin: 1291931] PLUGIN_HOST(1291931) starting instance
+2026-12-10T11:36:35.984Z core:FrontendStopwatch INFO [3bb4de05-ccd9-460f-85a0-de4f8615275c] Sync of 93 plugins: 263.5 ms [0.805 s since frontend page start]
+2026-12-10T11:36:36.036Z core:ShellLayoutRestorer INFO <<< The layout has been successfully restored.
+2026-12-10T11:36:36.037Z core:FrontendStopwatch INFO Initialize the workbench layout: 332.3 ms [0.867 s since frontend page start]
+2026-12-10T11:36:36.037Z core:FrontendApplicationStateService INFO Changed application state from 'attached_shell' to 'initialized_layout'.
+2026-12-10T11:36:36.126Z plugin-ext:HostedPluginSupport INFO [3bb4de05-ccd9-460f-85a0-de4f8615275c] Loading plugin contributions
+2026-12-10T11:36:36.126Z core:PreferenceSchemaServiceImpl WARN Property with id 'python.venvPath' already exists
+2026-12-10T11:36:36.126Z core:PreferenceSchemaServiceImpl WARN Trying to register default override for non-existent preference: workbench.editor.restoreViewState
+2026-12-10T11:36:36.126Z core:PreferenceSchemaServiceImpl WARN Trying to register default override for non-existent preference: workbench.editor.restoreViewState
+2026-12-10T11:36:36.127Z core:FrontendStopwatch INFO [3bb4de05-ccd9-460f-85a0-de4f8615275c] Load contributions of 93 plugins: 50.6 ms [0.952 s since frontend page start]
+2026-12-10T11:36:36.145Z monaco:TextmateRegistry WARN 'cpp' language is remapped from 'source.cpp.embedded.macro' to 'source.cpp' scope
+2026-12-10T11:36:36.145Z monaco:TextmateRegistry WARN a registered grammar configuration for 'cpp' language is overridden
+2026-12-10T11:36:36.146Z plugin-ext:PluginContributionHandler WARN [3bb4de05-ccd9-460f-85a0-de4f8615275c][vscode.html]: Language for 'source.smarty' not found.
+2026-12-10T11:36:36.146Z plugin-ext:PluginContributionHandler WARN [3bb4de05-ccd9-460f-85a0-de4f8615275c][vscode.markdown]: Language for 'meta.embedded.block.vs_net' not found.
+2026-12-10T11:36:36.146Z plugin-ext:PluginContributionHandler WARN [3bb4de05-ccd9-460f-85a0-de4f8615275c][vscode.markdown]: Language for 'meta.embedded.block.dosbatch' not found.
+2026-12-10T11:36:36.146Z plugin-ext:PluginContributionHandler WARN [3bb4de05-ccd9-460f-85a0-de4f8615275c][vscode.markdown]: Language for 'meta.embedded.block.coffee' not found.
+2026-12-10T11:36:36.146Z plugin-ext:PluginContributionHandler WARN [3bb4de05-ccd9-460f-85a0-de4f8615275c][vscode.markdown]: Language for 'meta.embedded.block.objc' not found.
+2026-12-10T11:36:36.146Z plugin-ext:PluginContributionHandler WARN [3bb4de05-ccd9-460f-85a0-de4f8615275c][vscode.markdown]: Language for 'meta.embedded.block.perl6' not found.
+2026-12-10T11:36:36.146Z plugin-ext:PluginContributionHandler WARN [3bb4de05-ccd9-460f-85a0-de4f8615275c][vscode.markdown]: Language for 'meta.embedded.block.scala' not found.
+2026-12-10T11:36:36.146Z monaco:TextmateRegistry WARN 'php' language is remapped from 'source.php' to 'text.html.php' scope
+2026-12-10T11:36:36.146Z monaco:TextmateRegistry WARN a registered grammar configuration for 'php' language is overridden
+2026-12-10T11:36:38.172Z core:ApplicationShell WARN Widget was activated, but did not accept focus after 2000ms: omo-world
+2026-12-10T11:36:41.527Z core:FrontendStopwatch WARN Frontend OmoWorldContribution.onDidInitializeLayout took longer than the expected maximum 100 milliseconds: 5418.8 ms [6.287 s since frontend page start]
+2026-12-10T11:36:41.539Z core:Stopwatch INFO Frontend application startup sequence completed (async work may still be pending): 5903.7 ms [20.842 s since backend process start]
+2026-12-10T11:36:41.539Z core:FrontendStopwatch INFO Reveal the workbench UI (start fading out the loading indicator): 82.9 ms [6.370 s since frontend page start]
+2026-12-10T11:36:41.540Z core:FrontendApplicationStateService INFO Changed application state from 'initialized_layout' to 'ready'.
+2026-12-10T11:36:41.540Z core:FrontendStopwatch INFO All frontend contributions settled: 5936.8 ms [6.370 s since frontend page start]
+2026-12-10T11:36:41.954Z plugin-host INFO PLUGIN_HOST(1291931): PluginManagerExtImpl/init()
+2026-12-10T11:36:42.054Z plugin-manager WARN Unsupported activation events: onLanguageModelTool:get_python_environment_details, onLanguageModelTool:get_python_executable_details, onLanguageModelTool:install_python_packages, onLanguageModelTool:configure_python_environment, onLanguageModelTool:create_virtual_environment, onTerminalShellIntegration:python, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:42.054Z plugin-manager WARN Unsupported activation events: onProfile, onProfile:github, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:42.054Z plugin-manager WARN Unsupported activation events: onOpenExternalUri:http, onOpenExternalUri:https, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:42.054Z plugin-manager WARN Unsupported activation events: onWalkthrough:nodejsWelcome, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:42.055Z plugin-manager WARN Unsupported activation events: onEditSession:file, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:42.055Z plugin-manager WARN Unsupported activation events: onTerminalShellIntegration:*, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:42.055Z plugin-manager WARN Unsupported activation events: onTunnel, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:36:42.072Z ai-core:DefaultSkillService INFO Loaded 23 skills
+2026-12-10T11:36:42.202Z plugin-ext:HostedPluginSupport INFO [3bb4de05-ccd9-460f-85a0-de4f8615275c] Starting plugins.
+2026-12-10T11:36:42.567Z core:FrontendStopwatch INFO [3bb4de05-ccd9-460f-85a0-de4f8615275c] Start of 93 plugins: 6444.8 ms [7.398 s since frontend page start]
+2026-12-10T11:37:09.344Z core:FrontendApplicationStateService INFO Changed application state from 'ready' to 'closing_window'.
+2026-12-10T11:37:09.344Z core:ShellLayoutRestorer INFO >>> Storing the layout...
+2026-12-10T11:37:09.344Z core:ShellLayoutRestorer INFO <<< The layout has been successfully stored.
+2026-12-10T11:37:09.344Z core:FrontendApplication INFO >>> Stopping frontend contributions...
+2026-12-10T11:37:09.344Z core:FrontendApplication INFO <<< All frontend contributions have been stopped.
+2026-12-10T11:37:09.346Z core:WebsocketFrontendConnectionService INFO socket closed
+2026-12-10T11:37:09.346Z core:WebsocketFrontendConnectionService INFO closing connection for 5e8427d7-6a70-4f64-b0bd-4256e10f30a8
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/localization-server'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/os'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/logger'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/commands'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/messageService'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/remote-filesystem'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/envs'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/workspace'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/quickInput'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/stopwatch'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/application'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/i18n'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/debug'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/task'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/quickPick'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/shell-terminal'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/search'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/hostedPlugin'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/plugin-ext'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/plugin-paths'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/vsx-registry'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/cli-preferences'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/mcpservermanagerserver'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/mcpservermanager'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/mcpOAuthFrontendDelegate'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/request-service'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/search-in-workspace'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-runtime'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-web'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-presence'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-remote-room'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-git-review'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-task-workspaces'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-world-admin'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-mind-import'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-voice-settings'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-agent-signals'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-pages'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/vsx-environment'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/terminals/1070941223'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/keyStore'.
+2026-12-10T11:37:09.346Z core:DefaultMessagingService INFO Closing channel on service path '/services/languagePackService'.
+2026-12-10T11:37:09.347Z core:BackendApplication ERROR Error: Unexpected SIGPIPE
+    at process.<anonymous> (file://<repo>/omo/browser-app/lib/backend/main.js:134043:29)
+    at process.emit (node:events:514:28)
+2026-12-10T11:37:09.347Z core:BackendApplication ERROR Error: Unexpected SIGPIPE
+    at process.<anonymous> (file://<repo>/omo/browser-app/lib/backend/main.js:134043:29)
+    at process.emit (node:events:514:28)
+2026-12-10T11:37:09.417Z core:WebsocketFrontendConnectionService INFO creating connection for cd38106b-97a9-4974-b681-631d01ad0c4e
+2026-12-10T11:37:09.661Z core:PreferenceSchemaServiceImpl WARN Default overrides registered for these keys, but preferences not registered [ 'git.openRepositoryInParentFolders' ]
+2026-12-10T11:37:09.680Z core:BrowserKeyboardLayoutProvider INFO Detected keyboard layout from browser API: US (PC)
+2026-12-10T11:37:09.703Z core:FrontendStopwatch INFO Start frontend contributions: 86.4 ms [0.360 s since frontend page start]
+2026-12-10T11:37:09.704Z core:FrontendApplicationStateService INFO Changed application state from 'init' to 'started_contributions'.
+2026-12-10T11:37:09.707Z core:FrontendApplicationStateService INFO Changed application state from 'started_contributions' to 'attached_shell'.
+2026-12-10T11:37:09.707Z core:ShellLayoutRestorer INFO >>> Restoring the layout state...
+2026-12-10T11:37:09.715Z core:FrontendStopwatch INFO [a62f5ce6-98b1-414d-bc08-08d19a44dd64] Waiting for backend deployment: 15.1 ms [0.375 s since frontend page start]
+2026-12-10T11:37:09.862Z plugin-ext:HostedPluginProcess INFO [hosted-plugin: 1298377] PLUGIN_HOST(1298377) starting instance
+2026-12-10T11:37:09.955Z core:FrontendStopwatch INFO [a62f5ce6-98b1-414d-bc08-08d19a44dd64] Sync of 93 plugins: 230.9 ms [0.606 s since frontend page start]
+2026-12-10T11:37:10.003Z core:ShellLayoutRestorer INFO <<< The layout has been successfully restored.
+2026-12-10T11:37:10.003Z core:FrontendStopwatch INFO Initialize the workbench layout: 295.4 ms [0.664 s since frontend page start]
+2026-12-10T11:37:10.003Z core:FrontendApplicationStateService INFO Changed application state from 'attached_shell' to 'initialized_layout'.
+2026-12-10T11:37:10.075Z plugin-ext:HostedPluginSupport INFO [a62f5ce6-98b1-414d-bc08-08d19a44dd64] Loading plugin contributions
+2026-12-10T11:37:10.075Z core:PreferenceSchemaServiceImpl WARN Property with id 'python.venvPath' already exists
+2026-12-10T11:37:10.075Z core:PreferenceSchemaServiceImpl WARN Trying to register default override for non-existent preference: workbench.editor.restoreViewState
+2026-12-10T11:37:10.075Z core:PreferenceSchemaServiceImpl WARN Trying to register default override for non-existent preference: workbench.editor.restoreViewState
+2026-12-10T11:37:10.075Z core:FrontendStopwatch INFO [a62f5ce6-98b1-414d-bc08-08d19a44dd64] Load contributions of 93 plugins: 42.1 ms [0.733 s since frontend page start]
+2026-12-10T11:37:10.091Z monaco:TextmateRegistry WARN 'cpp' language is remapped from 'source.cpp.embedded.macro' to 'source.cpp' scope
+2026-12-10T11:37:10.091Z monaco:TextmateRegistry WARN a registered grammar configuration for 'cpp' language is overridden
+2026-12-10T11:37:10.091Z plugin-ext:PluginContributionHandler WARN [a62f5ce6-98b1-414d-bc08-08d19a44dd64][vscode.html]: Language for 'source.smarty' not found.
+2026-12-10T11:37:10.091Z plugin-ext:PluginContributionHandler WARN [a62f5ce6-98b1-414d-bc08-08d19a44dd64][vscode.markdown]: Language for 'meta.embedded.block.vs_net' not found.
+2026-12-10T11:37:10.091Z plugin-ext:PluginContributionHandler WARN [a62f5ce6-98b1-414d-bc08-08d19a44dd64][vscode.markdown]: Language for 'meta.embedded.block.dosbatch' not found.
+2026-12-10T11:37:10.091Z plugin-ext:PluginContributionHandler WARN [a62f5ce6-98b1-414d-bc08-08d19a44dd64][vscode.markdown]: Language for 'meta.embedded.block.coffee' not found.
+2026-12-10T11:37:10.091Z plugin-ext:PluginContributionHandler WARN [a62f5ce6-98b1-414d-bc08-08d19a44dd64][vscode.markdown]: Language for 'meta.embedded.block.objc' not found.
+2026-12-10T11:37:10.091Z plugin-ext:PluginContributionHandler WARN [a62f5ce6-98b1-414d-bc08-08d19a44dd64][vscode.markdown]: Language for 'meta.embedded.block.perl6' not found.
+2026-12-10T11:37:10.091Z plugin-ext:PluginContributionHandler WARN [a62f5ce6-98b1-414d-bc08-08d19a44dd64][vscode.markdown]: Language for 'meta.embedded.block.scala' not found.
+2026-12-10T11:37:10.091Z monaco:TextmateRegistry WARN 'php' language is remapped from 'source.php' to 'text.html.php' scope
+2026-12-10T11:37:10.091Z monaco:TextmateRegistry WARN a registered grammar configuration for 'php' language is overridden
+2026-12-10T11:37:13.263Z core:ApplicationShell WARN Widget was activated, but did not accept focus after 2000ms: omo-world
+2026-12-10T11:37:15.123Z core:FrontendStopwatch WARN Frontend OmoWorldContribution.onDidInitializeLayout took longer than the expected maximum 100 milliseconds: 5119.4 ms [5.784 s since frontend page start]
+2026-12-10T11:37:15.146Z core:Stopwatch INFO Frontend application startup sequence completed (async work may still be pending): 5502.1 ms [54.448 s since backend process start]
+2026-12-10T11:37:15.146Z core:FrontendStopwatch INFO Reveal the workbench UI (start fading out the loading indicator): 22.4 ms [5.807 s since frontend page start]
+2026-12-10T11:37:15.146Z core:FrontendApplicationStateService INFO Changed application state from 'initialized_layout' to 'ready'.
+2026-12-10T11:37:15.147Z core:FrontendStopwatch INFO All frontend contributions settled: 5532.7 ms [5.807 s since frontend page start]
+2026-12-10T11:37:15.744Z plugin-host INFO PLUGIN_HOST(1298377): PluginManagerExtImpl/init()
+2026-12-10T11:37:15.744Z plugin-manager WARN Unsupported activation events: onLanguageModelTool:get_python_environment_details, onLanguageModelTool:get_python_executable_details, onLanguageModelTool:install_python_packages, onLanguageModelTool:configure_python_environment, onLanguageModelTool:create_virtual_environment, onTerminalShellIntegration:python, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:37:15.744Z plugin-manager WARN Unsupported activation events: onProfile, onProfile:github, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:37:15.744Z plugin-manager WARN Unsupported activation events: onOpenExternalUri:http, onOpenExternalUri:https, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:37:15.744Z plugin-manager WARN Unsupported activation events: onWalkthrough:nodejsWelcome, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:37:15.744Z plugin-manager WARN Unsupported activation events: onEditSession:file, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:37:15.744Z plugin-manager WARN Unsupported activation events: onTerminalShellIntegration:*, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:37:15.744Z plugin-manager WARN Unsupported activation events: onTunnel, please open an issue: https://github.com/eclipse-theia/theia/issues/new
+2026-12-10T11:37:15.860Z plugin-ext:HostedPluginSupport INFO [a62f5ce6-98b1-414d-bc08-08d19a44dd64] Starting plugins.
+2026-12-10T11:37:15.930Z core:FrontendStopwatch INFO [a62f5ce6-98b1-414d-bc08-08d19a44dd64] Start of 93 plugins: 5857.6 ms [6.591 s since frontend page start]
+2026-12-10T11:37:16.370Z ai-core:DefaultSkillService INFO Loaded 23 skills
+2026-12-10T11:37:44.689Z core:WebsocketFrontendConnectionService INFO socket closed
+2026-12-10T11:37:44.689Z core:WebsocketFrontendConnectionService INFO closing connection for cd38106b-97a9-4974-b681-631d01ad0c4e
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/localization-server'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/os'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/logger'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/commands'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/messageService'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/remote-filesystem'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/envs'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/workspace'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/quickInput'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/stopwatch'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/application'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/i18n'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/debug'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/task'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/quickPick'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/shell-terminal'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/search'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/hostedPlugin'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/plugin-ext'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/plugin-paths'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/vsx-registry'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/cli-preferences'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/mcpservermanagerserver'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/mcpservermanager'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/mcpOAuthFrontendDelegate'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/request-service'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/search-in-workspace'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/vsx-environment'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-runtime'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-web'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-presence'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-remote-room'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-git-review'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-task-workspaces'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-world-admin'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-mind-import'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-voice-settings'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-agent-signals'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/omo-pages'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/terminals/1070941223'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/keyStore'.
+2026-12-10T11:37:44.689Z core:DefaultMessagingService INFO Closing channel on service path '/services/languagePackService'.
+2026-12-10T11:37:44.751Z core:BackendApplication INFO >>> Stopping backend contributions...
+2026-12-10T11:37:44.752Z core:BackendApplication INFO <<< All backend contributions have been stopped.
+2026-12-10T11:37:44.756Z process:ProcessManager WARN This process was not registered or was already unregistered. [ID: 1070941223]
+Could not safely remove private IDE runtime copy: <scratch>/og/t4800/omo-kitarr-92WYGS/theia/.omo-ide-runtime-a0PHSz

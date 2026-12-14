@@ -1,13 +1,14 @@
 import * as React from 'react';
-import { createPortal } from '@theia/core/shared/react-dom';
+import { createPortal } from 'react-dom';
 import type { MonitorFrame, TerminalWorkstation } from './room-scene';
 import { MONITOR_COLS, MONITOR_ROWS } from './runtime-console-controller';
 import type { RuntimeConsoleController, RuntimeConsoleState } from './runtime-console-controller';
 import { FocusMode } from './focus-mode';
-import { FOCUS_STATIONS } from './focus-screen';
+import { stationName } from './world-stations'; // w2:runtime
 import { FocusTerminalView, termFont, termGrid, useCellRatio } from './focus-terminal-view';
 import { ConsoleAlerts, FocusTabs } from './runtime-console-strip';
 import { Icon } from './icons';
+import { FOCUS_MENU_CLOSE_EVENT } from './first-person-controls'; // r3
 import '../../src/browser/focus-mode.css';
 
 export interface FocusOverlayProps {
@@ -16,10 +17,11 @@ export interface FocusOverlayProps {
     desk: (station: TerminalWorkstation) => { state: RuntimeConsoleState; controller?: RuntimeConsoleController };
 }
 
-const DESK_LABEL: Record<TerminalWorkstation, string> = { terminal: 'Desk one', 'terminal-2': 'Desk two' };
+// w2:runtime — labels for any world station (falls back to the legacy names).
+const DESK_LABEL: Record<string, string> = new Proxy({ terminal: 'Desk one', 'terminal-2': 'Desk two' } as Record<string, string>, { get: (base, id: string) => stationName(id) || base[id] || id });
 
 /** Live size of an element, for fitting the terminal text to it. */
-function useSize(ref: React.RefObject<HTMLElement>): { width: number; height: number } | undefined {
+function useSize(ref: React.RefObject<HTMLElement | null>): { width: number; height: number } | undefined {
     const [size, setSize] = React.useState<{ width: number; height: number }>();
     React.useLayoutEffect(() => {
         const el = ref.current; if (!el) return;
@@ -171,7 +173,8 @@ function BarMenu(props: { focus: FocusMode; full: boolean; split: boolean; toggl
         const away = (event: Event): void => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
         const close = (): void => setOpen(false);
         window.addEventListener('pointerdown', away, true); window.addEventListener('blur', close);
-        return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('blur', close); };
+        window.addEventListener(FOCUS_MENU_CLOSE_EVENT, close); // r3: Esc closes only this menu
+        return () => { window.removeEventListener('pointerdown', away, true); window.removeEventListener('blur', close); window.removeEventListener(FOCUS_MENU_CLOSE_EVENT, close); };
     }, [open]);
     const run = (action: () => void, keep = false): void => { action(); if (!keep) setOpen(false); props.refocus(); };
     const monitor = !!document.fullscreenElement;
@@ -242,7 +245,7 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
     React.useEffect(() => {
         focus.tabRequest = slot => {
             const active = focus.activeStation();
-            if (!(FOCUS_STATIONS as readonly string[]).includes(active)) return false;
+            if (!(focus.stationIds() as readonly string[]).includes(active)) return false; // w2:runtime
             const { state: desk, controller } = deskOf(active as TerminalWorkstation);
             const tabs = desk.workspace?.tabs ?? [];
             if (!controller || !tabs.length || desk.acting || desk.pending) return false;
@@ -278,8 +281,7 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
     const host = controls?.element.closest<HTMLElement>('.omo-scene-wrap');
     if (!host || !controls?.enabled) return null;
     if (!shown || !station) {
-        return createPortal(<button type="button" className="omo-focus-launch" data-testid="focus-full-launch" title="Full-screen terminal (F)"
-            onClick={() => focus.fullScreenActive()}><Icon name="maximize" size={14} />Full-screen terminal <kbd>F</kbd></button>, host);
+        return null; // world-ui r4/4: no 'Full-screen terminal F' chip; it is in the ⌘K palette and F still works
     }
 
     const refocus = (): void => {
@@ -293,7 +295,7 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
     };
     const settled = state.phase === 'attached';
     const split = state.full && focus.split;
-    const panes = split ? FOCUS_STATIONS : [station];
+    const panes = split ? focus.stationIds().slice(0, 4) : [station]; // w2:runtime: split shows up to four stations
     const desk = props.desk(station);
     // One bar says it all: project, desk, tabs, live state and bell. Text only when not plainly live.
     const live = desk.state.phase === 'live';
@@ -303,13 +305,13 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
     const keepFocus = (event: React.MouseEvent): void => { if (event.target === event.currentTarget) event.preventDefault(); };
     const layer = <div ref={box} className={`omo-focus-layer ${state.full ? 'is-full' : 'is-screen'} ${settled ? 'is-settled' : ''} ${split ? 'is-split' : ''}`}
         data-testid="focus-layer" data-station={station} data-phase={state.phase} data-full={String(state.full)} data-split={String(split)}
-        data-comfort={String(focus.comfort)} onMouseDown={keepFocus}>
+        data-comfort={String(focus.comfort)} data-many={focus.stationIds().length > 3 ? 'true' : undefined} onMouseDown={keepFocus}>{/* t4:polish: 4+ desks shed bar text earlier */}
         <div className="omo-focus-bar" role="toolbar" aria-label="Attached screen" onMouseDown={keepFocus}>
             <span className={`omo-focus-dot ${live ? 'is-live' : ''}`} title={live ? 'Live' : status} aria-hidden="true" />
             <strong className="omo-focus-project" data-testid="focus-project">{desk.state.workspace?.name ?? 'Omo'}</strong>
             <span className="omo-focus-desks" role="group" aria-label="Switch desk">
-                {FOCUS_STATIONS.map((s, i) => <button key={s} type="button" data-testid={`focus-desk-${s}`} aria-pressed={s === station}
-                    title={`${DESK_LABEL[s]} (Ctrl+${i + 1})`} aria-label={DESK_LABEL[s]} onClick={() => focus.switchTo(s)}><span className="omo-focus-desk-name">{DESK_LABEL[s]}</span><span className="omo-focus-desk-short" aria-hidden="true">{i + 1}</span><kbd>⌃{i + 1}</kbd></button>)}
+                {focus.stationIds().map((s, i) => <button key={s} type="button" data-testid={`focus-desk-${s}`} aria-pressed={s === station}
+                    title={i < 9 ? `${DESK_LABEL[s]} (Ctrl+${i + 1})` : DESK_LABEL[s]} aria-label={DESK_LABEL[s]} onClick={() => focus.switchTo(s)}><span className="omo-focus-desk-name">{DESK_LABEL[s]}</span><span className="omo-focus-desk-short" aria-hidden="true">{i + 1}</span><kbd>⌃{i + 1}</kbd></button>)}
             </span>
             {!split && <><span className="omo-focus-sep" aria-hidden="true" /><FocusTabs state={desk.state} controller={desk.controller} onPicked={refocus} /></>}
             <span className="omo-focus-fill" />
@@ -319,8 +321,8 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
                 title={controls.typing ? `Your keystrokes go to the terminal on ${DESK_LABEL[station]}` : 'Click the screen to send keys to this terminal'}>
                 <Icon name="keyboard" size={15} />{controls.typing ? <><span className="omo-focus-keys-lead">Keys <span aria-hidden="true">→</span><span className="omo-sr"> to</span> </span>{DESK_LABEL[station]}</> : 'Click to type'}</span>
             <button type="button" data-testid="focus-full-toggle" aria-pressed={state.full} onClick={() => focus.setFull(!state.full)}
-                title={state.full ? 'Back to the desk screen (Esc)' : 'Full-window terminal (Ctrl+Shift+F)'} aria-label={state.full ? 'Desk view' : 'Full screen'}><Icon name={state.full ? 'minimize' : 'maximize'} size={15} /><span className="omo-focus-label">{state.full ? 'Desk view' : 'Full screen'}</span></button>
-            <button type="button" data-testid="focus-exit" onClick={() => focus.exit()} title="Walk away (Esc)" aria-label="Walk away (Esc)"><Icon name="walk" size={15} /><span className="omo-focus-label">Walk</span><kbd>Esc</kbd></button>
+                title={state.full ? 'Back to the desk screen (Ctrl+Shift+L)' : 'Full-window terminal (Ctrl+Shift+F)'} aria-label={state.full ? 'Desk view' : 'Full screen'}><Icon name={state.full ? 'minimize' : 'maximize'} size={15} /><span className="omo-focus-label">{state.full ? 'Desk view' : 'Full screen'}</span></button>
+            <button type="button" data-testid="focus-exit" onClick={() => focus.exit()} title="Walk away (Ctrl+Shift+L)" aria-label="Walk away (Ctrl+Shift+L)"><Icon name="walk" size={15} /><span className="omo-focus-label">Walk</span><kbd>⌃⇧L</kbd></button>
             <BarMenu focus={focus} full={state.full} split={split} toggleWindow={toggleWindow} refocus={refocus} />
             <span className="omo-focus-sep is-end" aria-hidden="true" />
         </div>

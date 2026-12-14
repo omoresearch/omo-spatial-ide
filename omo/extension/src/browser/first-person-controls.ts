@@ -1,3 +1,4 @@
+import { commandJustFired, inTypingBurst, isTypedCharacter as isTypedLetter, noteKeyCommand } from './key-burst'; // agent-devs fix 2
 import * as THREE from 'three';
 import { advancePlayer, PLAYER_HOME, PlayerPose } from '../common/player-state';
 import type { RoomLayoutId } from '../common/player-state';
@@ -37,14 +38,32 @@ const ease = (t: number): number => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3)
 const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const LOOK_SPEED = 0.004, LOCKED_LOOK_SPEED = 0.0024;
+/** w4:big — Shift+WASD runs at this multiple of walking speed (2.7 m/s -> ~8 m/s). */
+const SPRINT = 3;
 const POINTER_LOOK_KEY = 'omo.pointerLook';
-const WALK_HINT = 'Walking · WASD to move. Drag to look. Click a monitor to use it.';
+const WALK_HINT = 'Walking · WASD to move (hold Shift to run). Drag to look. Click a monitor to use it.';
+/** r3 quit reason 1: the key that leaves a desk. Esc goes to the program on the screen. */
+export const LEAVE_KEY_LABEL = 'Ctrl+Shift+L';
+export const FOCUS_MENU_CLOSE_EVENT = 'omo:focus-menu-close';
+/** Ctrl+Shift+L or Alt+Shift+L (physical key; never Cmd, never both). */
+export function isLeaveKey(e: { ctrlKey: boolean; shiftKey: boolean; altKey: boolean; metaKey: boolean; code: string }): boolean {
+    return e.code === 'KeyL' && e.shiftKey && !e.metaKey && e.ctrlKey !== e.altKey;
+}
+/** Opt-out (old behaviour, Esc walks away): localStorage omo.escLeaves = '1'. */
+const escLeaves = (): boolean => { try { return typeof localStorage !== 'undefined' && localStorage.getItem('omo.escLeaves') === '1'; } catch { return false; } };
+const CTRL_PUNCT: Record<string, string> = { '[': '\x1b', '\\': '\x1c', ']': '\x1d' };
 const readPointerLook = (): boolean => { try { return typeof localStorage !== 'undefined' && localStorage.getItem(POINTER_LOOK_KEY) === '1'; } catch { return false; } };
 
 export class FirstPersonControls {
     enabled = false;
     typing = false;
     pose: PlayerPose = { ...PLAYER_HOME };
+    private sprint = false; // w4:big
+    // w2:render — walking rules and reset spot of the current WorldSpec (RoomScene sets them). Unset = v1 layout rules.
+    mover?: (player: PlayerPose, input: { forward: number; right: number }, seconds: number) => PlayerPose;
+    home?: PlayerPose;
+    /** world-ui r4/2: eye height of the current world (a style kit sets its own); unset = EYE_Y. */
+    eye?: number;
     private keys = new Set<string>();
     private selecting = false;
     private selectionOrigin?: { x: number; y: number };
@@ -52,7 +71,7 @@ export class FirstPersonControls {
     private pointer?: { x: number; y: number; startX: number; startY: number; dragged: boolean };
     private listeners: Array<() => void> = [];
     private focusState: FocusState = { phase: 'walk', full: false };
-    private flight?: { from: View; start: number };
+    private flight?: { from: View; start: number; ms?: number };
     private focusListeners = new Set<(state: FocusState) => void>();
     /** Eased WASD velocity (fraction of walking speed, local frame). */
     private readonly velocity = new WalkVelocity();
@@ -77,6 +96,15 @@ export class FirstPersonControls {
     tabRequest?: (slot: number | 'next' | 'previous') => boolean;
     /** Ctrl+Shift+= / Ctrl+Shift+- while attached: text size. True when it handled the key. */
     comfortRequest?: (direction: 1 | -1) => boolean;
+    // w2:build — build mode (build-mode.ts) owns plain clicks while it is on, and B / its keys while walking (not typing, not attached).
+    /** A plain (not dragged) click at client x/y. True = build mode handled it; the monitor is not used. */
+    buildClick?: (x: number, y: number) => boolean;
+    /** A key while walking. True = build mode handled it (B toggles build mode). */
+    buildKey?: (event: KeyboardEvent) => boolean;
+    /** True while build mode is open: its own tool keys are then not treated as stray typing (agent-devs fix 2). */
+    buildActive?: () => boolean;
+    private burstWarned = false;
+    // w2:build end
     constructor(private canvas: HTMLCanvasElement, private camera: THREE.PerspectiveCamera,
         private interact: (x: number, y: number, modifiers?: { ctrlKey: boolean; metaKey: boolean }) => 'terminal' | 'code' | undefined,
         private input: (text: string) => void, private message: (text: string) => void, private pasteText?: (text: string) => void,
@@ -85,7 +113,11 @@ export class FirstPersonControls {
             const globalInput = name === 'keydown' || name === 'keyup' || name === 'paste';
             const target: EventTarget = globalInput ? window : canvas;
             const listener = (event: Event): void => {
-                if (globalInput && event.target !== canvas && !(typeof document !== 'undefined' && document.activeElement === canvas)) return;
+                if (globalInput && event.target !== canvas && !(typeof document !== 'undefined' && document.activeElement === canvas)) {
+                    // review r3: Ctrl+Shift+L still leaves when a desk-bar button (tab, full screen) took the focus; never from a text field.
+                    const t = event.target as HTMLElement | null, field = !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+                    if (!(name === 'keydown' && this.enabled && this.focusState.phase !== 'walk' && !field && isLeaveKey(event as KeyboardEvent))) return;
+                }
                 fn(event as HTMLElementEventMap[K]);
             };
             // Theia handles document-capture shortcuts. Own only this canvas, but intercept
@@ -133,6 +165,7 @@ export class FirstPersonControls {
             if (!this.pointer) return; const {dragged,startX,startY}=this.pointer;this.pointer=undefined;
             if (!dragged) {
                 const locked=this.locked, x=locked?startX:event.clientX, y=locked?startY:event.clientY;
+                if(this.buildClick?.(x,y))return; // w2:build
                 const hit=this.interact(x,y,{ctrlKey:event.ctrlKey,metaKey:event.metaKey});
                 // A plain click frames the desk screen; Ctrl/Cmd-click stays a link click.
                 if(hit==='terminal'&&!event.ctrlKey&&!event.metaKey&&this.attachRequest?.())return;
@@ -156,6 +189,18 @@ export class FirstPersonControls {
                 event.preventDefault(); if (!this.copyOverride?.()) this.selection?.copy(); return;
             }
             const attached = this.attached;
+            // agent-devs fix 2: typing with no screen or text box focused. Drop command keys (B, G, L, F, ...) and say so once,
+            // instead of letting the letters of a command or chat line open build mode, immersive view or mouse look.
+            if (!this.typing && !attached && inTypingBurst(event) && !['w', 'a', 's', 'd'].includes(event.key.toLowerCase()) && !this.buildActive?.()) { // a b typed as the burst's first letter is undone by noteKeyCommand, so build mode is closed again here
+                event.preventDefault(); this.keys.clear();
+                if (!this.burstWarned) { this.burstWarned = true; this.message('Not typed anywhere: no screen is selected. Click a desk monitor (or press Enter for chat) first.'); }
+                return;
+            }
+            if (!inTypingBurst(event)) this.burstWarned = false;
+            // A letter right after a one-key command (the r of "brew" after b opened build mode) is held back: it is
+            // either the start of typing (and the command gets undone) or a second deliberate key after a pause.
+            if (!this.typing && !attached && isTypedLetter(event) && !['w', 'a', 's', 'd', 'b'].includes(event.key.toLowerCase()) && commandJustFired(event.timeStamp)) { event.preventDefault(); return; }
+            if (!this.typing && !attached && this.buildKey?.(event)) { event.preventDefault(); this.keys.delete(event.key.toLowerCase()); return; } // w2:build
             // omo keys6 lane: Ctrl+Shift+W / N / E / R (or Alt+Shift+…) on the desk in use. Each only opens the desk's
             // existing explicit action: close asks first (Station Lock refuses), rename opens a prompt, reconnect re-attaches.
             // Walking (no desk in use): Ctrl+Shift+R stays the browser's reload; Alt+Shift+… only explains.
@@ -171,7 +216,7 @@ export class FirstPersonControls {
             if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyG') {
                 event.preventDefault(); if (!event.repeat) window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT)); return;
             }
-            // Ctrl+Shift+M: room chat as a drawer over the work area. Keys stay here until the chat box is clicked.
+            // Ctrl+Shift+M: room chat over the work area; the chat box takes the keys (r2: never type a chat line into the shell).
             if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.code === 'KeyM') {
                 event.preventDefault(); if (attached && this.focusState.full) this.setFull(false);
                 window.dispatchEvent(new CustomEvent('omo:chat-toggle', { detail: { attached } })); return;
@@ -187,8 +232,8 @@ export class FirstPersonControls {
             }
             if ((attached || this.typing) && this.tabRequest && event.altKey && !event.ctrlKey && !event.shiftKey && !event.metaKey && /^Digit[1-9]$/.test(event.code)
                 && this.tabRequest(Number(event.code.slice(5)))) { event.preventDefault(); return; }
-            // omo focus lane: Ctrl+1..4 while attached switches desks. Ctrl+digit sends nothing to a shell, so no input is lost.
-            if (attached && this.deskRequest && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && /^[1-4]$/.test(event.key)) { event.preventDefault(); this.deskRequest(Number(event.key)); return; }
+            // omo focus lane: Ctrl+1..9 while attached switches desks (w2:runtime: N stations). Ctrl+digit sends nothing to a shell, so no input is lost.
+            if (attached && this.deskRequest && event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && /^[1-9]$/.test(event.key)) { event.preventDefault(); this.deskRequest(Number(event.key)); return; }
             if (attached && (event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'f') {
                 event.preventDefault(); this.setFull(!this.focusState.full); return;
             }
@@ -201,14 +246,15 @@ export class FirstPersonControls {
             if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'p') {
                 event.preventDefault(); this.releaseTyping(); this.shortcut?.('workspace-picker'); return;
             }
+            // r3 quit reason 1: Ctrl+Shift+L (or Alt+Shift+L) leaves the desk, one step at a time. Nothing reaches the shell.
+            if (isLeaveKey(event)) { event.preventDefault(); if (!event.repeat) this.leaveStep(); return; }
             if(event.key==='Escape'){
                 event.preventDefault();
-                // Order: focus mode first (full screen, then attached), then pointer-lock release.
-                if(attached&&this.focusState.full){this.setFull(false);return;}
-                this.selection?.clear();this.typing=false;this.keys.clear();
-                if(attached){this.detach();return;}
-                if(this.locked){this.look?.exit();return;}
-                this.message(this.walkHint());return;
+                // r3: an open desk menu closes first and keeps the keys on the desk.
+                if (typeof document !== 'undefined' && document.querySelector?.('[data-testid="focus-more-menu"]')) { window.dispatchEvent(new CustomEvent(FOCUS_MENU_CLOSE_EVENT)); return; }
+                // r3 quit reason 1: while typing on a desk, Esc belongs to the program (vi, Claude Code, less, any TUI).
+                if (this.typing && !escLeaves()) { this.selection?.clear(); this.input('\x1b'); return; }
+                this.leaveStep(); return;
             }
             if (['Control', 'Shift', 'Alt', 'Meta'].includes(event.key)) return;
             if(this.typing){
@@ -216,7 +262,7 @@ export class FirstPersonControls {
                 event.preventDefault();
                 this.selection?.clear();
                 const special:Record<string,string>={Enter:'\r',Backspace:'\x7f',Tab:'\t',ArrowUp:'\x1b[A',ArrowDown:'\x1b[B',ArrowRight:'\x1b[C',ArrowLeft:'\x1b[D',Home:'\x1b[H',End:'\x1b[F',Delete:'\x1b[3~',PageUp:'\x1b[5~',PageDown:'\x1b[6~'}; // omo webscroll lane: PageUp/PageDown
-                if(event.ctrlKey&&event.key.length===1){const c=event.key.toLowerCase().charCodeAt(0);if(c>=97&&c<=122)this.input(String.fromCharCode(c-96));}
+                if(event.ctrlKey&&event.key.length===1){const c=event.key.toLowerCase().charCodeAt(0);if(c>=97&&c<=122)this.input(String.fromCharCode(c-96));else if(CTRL_PUNCT[event.key])this.input(CTRL_PUNCT[event.key]);} // r3: Ctrl+[ is ESC
                 else if(special[event.key])this.input(special[event.key]);
                 else if(event.key.length===1&&!event.metaKey&&!event.altKey)this.input(event.key);
                 return;
@@ -228,15 +274,16 @@ export class FirstPersonControls {
                 return;}
             if(key==='f'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&this.fullRequest){event.preventDefault();this.keys.clear();this.fullRequest();return;}
             // omo immersive lane: G while walking. Esc never leaves immersive, so walking away from a screen keeps it.
-            if(key==='g'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();this.keys.clear();if(!event.repeat)window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT));return;}
-            if(key==='l'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.repeat){event.preventDefault();this.setPointerLook(!this.lookEnabled);return;}
+            if(key==='g'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();this.keys.clear();if(!event.repeat){window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT));noteKeyCommand(event,()=>window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT)));}return;} // agent-devs: undone if "git…" was typed
+            if(key==='l'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.repeat){event.preventDefault();const was=this.lookEnabled;this.setPointerLook(!was);noteKeyCommand(event,()=>this.setPointerLook(was));return;}
             if(['w','a','s','d'].includes(key)){event.preventDefault();this.keys.add(key);}
+            this.sprint=event.shiftKey; // w4:big — hold Shift to run (big worlds)
             if(event.key==='ArrowLeft'){event.preventDefault();this.pose.yaw+=0.07;}
             if(event.key==='ArrowRight'){event.preventDefault();this.pose.yaw-=0.07;}
             if(event.key==='ArrowUp'){event.preventDefault();this.pose.pitch=Math.min(1.2,this.pose.pitch+0.05);}
             if(event.key==='ArrowDown'){event.preventDefault();this.pose.pitch=Math.max(-1.2,this.pose.pitch-0.05);}
         });
-        on('keyup',event=>{if(this.enabled)event.stopImmediatePropagation();this.keys.delete(event.key.toLowerCase());});
+        on('keyup',event=>{if(this.enabled)event.stopImmediatePropagation();this.keys.delete(event.key.toLowerCase());this.sprint=event.shiftKey;});
         on('paste',event=>{if(this.enabled&&this.typing){
             event.preventDefault();event.stopImmediatePropagation();const text=event.clipboardData?.getData('text/plain');
             if (!text) return;
@@ -255,8 +302,17 @@ export class FirstPersonControls {
         window.dispatchEvent(new CustomEvent<DeskShortcutDetail>('omo:desk-shortcut', { detail }));
         if (!detail.handled) this.message('Desk keys are not ready yet. Nothing was changed.');
     }
+    /** r3: one step back: full screen -> desk view -> walking; typing on a monitor -> walking; mouse look -> released. */
+    leaveStep(): void {
+        const attached = this.attached;
+        if (attached && this.focusState.full) { this.setFull(false); return; }
+        this.selection?.clear(); this.typing = false; this.keys.clear();
+        if (attached) { this.detach(); return; }
+        if (this.locked) { this.look?.exit(); return; }
+        this.apply(); this.message(this.walkHint());
+    }
     releaseTyping():void{this.selecting=false;this.selection?.clear();if(!this.typing)return;this.typing=false;this.keys.clear();this.apply();}
-    focusTerminal():void {this.look?.exit();this.typing=true;this.keys.clear();this.velocity.stop();this.canvas.focus({preventScroll:true});this.apply();this.message(this.attached?'Attached · Typing on this screen · Ctrl+Shift+F full screen · Esc to walk.':'Typing on the in-world monitor · Esc to walk away.');}
+    focusTerminal():void {this.look?.exit();this.typing=true;this.keys.clear();this.velocity.stop();this.canvas.focus({preventScroll:true});this.apply();this.message(this.attached?'Attached · Typing on this screen · Esc goes to the program · Ctrl+Shift+L to walk away.':'Typing on the in-world monitor · Esc goes to the program · Ctrl+Shift+L to walk away.');}
     setEnabled(enabled:boolean):void{this.enabled=enabled;this.keys.clear();this.velocity.stop();this.typing=false;this.selecting=false;this.selection?.clear();this.look?.exit();this.dropFocus();if(enabled)this.apply();}
     /** Pointer-lock mouse look option. On: click open space to capture the mouse; Esc releases it. */
     get pointerLook(): boolean { return this.lookEnabled; }
@@ -309,6 +365,42 @@ export class FirstPersonControls {
         this.focusTerminal();
         return true;
     }
+    /**
+     * promise-agent — "take me to …" / "where was I": ease the walking camera to a new standing pose (a soft
+     * walk, not a jump). Stays in walk mode; keys held during the glide are dropped.
+     */
+    walkTo(pose: PlayerPose, ms = 900): boolean {
+        if (!this.enabled || this.focusState.phase !== 'walk') return false;
+        this.keys.clear(); this.pointer = undefined; this.velocity.stop(); this.typing = false;
+        this.flight = { from: this.currentView(), start: performance.now() - (reducedMotion() ? ms : 0), ms };
+        this.pose = { ...pose };
+        this.canvas.dataset.walkTo = `${pose.x.toFixed(2)},${pose.z.toFixed(2)}`;
+        this.apply();
+        return true;
+    }
+    /**
+     * r2 (round-2 bug hunt, personas A/C/E: "clicking a desk screen from the start spot does nothing"): can the player walk
+     * the straight line from here to `pose` under the world's own collision (mover), with no sliding? No mover (classic v1
+     * room) = the old free walk = reachable.
+     */
+    canWalkTo(pose: PlayerPose, maxM = 14): boolean {
+        if (!this.mover) return true;
+        const p0 = this.pose, dx = pose.x - p0.x, dz = pose.z - p0.z, d = Math.hypot(dx, dz);
+        if (d > maxM) return false;
+        if (d < 0.3) return true;
+        // walkTo glides the camera in a straight line, so the straight line itself must be walkable: every 0.1 m step along
+        // it moves the full step under the world's mover (a slide along furniture = blocked; review r2: a sliding path passed
+        // while the glide went through a desk).
+        const yaw = Math.atan2(-dx, -dz), n = Math.ceil(d / 0.1), step = d / n;
+        let p: PlayerPose = { ...p0, yaw };
+        for (let i = 0; i < n; i++) {
+            const want = { x: p0.x + dx * (i + 1) / n, z: p0.z + dz * (i + 1) / n };
+            const q = this.mover(p, { forward: 1, right: 0 }, step / 2.7);
+            if (Math.hypot(q.x - want.x, q.z - want.z) > 0.02) return false;
+            p = { ...q, yaw };
+        }
+        return true;
+    }
     /** Ease back to the exact walking pose. */
     detach(): void {
         if (!this.attached) return;
@@ -342,7 +434,7 @@ export class FirstPersonControls {
         this.focusListeners.forEach(listener => listener(state));
     }
     private dropFocus(): void { this.flight = undefined; if (this.focusState.phase !== 'walk') this.setFocus({ phase: 'walk', full: false }); }
-    private walkView(out: View = this.view): View { out.x = this.pose.x; out.y = EYE_Y; out.z = this.pose.z; out.yaw = this.pose.yaw; out.pitch = this.pose.pitch; return out; }
+    private walkView(out: View = this.view): View { out.x = this.pose.x; out.y = this.eye ?? EYE_Y; out.z = this.pose.z; out.yaw = this.pose.yaw; out.pitch = this.pose.pitch; return out; }
     private currentView(): View { const p = this.camera.position, r = this.camera.rotation; return { x: p.x, y: p.y, z: p.z, yaw: r.y, pitch: r.x }; }
     /** Square-on, distance fitted to the live aspect so the screen fills ~90% of the view. */
     private screenView(screen: FocusScreen, out: View = this.view): View {
@@ -360,7 +452,7 @@ export class FirstPersonControls {
             const k=this.keys;
             const speed=this.velocity.step(Number(k.has('w'))-Number(k.has('s')),Number(k.has('d'))-Number(k.has('a')),seconds);
             // advancePlayer moves at full speed along the input direction; eased speed scales the time step.
-            if(speed>0)this.pose=advancePlayer(this.pose,{forward:this.velocity.forward,right:this.velocity.right},seconds*Math.min(1,speed),this.layout);
+            if(speed>0){const input={forward:this.velocity.forward,right:this.velocity.right},time=seconds*Math.min(1,speed);for(let i=0;i<(this.sprint?SPRINT:1);i++)this.pose=this.mover?this.mover(this.pose,input,time):advancePlayer(this.pose,input,time,this.layout); /* w4:big: running = several normal steps, so thin walls still block */} // w2:render
         }else this.velocity.stop();
         this.apply();
     }
@@ -368,9 +460,9 @@ export class FirstPersonControls {
         const { phase, screen } = this.focusState;
         const view = (phase === 'attaching' || phase === 'attached') && screen ? this.screenView(screen) : this.walkView();
         if (this.flight) {
-            const t = Math.min(1, (performance.now() - this.flight.start)/EASE_MS), e = ease(t), a = this.flight.from;
+            const t = Math.min(1, (performance.now() - this.flight.start)/(this.flight.ms ?? EASE_MS)), e = ease(t), a = this.flight.from;
             view.x = a.x + (view.x - a.x)*e; view.y = a.y + (view.y - a.y)*e; view.z = a.z + (view.z - a.z)*e;
-            view.yaw = a.yaw + (view.yaw - a.yaw)*e; view.pitch = a.pitch + (view.pitch - a.pitch)*e;
+            view.yaw = a.yaw + (this.flight.ms ? wrapAngle(view.yaw - a.yaw) : view.yaw - a.yaw)*e; /* promise-agent: a walk turns the short way */ view.pitch = a.pitch + (view.pitch - a.pitch)*e;
             if (t >= 1) { this.flight = undefined; if (phase === 'attaching') this.setFocus({ ...this.focusState, phase: 'attached' }); else if (phase === 'returning') this.setFocus({ phase: 'walk', full: false }); }
         }
         this.camera.position.set(view.x,view.y,view.z);
@@ -387,6 +479,6 @@ export class FirstPersonControls {
         const typing = this.typing ? 'true' : 'false';
         if (typing !== w.typing) { w.typing = typing; d.typing = typing; }
     }
-    reset():void{this.selection?.clear();this.selecting=false;this.dropFocus();this.pose={...PLAYER_HOME};this.typing=false;this.keys.clear();this.velocity.stop();this.apply();}
+    reset():void{this.selection?.clear();this.selecting=false;this.dropFocus();this.pose={...(this.home??PLAYER_HOME)}; /* w2:render */this.typing=false;this.keys.clear();this.velocity.stop();this.apply();}
     dispose():void{this.listeners.forEach(dispose=>dispose());this.keys.clear();this.focusListeners.clear();}
 }

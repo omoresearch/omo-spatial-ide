@@ -1,0 +1,144 @@
+{
+ "nyc": {
+  "before": {
+   "freedom": 0.553,
+   "stuck": 0,
+   "unreached": 0
+  },
+  "after": {
+   "freedom": 0.612,
+   "stuck": 0,
+   "unreached": 0
+  },
+  "ops": 1,
+  "moved": 9,
+  "ms": 1819,
+  "groups": [
+   {
+    "id": "dining",
+    "x": -4.55,
+    "z": -3.05,
+    "rotation": 1.5707963267948966
+   },
+   {
+    "id": "lounge",
+    "x": 6.61,
+    "z": -3.04,
+    "rotation": 1.5707963267948966
+   },
+   {
+    "id": "plant-1",
+    "x": 2.86,
+    "z": -5.32,
+    "rotation": 0
+   },
+   {
+    "id": "plant-2",
+    "x": 8.11,
+    "z": 1.52,
+    "rotation": 0
+   },
+   {
+    "id": "plant-3",
+    "x": 2.06,
+    "z": -5.24,
+    "rotation": 1.5707963267948966
+   },
+   {
+    "id": "plant-4",
+    "x": -8.41,
+    "z": 3.12,
+    "rotation": 0
+   },
+   {
+    "id": "plant-5",
+    "x": 8.1,
+    "z": 0.81,
+    "rotation": -1.5707963267948966
+   },
+   {
+    "id": "plant-7",
+    "x": -8.24,
+    "z": 3.83,
+    "rotation": 1.5707963267948966
+   },
+   {
+    "id": "plant-8",
+    "x": -6.71,
+    "z": -5.54,
+    "rotation": 0
+   }
+  ]
+ },
+ "skyline": {
+  "before": {
+   "freedom": 0.53,
+   "stuck": 0,
+   "unreached": 0
+  },
+  "after": {
+   "freedom": 0.63,
+   "stuck": 0,
+   "unreached": 0
+  },
+  "ops": 1,
+  "moved": 9,
+  "ms": 3377,
+  "groups": [
+   {
+    "id": "dining",
+    "x": -4.55,
+    "z": -3.05,
+    "rotation": 1.5707963267948966
+   },
+   {
+    "id": "lounge",
+    "x": 6.61,
+    "z": -3.04,
+    "rotation": 1.5707963267948966
+   },
+   {
+    "id": "plant-1",
+    "x": 2.86,
+    "z": -5.32,
+    "rotation": 0
+   },
+   {
+    "id": "plant-2",
+    "x": 8.11,
+    "z": 1.52,
+    "rotation": 0
+   },
+   {
+    "id": "plant-3",
+    "x": 2.06,
+    "z": -5.24,
+    "rotation": 1.5707963267948966
+   },
+   {
+    "id": "plant-4",
+    "x": -8.41,
+    "z": 3.12,
+    "rotation": 0
+   },
+   {
+    "id": "plant-5",
+    "x": 8.1,
+    "z": 0.81,
+    "rotation": -1.5707963267948966
+   },
+   {
+    "id": "plant-7",
+    "x": -8.24,
+    "z": 3.83,
+    "rotation": 1.5707963267948966
+   },
+   {
+    "id": "plant-8",
+    "x": -6.71,
+    "z": -5.54,
+    "rotation": 0
+   }
+  ]
+ }
+}

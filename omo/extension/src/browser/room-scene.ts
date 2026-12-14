@@ -1,3 +1,4 @@
+import { attachWorldMagic } from './world-magic-attach'; // world-magic
 import * as THREE from 'three';
 import type { RoomState, RoomTheme } from '../common/room-state';
 import { FirstPersonControls } from './first-person-controls';
@@ -6,13 +7,51 @@ import type { WebSurfaceFrame } from '../common/web-runtime-protocol';
 import { MonitorSelection, monitorCell, monitorCellSpan, visibleMonitorCells } from '../common/monitor-selection';
 import type { SelectionUnit } from '../common/monitor-selection';
 import type { RoomMember } from '../common/presence-protocol';
-import { PLAYER_HOME, PlayerPose, ROOM_LAYOUTS, ROOM_KITS } from '../common/player-state';
+import { PLAYER_HOME, PlayerPose } from '../common/player-state';
+import { placePose } from '../common/omo-agent'; // r2: click a far desk screen = walk to it
 import type { RoomLayoutId, RoomKitId } from '../common/player-state';
 import type { RuntimeColorMetadata } from '../common/runtime-protocol';
 import { terminalLinks } from '../common/terminal-links';
 import { CodeReviewFrame, codeReviewPreview } from '../common/code-review-preview';
-import { workstationLabelVisible } from './workstation-label-visibility';
+import { workstationLabelVisible, layoutLabels, declutterLabels, chipText, avoidRects } from './workstation-label-visibility'; // t3:polish2 layoutLabels; w3:look declutter + chips
 import { PoseSmoother } from './movement-smoothing';
+// w2:render — the room is built from a WorldSpec (shared contract) by the world scene builders.
+import type { RoomEntity, WorldEntity, WorldSpec } from '../common/world-model';
+import { readWorld, roomRect } from '../common/world-model';
+import { buildShell, nearWall, shellColors } from './world-scene-shell';
+import type { OrbSpot } from './world-scene-shell';
+import { BuiltEntity, placeRoot, propAsDecor, rootFor, buildDecorEntity, topicBoardLines, buildMirror, buildMonitorWall, buildReviewScreen, buildStation, buildWebWall, entityTitle, legacyRoomWorld } from './world-scene-entities';
+import { disposeTree, freeze as freezeTree, refreeze } from './world-scene-kit';
+import { footprints, roomFootprints, worldArrival, worldHome, worldMover } from './world-scene-collision';
+import { buildRoom, setRoomCutaway } from './world-scene-rooms'; // w3:render
+import { openSky } from './world-scene-open'; // w3:render
+import { cameraClip, kitOverviewFrame, overviewFrame, shadowFrame, terminalFar, worldFog, worldScale, V1_SUN } from './world-scene-scale'; // w3:render; w3:look overviewFrame
+import { refreeze as refreezeNode } from './world-scene-kit'; // w3:render
+import { MonitorPaintBudget } from './monitor-paint-budget'; // w3:perf
+import { buildPaths, pathsKey } from './world-scene-paths'; // w3:look (7)
+import { buildSkylineShell, restyleForSkyline, SKYLINE_COLORS, SKYLINE_FOG } from './world-scene-skyline'; // sky:render
+import { SkylineFx } from './world-scene-skyline-fx'; // sky:render
+import { PointerBeams } from './shared-pointer-view'; // promise:share
+import { BEAM_CHEST_HEIGHT, POINT_MAX_REACH, pointerBeams, sharedPoint } from '../common/shared-pointer'; // promise:share
+import type { SharedPoint } from '../common/shared-pointer';
+import { PRESENCE_COLOUR_HEX } from '../common/presence-protocol'; // promise:share
+import { SkylineKitLoader, buildKitStation } from './world-scene-skyline-baked'; // sky:merge M1
+import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGroupPlaces, kitArrival, styleKit } from '../common/world-style-kits'; // sky:merge M1; arrange-kit-furniture
+import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
+import { dressingBlocks, dressRoom, roomDressing } from './world-scene-dressing'; // beauty r2 (5): set-dressed rooms
+import { isKnownModule, ModuleRoomLoader, moduleBlocks } from './world-scene-module-room'; // room modules
+import { DirectorPackLoader } from './world-scene-director'; // World Director
+import type { LoadedPack } from './world-scene-director'; // World Director
+import { worldPackId } from '../common/world-pack'; // World Director
+import { fitLargeFloor, moduleRoomFootprints } from './world-scene-floor-hall'; /* space:rooms C */
+import { MODULES, pickModule } from '../common/room-modules'; // room modules
+import { arrivalPose, fadeGlide, floorAt, floorMover, FloorRail, floorVisibility, railEntries } from './world-scene-floors'; // HQ floors
+import { floorRooms } from '../common/world-model'; // HQ floors
+import { HQ_ID } from '../common/hq-floors'; // HQ floors
+import { LIGHT_RIG } from './world-look'; // beauty:foundation
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'; // beauty:foundation
+import type { StyleKit } from '../common/world-style-kits'; // sky:merge M1
+import { watchContextLoss } from './context-loss'; // agent-devs fix 1
 export type { CodeReviewFrame } from '../common/code-review-preview';
 
 function safeTruecolor(value: RuntimeColorMetadata | undefined): RuntimeColorMetadata | undefined {
@@ -31,6 +70,19 @@ function safeTruecolor(value: RuntimeColorMetadata | undefined): RuntimeColorMet
  * cursor (the last 22 when there is no cursor). A frame that already fits is returned as is.
  * Malformed metadata is dropped, never trusted: the monitor only crops, it never crashes.
  */
+/**
+ * room modules — the module a room shows: its own `module`, or (test/preview hook, localStorage 'omo.modules.force' = '1')
+ * one picked from its label words so worlds made before the planner wrote modules can be previewed.
+ */
+export function roomModule(room: RoomEntity): string | undefined {
+    if (isKnownModule(room.module)) return room.module;
+    let force = false; try { force = globalThis.localStorage?.getItem('omo.modules.force') === '1'; } catch { /* no storage */ }
+    return force ? pickModule(room.label ?? room.id, [], false) : undefined;
+}
+/** room modules — world-space colliders of every module room's baked furniture (from the module table in common/room-modules.ts). */
+function moduleRoomBlocks(world: WorldSpec): ReturnType<typeof moduleBlocks> {
+    return world.entities.flatMap(e => { if (e.kind !== 'room') return []; const id = roomModule(e); return isKnownModule(id) ? moduleRoomFootprints(e, MODULES[id]) : []; }); /* space:rooms C: large floors put the module at the back of a hall */
+}
 export function monitorWindow(frame: MonitorFrame): MonitorFrame {
     const lines = Array.isArray(frame.lines) ? frame.lines : [];
     const wide = (row: unknown): boolean => typeof row === 'string' ? Array.from(row).length > MONITOR_COLS : Array.isArray(row) && row.length > MONITOR_COLS;
@@ -61,8 +113,22 @@ export interface MonitorFrame {
     status?: string;
 }
 
+/**
+ * v1 workstation ids. w2:render: a WorldSpec can hold any number of stations, monitor walls and mirrors;
+ * their ids (lowercase, stable) are passed through these types by cast, as the runtime lane does.
+ */
 export type Workstation = 'terminal' | 'terminal-2' | 'code' | 'web' | 'mirror';
 export type TerminalWorkstation = 'terminal' | 'terminal-2';
+/** w2:render — v1 ids keep their exact v1 labels (tests and muscle memory rely on them). */
+const LEGACY_LABELS: Record<string, { text: string; aria: string }> = {
+    terminal: { text: '01  Desk one ↗', aria: 'Open project terminal' },
+    'terminal-2': { text: '02  Desk two ↗', aria: 'Open second project terminal' },
+    web: { text: '03  Web wall ↗', aria: 'Use physical web wall' },
+    code: { text: '04  Code review ↗', aria: 'Review project changes' },
+    mirror: { text: '05  Mirror · Desk one ↗', aria: 'Use linked monitor mirror' } // t3:polish2 — was a second '04' (code review owns 04)
+};
+/** One built entity: its THREE root, label and the key it was built from (rebuilt only when the key changes). */
+interface SceneEntity { entity: WorldEntity; key: string; built: BuiltEntity; label?: HTMLButtonElement }
 export interface ScreenPoint { x: number; y: number }
 
 /** A canvas-backed screen texture. Changed rows are re-uploaded as one sub-rectangle, never the whole canvas. */
@@ -81,8 +147,43 @@ interface ScreenSurface {
     selection?: unknown;
     truecolorSource?: RuntimeColorMetadata;
     truecolor?: RuntimeColorMetadata;
+    /** w2:render — empty-screen hint (linked walls) and the last painted linked input. */
+    hint?: string;
+    /** world-ui (g) — a desk monitor's idle card: the desk name and its tabs, in type readable from ~2 m. */
+    card?: { name: string; tabs: string; start?: string };
+    linkSource?: unknown;
+    /** w3:render — far from the player: keeps its last painted frame until the player comes nearer. */
+    parked?: boolean;
 }
 const SURFACE_W = 1024, SURFACE_H = 576;
+/**
+ * world-ui (g) — the idle desk monitor: a calm card with the desk name in large type (legible from the spawn,
+ * ~2 m away), its tabs and one call to action (Click to start <first tab>); the crosshair hint hides on a monitor.
+ */
+function paintIdleCard(c: CanvasRenderingContext2D, card: { name: string; tabs: string; start?: string }, status?: string): void {
+    const g = c.createLinearGradient(0, 0, 0, SURFACE_H); g.addColorStop(0, '#13212b'); g.addColorStop(1, '#0a1218');
+    c.fillStyle = g; c.fillRect(0, 0, SURFACE_W, SURFACE_H);
+    const font = (w: number, px: number): string => `${w} ${px}px Inter, "Segoe UI", system-ui, sans-serif`;
+    c.textAlign = 'left'; c.textBaseline = 'alphabetic';
+    c.fillStyle = '#7fd1b4'; c.beginPath(); c.arc(72, 96, 10, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#9fb4b2'; c.font = font(600, 30); c.fillText('READY', 98, 107);
+    c.fillStyle = '#f2f6f5'; c.font = font(700, 92); c.fillText(card.name, 56, 268, SURFACE_W - 112);
+    c.fillStyle = '#a9bcba'; c.font = font(500, 44); c.fillText(card.tabs, 58, 344, SURFACE_W - 116);
+    c.fillStyle = 'rgba(127,209,180,.35)'; c.fillRect(56, 404, 120, 4);
+    // world-ui r4/6: one call to action (the crosshair hint hides on a monitor); a real status sits small above it.
+    const note = status && !/click to use/i.test(status) ? status : '';
+    if (note) { c.fillStyle = '#6f8584'; c.font = font(500, 30); c.fillText(note.slice(0, 48), 58, 456, SURFACE_W - 116); }
+    c.fillStyle = '#7fd1b4'; c.font = font(600, 40); c.fillText(`Click to start ${card.start || 'Shell'}  →`.slice(0, 44), 58, 512, SURFACE_W - 116);
+}
+/**
+ * The station theme's back-wall orb (globe + ring), v1 room coordinates. Data-driven so a lane that moves
+ * it changes only this constant (the shell builder applies it to any shell size).
+ */
+/** world-ui r4/5 — the kit overview: cut-away height (m) and the tilt factor on the user's overview elevation. */
+/** promise:onboarding — one stray-line candidate (see RoomScene.thinMeshes). */
+export interface ThinMesh { owner: string; room?: string; name: string; part?: string; line: boolean; size: number[]; at: number[] }
+const KIT_CUT = 2.3, KIT_WALL_CUT = 0.9, KIT_OVERVIEW_TILT = 0.8;
+const ORB: OrbSpot = { x: -2.9, y: 2.2, z: -4.2, ringZ: -4.1, scale: 0.62 }; // w2:polish — clear of the web wall
 /** Cap fill-rate cost on HiDPI screens. The room is mostly flat colour, so 1.5x is visually equal. */
 const MAX_PIXEL_RATIO = 1.5;
 /**
@@ -108,11 +209,15 @@ export interface RoomSceneOptions {
     theme: RoomTheme;
     layout?: RoomLayoutId;
     kit?: RoomKitId;
+    /** w2:render — the world to draw. Omitted = the v1 room of theme/layout/kit (looks exactly like v1). */
+    world?: WorldSpec;
     camera: RoomState['camera'];
     onSelect: (station: Workstation, point?: ScreenPoint) => void;
     onTextSelect: (station: TerminalWorkstation) => void;
     onCameraChange: (camera: RoomState['camera']) => void;
     onReady: () => void;
+    /** agent-devs fix 1: the WebGL context was lost (true) or restored by the browser (false). */
+    onContextLost?: (lost: boolean) => void;
     walk?: boolean;
     onInput: (text: string) => void;
     onPaste?: (text: string) => void;
@@ -130,7 +235,7 @@ export interface RoomSceneOptions {
 export class RoomScene {
     private renderer!: THREE.WebGLRenderer;
     private scene = new THREE.Scene();
-    private camera = new THREE.PerspectiveCamera(38, 1, 0.1, 150);
+    private camera = new THREE.PerspectiveCamera(38, 1, 0.1, 400); // w3:render — far >= 400 (was 150); scaled per world in applyScaleView()
     private state: RoomState['camera'];
     private frame = 0;
     /** Render on demand: one rAF at most is ever pending; idle rooms render nothing. */
@@ -152,12 +257,15 @@ export class RoomScene {
     private sharpStep = 0;
     private sharpTimer?: number;
     private lastRenderAt = 0;
+    /** migrating: walking, an idle desk's floating label hides while its monitor card shows the name (world-ui r4/3). Opt out with localStorage 'omo.deskLabel.idleHide' = '0' (legacy real-app drivers). */
+    private readonly idleDeskLabelHides = (() => { try { return localStorage.getItem('omo.deskLabel.idleHide') !== '0'; } catch { return true; } })();
     /** Opt out with localStorage 'omo.dynamicResolution' = '0'. */
     private readonly dynamicResolution = (() => { try { return localStorage.getItem('omo.dynamicResolution') !== '0'; } catch { return true; } })();
     private peerVersion = 0;
     private readonly smoother = new PoseSmoother();
     private data = new Map<string, string>();
     private labelPos = new WeakMap<HTMLElement, number>();
+    private labelSize = new WeakMap<HTMLElement, { w: number; h: number }>(); // t3:polish2 — measured once per text
     private readonly tmp = { a: new THREE.Vector3(), b: new THREE.Vector3(), region: new THREE.Box2(), at: new THREE.Vector2() };
     /** Frames actually rendered (diagnostics). */
     renders = 0;
@@ -168,25 +276,71 @@ export class RoomScene {
     private walker?: FirstPersonControls;
     private navigation: 'walk' | 'overview' = 'overview';
     private lastFrame = performance.now();
-    private terminalSurfaces = new Map<TerminalWorkstation, ScreenSurface>();
-    private terminalSelection?: { station: TerminalWorkstation; model: MonitorSelection };
-    private terminalFrames: Record<TerminalWorkstation, MonitorFrame> = { terminal: { lines: [] }, 'terminal-2': { lines: [] } };
-    private screens = new Map<Workstation, THREE.Mesh>();
-    private lamps = new Map<TerminalWorkstation, THREE.Mesh>();
+    // w2:render — everything below is keyed by station / entity id (v1 ids 'terminal', 'terminal-2', 'web', 'code', 'mirror').
+    private terminalSurfaces = new Map<string, ScreenSurface>();
+    private terminalSelection?: { station: string; model: MonitorSelection };
+    private terminalFrames: Record<string, MonitorFrame> = { terminal: { lines: [] }, 'terminal-2': { lines: [] } };
+    private screens = new Map<string, THREE.Mesh>();
+    private lamps = new Map<string, THREE.Mesh>();
+    /** The WorldSpec on screen, its built entities, the shell group and its key. */
+    private world!: WorldSpec;
+    private entities = new Map<string, SceneEntity>();
+    private worldRoot = new THREE.Group();
+    private shellRoot?: THREE.Group;
+    private shellKey = '';
+    /** Screens of linked monitor walls / extra mirrors: own canvas each, painted with the linked station's frame. */
+    private linkedSurfaces = new Map<string, ScreenSurface>();
+    private linkedFrames = new Map<string, MonitorFrame>();
+    private stationNumbers = new Map<string, number>();
+    private lights?: { hemi: THREE.HemisphereLight; sun: THREE.DirectionalLight; accent: THREE.PointLight };
+    private skyFx?: SkylineFx; // sky:render — bloom + environment, skyline theme only
+    /** promise:onboarding — 'neutral' while the first minute is open: no city, sky or tower behind the sentence, a dim gradient instead. */
+    private backdrop: 'world' | 'neutral' = 'world';
+    private neutralSky?: THREE.CanvasTexture;
+    /** sky:merge M1 — the baked style-kit shell: loader per kit, its loaded shell, and kits whose assets are missing. */
+    private kitLoaders = new Map<string, SkylineKitLoader>();
+    private moduleLoader?: ModuleRoomLoader; // room modules — the baked library/lounge/studio rooms
+    private packLoaders = new Map<string, DirectorPackLoader>(); private packs = new Map<string, LoadedPack>(); private packMissing = new Set<string>(); // World Director — generated world packs
+    private moduleErrors: string[] = [];
+    private rail?: FloorRail; // HQ floors — the left room rail
+    private floorId = HQ_ID; // HQ floors — where the camera is
+    /** beauty:foundation — loads CC0 kit props for decor in EVERY world (not only kit worlds); never builds a shell. */
+    private propLoader?: SkylineKitLoader;
+    /** beauty:foundation — the one light rig's environment probe (reflections on brass, glass, oak) for non-kit worlds. */
+    private lookEnv?: THREE.Texture;
+    private kitShells = new Map<string, { root: THREE.Group; env: THREE.Texture }>();
+    private kitMissing = new Set<string>();
+    /** Overview camera distance scale for shells larger than the v1 12 x 10 room. */
+    private roomScale = 1;
     private webSurface?: HTMLCanvasElement;
     private mirrorSurface?: HTMLCanvasElement;
     private mirrorTexture?: THREE.CanvasTexture;
+    private paintBudget?: MonitorPaintBudget;
+    private homeKey?: string; // w3:look (6)
+    /** w3:fps — optional frame counter: add ?fps=1 to the app URL or run localStorage.setItem('omo.fps','1'). */
+    private fpsEl?: HTMLElement | null; private fpsFrames = 0; private fpsT0 = 0;
+    private fpsTick(): void {
+        if (this.fpsEl === undefined) {
+            let on = false; try { on = /[?&]fps=1/.test(location.search) || localStorage.getItem('omo.fps') === '1'; } catch { /* no storage */ }
+            this.fpsEl = on ? Object.assign(document.createElement('div'), { className: 'omo-fps' }) : null;
+            if (this.fpsEl) { this.fpsEl.dataset.testid = 'omo-fps'; this.fpsEl.style.cssText = 'position:absolute;left:8px;top:8px;z-index:20;padding:2px 8px;border-radius:6px;background:rgba(10,16,24,.72);color:#9ff0c8;font:600 12px ui-monospace,monospace;pointer-events:none'; this.host.appendChild(this.fpsEl); }
+        }
+        if (!this.fpsEl) return;
+        const now = performance.now(); if (!this.fpsT0) this.fpsT0 = now; this.fpsFrames++;
+        if (now - this.fpsT0 >= 1000) { const fps = this.fpsFrames * 1000 / (now - this.fpsT0); this.fpsEl.textContent = `${fps.toFixed(0)} fps · ${this.world?.entities.filter(e => e.kind === 'station').length ?? 0} desks`; this.fpsEl.dataset.fps = fps.toFixed(1); this.fpsFrames = 0; this.fpsT0 = now; }
+    }
+    private pathsKey = ''; private pathsRoot?: THREE.Group; // w3:look (7)
     private mirrorFrame: MonitorFrame = { lines: [] };
     /** Last full-size frame per desk and its 80 x 22 monitor window, so a re-render reuses the same object. */
-    private terminalSources?: Map<TerminalWorkstation, { input: MonitorFrame; frame: MonitorFrame }>;
-    private mirrorLabel?: HTMLButtonElement;
-    private deskLabels = new Map<TerminalWorkstation, HTMLButtonElement>();
+    private terminalSources?: Map<string, { input: MonitorFrame; frame: MonitorFrame }>;
+    private deskLabels = new Map<string, HTMLButtonElement>();
     private codeSurface?: {canvas:HTMLCanvasElement;texture:THREE.CanvasTexture};
     private webTexture?: THREE.CanvasTexture;
     private webEpoch = 0;
     private webSize = { width: 960, height: 600 };
     private pointer?: { x: number; y: number; startX: number; startY: number; dragged: boolean };
     private cleanup: Array<() => void> = [];
+    private contextLost = false; // agent-devs fix 1
     private peerAvatars = new Map<string,{root:THREE.Group;member:RoomMember}>();
     constructor(private host: HTMLElement, private options: RoomSceneOptions) {
         this.state = { ...options.camera };
@@ -196,9 +350,13 @@ export class RoomScene {
         }
     }
     private init(): void {
-        const jungle = this.options.theme === 'jungle';
-        this.scene.background = new THREE.Color(jungle ? '#101c1a' : '#101622');
-        this.scene.fog = new THREE.Fog(jungle ? '#101c1a' : '#101622', 33, 65);
+        // w2:render — the world to draw: the given WorldSpec, else the v1 room (same look as before).
+        const given = this.options.world ? readWorld(this.options.world) : undefined;
+        if (given && !given.ok) this.options.onError(`This world could not be drawn: ${given.error} Showing the classic room.`);
+        const world = given?.ok ? given.world : legacyRoomWorld({ theme: this.options.theme, layout: this.options.layout, kit: this.options.kit });
+        const colors = world.shell.theme === 'skyline' ? SKYLINE_COLORS : shellColors(world.shell.theme === 'jungle'); // sky:render
+        this.scene.background = new THREE.Color(colors.background);
+        this.scene.fog = new THREE.Fog(colors.background, 33, 65);
         this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
         this.renderer.setPixelRatio(this.pixelRatio());
         this.renderer.shadowMap.enabled = true;
@@ -206,34 +364,43 @@ export class RoomScene {
         // The room is static: draw the shadow map once, and again only when something that casts moves.
         this.renderer.shadowMap.autoUpdate = false; this.renderer.shadowMap.needsUpdate = true;
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.25;
+        this.renderer.toneMapping = LIGHT_RIG.toneMapping; // beauty r3 (1): AgX everywhere at runtime (the baked kit keeps its tuned ACES)
+        this.renderer.toneMappingExposure = LIGHT_RIG.exposure; // beauty:foundation — one exposure
         const canvas = this.renderer.domElement;
         canvas.dataset.testid = 'omo-world-canvas';
+        (canvas as HTMLCanvasElement & { omoThinMeshes?: () => ThinMesh[] }).omoThinMeshes = () => this.thinMeshes(); // promise:onboarding test hook
+        Object.assign(canvas, { omoLookAudit: () => this.lookAudit() }); // beauty:foundation test hook
+        Object.assign(canvas, { omoSignRects: () => this.signRects(), omoBoardText: () => this.boardText(), omoStandAt: (p: PlayerPose) => this.standAt(p), omoSubjectView: (k: 'signs' | 'boards') => this.subjectView(k) }); // promise:onboarding (4)(6) test hooks
         canvas.setAttribute('aria-label', 'Interactive 3D room. Drag or use arrow keys to orbit. Scroll to zoom. Select a workstation to work.');
         canvas.tabIndex = 0;
         this.host.appendChild(canvas);
-        this.scene.add(new THREE.HemisphereLight(jungle ? 0xd9f3d5 : 0xc7e6ff, 0x283136, 2.3));
-        const sun = new THREE.DirectionalLight(jungle ? 0xffe8b8 : 0xffecd1, 4);
+        // agent-devs fix 1: a lost GPU context used to leave a black world that still swallowed keys. Stop drawing and
+        // taking keys, and tell the page (which shows a banner and a Reload button).
+        this.cleanup.push(watchContextLoss(canvas, {
+            lost: () => { this.contextLost = true; canvas.dataset.contextLost = 'true'; this.walker?.setEnabled(false); if (document.activeElement === canvas) canvas.blur(); this.options.onContextLost?.(true); },
+            restored: () => { canvas.dataset.contextLost = 'false'; this.options.onContextLost?.(false); }
+        }));
+        const hemi = new THREE.HemisphereLight(colors.hemiSky, 0x283136, 2.3); this.scene.add(hemi);
+        const sun = new THREE.DirectionalLight(colors.sun, 4);
         sun.position.set(-5, 12, 8); sun.castShadow = true;
-        sun.shadow.mapSize.set(2048, 2048);
+        sun.shadow.mapSize.set(4096, 4096); // beauty r3 (1): crisper soft furniture shadows (the map is redrawn only on change)
         Object.assign(sun.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 40 });
         sun.shadow.bias = -0.001; sun.shadow.normalBias = 0.025;
         this.scene.add(sun);
-        const accent = new THREE.PointLight(jungle ? 0xc3ff9b : 0x70c9ff, 25, 18);
+        const accent = new THREE.PointLight(colors.accent, 25, 18);
         accent.position.set(0, 4, -2); this.scene.add(accent);
-        this.buildRoom(jungle);
+        this.lights = { hemi, sun, accent };
         this.freeze(this.scene.children);
+        // Shared surfaces outlive world rebuilds: the web wall page, the classic mirror and the code review screen.
+        this.createSurfaces();
+        this.worldRoot.name = 'omo-world'; this.scene.add(this.worldRoot); freezeTree(this.worldRoot);
         // Ambient modules (agent avatars) join this loop through scene.userData instead of running their own rAF.
         this.scene.userData.omoAmbient = {
             add: (tick: (seconds: number) => boolean): (() => void) => { this.ambientTicks.add(tick); this.invalidate(); return () => { this.ambientTicks.delete(tick); this.invalidate(); }; },
             invalidate: (shadows = false): void => { if (shadows && this.renderer) this.renderer.shadowMap.needsUpdate = true; this.invalidate(); }
         };
+        attachWorldMagic(this.scene, canvas, id => this.entities.get(id)?.built.root, () => this.world, () => (this.renderer?.capabilities.isWebGL2 ? 'high' : 'low'), () => this.camera); // world-magic
         canvas.dataset.roomLayout = this.options.layout ?? 'classic';
-        canvas.dataset.deskPositions = JSON.stringify(Object.fromEntries(this.roots.filter(root => root.userData.workstation === 'terminal' || root.userData.workstation === 'terminal-2').map(root => {
-            const point = root.getWorldPosition(new THREE.Vector3());
-            return [root.userData.workstation, { x: point.x, z: point.z }];
-        })));
         this.bindControls(canvas);
         this.bindWake(canvas);
         this.walker = new FirstPersonControls(canvas, this.camera, (x,y,modifiers)=>this.interactAt(x,y,modifiers), text=>this.options.onInput(text), text=>this.options.onMessage(text), this.options.onPaste, {
@@ -241,6 +408,7 @@ export class RoomScene {
             end: () => this.options.onMessage('Selected visible terminal text · Ctrl+Shift+C to copy.'),
             clear: () => this.clearTerminalSelection(), copy: () => this.copyTerminalSelection()
         }, this.options.layout ?? 'classic', shortcut => this.options.onShortcut?.(shortcut));
+        this.applyWorld(world);
         this.setNavigation(this.options.walk ? 'walk' : 'overview');
         this.observer = new ResizeObserver(() => this.resize()); this.observer.observe(this.host);
         this.resize(); this.positionCamera(); this.draw(); this.options.onReady();
@@ -274,6 +442,36 @@ export class RoomScene {
         this.data.set(key, value); this.renderer.domElement.dataset[key] = value;
     }
     getPlayerPose():PlayerPose { return {...(this.walker?.pose ?? PLAYER_HOME)}; }
+    // --- promise:share (L10): shared pointer. Only a spot (x, y, z) is shared; nothing is read from a screen. ---
+    private pointerView?: PointerBeams;
+    private myPoint?: SharedPoint;
+    private myColour = '#7fe3d0';
+    private pointerSig = '';
+    /** The spot under the crosshair (walking): the frontmost hit on any surface, within reach. */
+    aimPoint(): SharedPoint | undefined {
+        if (!this.renderer || this.navigation !== 'walk') return undefined;
+        const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(0, 0), this.camera); ray.far = POINT_MAX_REACH;
+        const targets = [...(this.shellRoot ? [this.shellRoot] : []), ...this.roots, ...this.screens.values()];
+        const hit = ray.intersectObjects(targets, true).find(h => h.object.visible && !(h.object.parent?.name === 'omo-shared-pointer'));
+        const p = hit ? hit.point : ray.ray.at(6, new THREE.Vector3());
+        return sharedPoint({ x: p.x, y: Math.max(0, Math.min(8, p.y)), z: p.z });
+    }
+    /** Show (spot) or hide (undefined) your own beam, in your colour. */
+    setMyPointer(point: SharedPoint | undefined, colour?: string): void {
+        this.myPoint = point; if (colour) this.myColour = colour;
+        this.drawPointers();
+    }
+    private drawPointers(): void {
+        if (!this.renderer) return;
+        this.pointerView ??= new PointerBeams(this.scene);
+        const me = this.getPlayerPose();
+        const specs = pointerBeams([...this.peerAvatars.values()].map(a => ({ id: a.member.id, name: a.member.name, colour: a.member.colour, pose: a.member.pose })))
+            .map(b => ({ id: b.id, colour: b.colour ? PRESENCE_COLOUR_HEX[b.colour as keyof typeof PRESENCE_COLOUR_HEX] ?? '#ff56c8' : '#ff56c8', from: b.from, to: b.to }));
+        if (this.myPoint) specs.push({ id: '__self', colour: this.myColour, from: { x: me.x, y: BEAM_CHEST_HEIGHT, z: me.z }, to: this.myPoint });
+        if (this.pointerView.set(specs)) this.invalidate();
+        const sig = JSON.stringify(specs.map(s => ({ id: s.id === '__self' ? 'self' : s.id, colour: s.colour, to: s.to })));
+        if (sig !== this.pointerSig) { this.pointerSig = sig; this.setData('pointers', sig); }
+    }
     // --- omo focus lane: the one public read focus mode needs (walker + a station's screen mesh). ---
     focusTarget(station?: Workstation): { controls?: FirstPersonControls; screen?: THREE.Mesh } { return { controls: this.walker, screen: station ? this.screens.get(station) : undefined }; }
     setPeers(members:RoomMember[]):void {
@@ -288,10 +486,9 @@ export class RoomScene {
             let avatar=this.peerAvatars.get(member.id);
             if(!avatar){
                 const root=new THREE.Group();
-                this.box(root,[.42,.75,.28],[0,1,0],0xff56c8);
-                this.box(root,[.35,.35,.35],[0,1.55,0],0xff56c8);
-                this.box(root,[.14,.5,.16],[-.12,.38,0],0x75438b);
-                this.box(root,[.14,.5,.16],[.12,.38,0],0x75438b);
+                /* space:arrange — people keep their colour under the beauty light rig (AgX + warm fill washed the pink to beige): flat, not tone-mapped */
+                const person=(c:number):THREE.MeshBasicMaterial=>new THREE.MeshBasicMaterial({color:c,toneMapped:false});
+                for(const [size,at,c] of [[[.42,.75,.28],[0,1,0],0xff56c8],[[.35,.35,.35],[0,1.55,0],0xff56c8],[[.14,.5,.16],[-.12,.38,0],0x75438b],[[.14,.5,.16],[.12,.38,0],0x75438b]] as Array<[number[],number[],number]>){const m=this.box(root,size,at,c);(m.material as THREE.Material).dispose();m.material=person(c);}
                 const label=document.createElement('canvas');label.width=512;label.height=96;
                 const ctx=label.getContext('2d')!;ctx.fillStyle='#101622e8';ctx.fillRect(0,0,512,96);ctx.font='32px sans-serif';ctx.textAlign='center';ctx.fillStyle='#ffe3f6';ctx.fillText(member.name,256,60,490);
                 const tag=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(label),depthTest:true}));tag.position.y=2.05;tag.scale.set(1.7,.32,1);root.add(tag);
@@ -300,6 +497,7 @@ export class RoomScene {
             avatar.member=member;avatar.root.position.set(member.pose.x,0,member.pose.z);avatar.root.rotation.y=member.pose.yaw;
         }
         this.peerVersion++;
+        this.drawPointers(); // promise:share
         if (this.renderer) { this.renderer.shadowMap.needsUpdate = true; this.invalidate(); }
     }
     private material(color: THREE.ColorRepresentation, metalness = 0.1): THREE.MeshStandardMaterial {
@@ -320,65 +518,610 @@ export class RoomScene {
         (mesh.material as THREE.MeshStandardMaterial).emissiveIntensity = 1.5;
         return mesh;
     }
-    private buildRoom(jungle: boolean): void {
-        const root = new THREE.Group(); this.scene.add(root);
-        this.box(root, [13, 0.55, 10], [0, -0.42, 0], jungle ? 0x34453a : 0x303c50);
-        this.box(root, [12.6, 0.12, 9.6], [0, -0.08, 0], jungle ? 0x76907b : 0x647889);
-        const grid = new THREE.GridHelper(12, 12, jungle ? 0x91a98b : 0x8b9fac, jungle ? 0x718b76 : 0x718391);
-        grid.position.set(0, 0.005, 0); (grid.material as THREE.Material).transparent = true;
-        (grid.material as THREE.Material).opacity = 0.24; root.add(grid);
-        // Cutaway architecture preserves legibility and keeps the workstations visible.
-        this.box(root, [12.7, 3.4, 0.22], [0, 1.65, -4.65], jungle ? 0x526b59 : 0x28374b);
-        this.box(root, [0.22, 2, 8.8], [-6.25, 0.95, -0.3], jungle ? 0x526b59 : 0x34475b);
-        this.glow(root, [11.8, 0.055, 0.06], [0, 3.16, -4.49], jungle ? 0xc6e5a7 : 0x77deef);
-        this.box(root, [7.4, 2.1, 0.08], [0.1, 1.8, -4.49], jungle ? 0x284c41 : 0x101c32);
-        if (jungle) {
-            for (let i = 0; i < 7; i++) this.tree(root, -5.1 + i * 1.67, -4.1, 1 + (i % 3) * 0.3);
-            this.box(root, [3, 0.04, 2.8], [3.7, 0.02, 2.8], 0x2f7775);
-            for (let i = 0; i < 5; i++) {
-                this.cylinder(root, 0.28, 0.1, [2.4 + i * 0.55, 0.1, 2.4 + Math.sin(i) * 0.35], 0xbac1a4, 0.35, 7);
-            }
-            this.tree(root, -5, 2.6, 1.2); this.tree(root, 5.25, -0.7, 1.35);
-            this.fern(root, -4.5, 3.6); this.fern(root, 5.1, 3.9); this.fern(root, 0.1, -3.6);
-        } else {
-            const globe = new THREE.Mesh(new THREE.SphereGeometry(0.9, 48, 32), this.material(0x568eb1, 0.5));
-            globe.position.set(0.8, 2, -4.2); globe.scale.z = 0.22; root.add(globe);
-            const ring = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.025, 12, 64), this.material(0x8ce3ec));
-            ring.position.set(0.8, 2, -4.1); ring.rotation.z = -0.4; root.add(ring);
-            for (let i = 0; i < 24; i++) {
-                const star = new THREE.Mesh(new THREE.SphereGeometry(0.018 + (i % 3) * 0.007, 6, 6), new THREE.MeshBasicMaterial({ color: 0xb1d9f7 }));
-                star.position.set(-3.2 + ((i * 37) % 67) / 10, 0.9 + ((i * 13) % 19) / 10, -4.38); root.add(star);
-            }
-            for (const x of [-5.7, 5.7]) {
-                this.box(root, [0.32, 3.6, 0.5], [x, 1.75, -4.1], 0x728896);
-                this.glow(root, [0.065, 2.7, 0.07], [x, 1.8, -3.8], 0x98dce9);
-            }
-            this.plant(root, -5, 2.9); this.plant(root, 5.2, 2.8);
-            this.box(root, [2.5, 0.5, 1], [-3.5, 0.25, -3.5], 0xa39c8c);
-            this.box(root, [2.5, 0.65, 0.3], [-3.5, 0.65, -3.85], 0xa39c8c);
-        }
-        const desks = ROOM_LAYOUTS[this.options.layout ?? 'classic'].desks;
-        this.desk(root, desks.terminal.x, desks.terminal.z, 'terminal', jungle);
-        this.desk(root, desks['terminal-2'].x, desks['terminal-2'].z, 'terminal-2', jungle);
-        if (ROOM_KITS[this.options.kit ?? 'hermes-desk'].webWall) this.webWall(root);
-        if (ROOM_KITS[this.options.kit ?? 'hermes-desk'].mirror) this.mirrorWall(root);
-        this.codeWall(root);
-        this.cylinder(root, 0.7, 0.15, [0.2, 0.06, 3], jungle ? 0xb9ba91 : 0x8398a5, 0.75);
-        const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 0), this.material(jungle ? 0xd6e7a4 : 0x7cdae2, 0.6));
-        core.position.set(0.2, 0.65, 3); root.add(core);
-        const landing = new THREE.Mesh(new THREE.PlaneGeometry(130, 130), this.material(jungle ? 0x101c1a : 0x101622));
-        landing.rotation.x = -Math.PI / 2; landing.position.y = -1.05; landing.receiveShadow = true; this.scene.add(landing);
+    // ------------------------------------------------------------------ w2:render — world from a WorldSpec
+    /** Surfaces shared by every world: the web page, the classic mirror and the code review screen. */
+    private createSurfaces(): void {
+        const code = document.createElement('canvas'); code.width = 1024; code.height = 576;
+        const codeTexture = new THREE.CanvasTexture(code); codeTexture.colorSpace = THREE.SRGBColorSpace; this.codeSurface = { canvas: code, texture: codeTexture };
+        this.webSurface = document.createElement('canvas'); this.webSurface.width = 960; this.webSurface.height = 600;
+        this.webTexture = new THREE.CanvasTexture(this.webSurface); this.webTexture.colorSpace = THREE.SRGBColorSpace;
+        this.mirrorSurface = document.createElement('canvas'); this.mirrorSurface.width = 1024; this.mirrorSurface.height = 576;
+        this.mirrorTexture = new THREE.CanvasTexture(this.mirrorSurface); this.mirrorTexture.colorSpace = THREE.SRGBColorSpace;
+        this.setCodeReview({ title: 'PROJECT CHANGES', lines: ['Open this screen to read real Git changes.', 'Patches are read only. Files stay in your editor.'], status: 'No Git contents read yet' });
+        this.setWebPlaceholder('Click the web wall, then open an address.');
+        this.setMirrorFrame({ lines: [], title: 'LINKED MONITOR', status: 'Link this screen to a desk above.' });
     }
-    private codeWall(parent:THREE.Object3D):void {
-        const group=new THREE.Group();group.position.set(-4.8,0,-3.9);group.userData.workstation='code';group.userData.labelHeight=2.8;parent.add(group);this.roots.push(group);
-        this.box(group,[2.12,1.22,.12],[0,1.99,-.08],0x17222e);
-        const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=576;
-        const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;this.codeSurface={canvas,texture};
-        const screen=new THREE.Mesh(new THREE.PlaneGeometry(1.98,1.08),new THREE.MeshBasicMaterial({map:texture}));screen.position.set(0,1.99,0);group.add(screen);this.screens.set('code',screen);
-        const label=document.createElement('button');label.className='omo-scene-label';label.dataset.workstation='code';label.textContent='04  Code review ↗';label.setAttribute('aria-label','Review project changes');
-        label.addEventListener('click',()=>{if(this.navigation==='walk'&&this.camera.position.distanceTo(screen.getWorldPosition(new THREE.Vector3()))>3.2){this.options.onMessage('Walk closer to the code screen.');return;}this.releaseTyping();this.options.onSelect('code');});
-        this.host.appendChild(label);this.labels.push(label);
-        this.setCodeReview({title:'PROJECT CHANGES',lines:['Open this screen to read real Git changes.','Patches are read only. Files stay in your editor.'],status:'No Git contents read yet'});
+    /** A terminal-style monitor surface (unflipped upload, so a changed row band maps 1:1 to a sub-rectangle). */
+    private terminalSurface(hint?: string): ScreenSurface {
+        const canvas = document.createElement('canvas'); canvas.width = SURFACE_W; canvas.height = SURFACE_H;
+        const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
+        texture.flipY = false; texture.repeat.set(1, -1); texture.offset.set(0, 1);
+        const source = new THREE.CanvasTexture(canvas); source.flipY = false;
+        return { canvas, texture, source, ctx: canvas.getContext('2d') ?? undefined, hint };
+    }
+    private disposeSurface(surface: ScreenSurface | undefined): void { surface?.texture.dispose(); surface?.source?.dispose(); }
+    /** The WorldSpec on screen (a copy). */
+    getWorld(): WorldSpec { return JSON.parse(JSON.stringify(this.world)); }
+    /**
+     * Draw a new WorldSpec. Incremental by entity id: unchanged entities stay, moved ones are moved,
+     * changed ones are rebuilt, removed ones are disposed. Station screens keep their live frames.
+     * Throws on an invalid world (the room keeps the previous one).
+     */
+    setWorld(world: WorldSpec): void {
+        if (this.disposed || !this.renderer) return;
+        const result = readWorld(world);
+        if (!result.ok) throw new Error(result.error);
+        this.applyWorld(JSON.parse(JSON.stringify(result.world)));
+    }
+    private applyWorld(world: WorldSpec): void {
+        const previous = this.world; this.world = world;
+        const jungle = world.shell.theme === 'jungle';
+        if (previous && previous.shell.theme !== world.shell.theme) this.applyTheme(jungle);
+        this.applySkyline(world.shell.theme === 'skyline'); // sky:render
+        this.applySky(world); // w3:render — open worlds: sky/horizon colour instead of the dark room backdrop
+        const stations = world.entities.filter(e => e.kind === 'station');
+        this.stationNumbers = new Map(stations.map((e, i) => [e.id, i + 1]));
+        const blocks = [...footprints(world), ...roomFootprints(world)]; // w3:render — no ambient props inside rooms
+        // Shell: rebuilt only when its size/theme or the footprints that hide ambient props change.
+        // sky:merge M1 — a world that fits a style kit draws its baked shell once the kit has loaded (procedural shell until then / without kits/).
+        const kit = activeKit(world), kitShell = kit ? this.kitShell(kit) : undefined;
+        const packId = worldPackId(world), pack = packId ? this.packShell(packId) : undefined; /* World Director */
+        const shellKey = JSON.stringify([world.shell, blocks, kitShell ? kit!.id : '', pack ? `pack:${packId}` : '']);
+        if (shellKey !== this.shellKey) {
+            if (this.shellRoot) { this.worldRoot.remove(this.shellRoot); if (!this.shellRoot.userData.keep) disposeTree(this.shellRoot); }
+            this.shellRoot = pack ? pack.root : kitShell ? kitShell.root : world.shell.theme === 'skyline' ? buildSkylineShell(world.shell, blocks, this.camera) : buildShell(world.shell, blocks, ORB); /* sky:render */ this.worldRoot.add(this.shellRoot); freezeTree(this.shellRoot); this.shellKey = shellKey;
+        }
+        if (this.skyFx) this.skyFx.useEnvironment(pack?.env ?? kitShell?.env); /* World Director: the pack's probe */ // sky:merge M1 — the kit's baked reflection probe replaces the generic room environment
+        this.applyKitView(); // world-ui (1, 3)
+        { const place = kitShell?.root.userData.placeGroups as ((p: Map<string, { x: number; z: number; rotation: number }>) => number) | undefined; // arrange-kit-furniture: the kit's furniture where the world puts it
+            const n = place ? place(kitGroupPlaces(kit!, world)) : 0; this.renderer.domElement.dataset.kitGroupsMoved = String(n); if (place) this.renderer.shadowMap.needsUpdate = true;
+            // Test hook: where each group's holder REALLY is in the scene (its world matrix, world metres), not where it was asked to be.
+            const holders = kitShell?.root.userData.kitGroupHolders as Map<string, THREE.Object3D> | undefined, v = new THREE.Vector3();
+            this.renderer.domElement.dataset.kitGroupScene = holders ? JSON.stringify(Object.fromEntries([...holders].map(([id, h]) => { v.setFromMatrixPosition(h.matrixWorld); return [id, { x: +(v.x).toFixed(3), z: +(v.z).toFixed(3) }]; }))) : ''; }
+        this.applyBackdrop(); // promise:onboarding
+        const pk = pathsKey(world.shell, world.entities); // w3:look (7) — plaza, paths, lamps (open worlds)
+        if (pk !== this.pathsKey) {
+            if (this.pathsRoot) { this.worldRoot.remove(this.pathsRoot); disposeTree(this.pathsRoot); this.pathsRoot = undefined; }
+            const built = buildPaths(world.shell, world.entities);
+            if (built) { this.pathsRoot = built; this.worldRoot.add(built); freezeTree(built); }
+            this.pathsKey = pk;
+        }
+        const ids = new Set(world.entities.map(e => e.id));
+        for (const [id, item] of this.entities) if (!ids.has(id)) this.removeEntity(id, item);
+        for (const entity of world.entities) {
+            const standing = entity.kind !== 'station' && entity.kind !== 'decor' && !nearWall(world.shell, entity.transform.x, entity.transform.z, 0.8);
+            const onKit = !!kitShell && this.onKitAnchor(kit!, entity); // sky:merge M1 — kit desks draw only the live screen
+            const lines = entity.kind === 'decor' && entity.id.startsWith('sign-') ? topicBoardLines(world, entity.id) : undefined; // promise:onboarding (4)
+            const dress = entity.kind === 'room' ? roomDressing(entity, world).pieces.map(p => [p.key, p.x, p.z, p.rotY]) : undefined; // beauty r2 (5): contents move -> re-dress
+            const key = JSON.stringify([{ ...entity, transform: undefined }, world.shell.theme, standing, onKit, kitShell && entity.kind === 'decor' ? kit!.id : '', lines, dress]);
+            const item = this.entities.get(entity.id);
+            if (item && item.key === key) {
+                if (JSON.stringify(item.entity.transform) !== JSON.stringify(entity.transform)) { placeRoot(item.built.root, entity); refreeze(item.built.root); }
+                item.entity = entity;
+                continue;
+            }
+            if (item) { this.worldRoot.remove(item.built.root); disposeTree(item.built.root); this.screens.delete(entity.id); this.lamps.delete(entity.id); }
+            const built = this.buildEntity(entity, jungle, standing, onKit ? kit : undefined, kitShell ? kit : undefined, lines);
+            if (world.shell.theme === 'skyline' && !onKit && !(entity.kind === 'station' && floorAt(world, entity.transform))) restyleForSkyline(built.root); // sky:render (HQ floors: module desks keep the kit screen)
+            this.worldRoot.add(built.root); freezeTree(built.root);
+            this.entities.set(entity.id, { entity, key, built, label: item?.label });
+            if (built.screen) { built.screen.userData.screenOf = entity.id; built.screen.userData.screenKind = entity.kind; this.screens.set(entity.id, built.screen); }
+            if (built.lamp) { this.lamps.set(entity.id, built.lamp); this.paintLamp(entity.id); }
+        }
+        // Keep the world's order (labels and data follow it).
+        this.entities = new Map(world.entities.map(e => [e.id, this.entities.get(e.id)!]));
+        this.roots = [...this.entities.values()].map(item => item.built.root);
+        for (const item of this.entities.values()) this.syncLabel(item);
+        this.labels = [...this.entities.values()].flatMap(item => item.label ? [item.label] : []);
+        this.labels.forEach(label => label.classList.toggle('is-walk', this.navigation === 'walk'));
+        for (const label of this.labels) this.labelPos.delete(label);
+        this.paintLinked();
+        // Walking: footprint collision, bounds and reset spot of this world.
+        if (this.walker) {
+            const firstOpen = world.shell.open && (!previous || !previous.shell.open || this.homeKey !== world.name); // w3:look (6): a newly loaded open world starts in its plaza
+            this.walker.mover = worldMover(world, [...(kitShell ? kitBlocksFor(kit!, world).map((b, i) => ({ id: `kit-${i}`, x: b.x, z: b.z, rotation: 0, rect: { left: -b.hx, right: b.hx, front: -b.hz, back: b.hz } })) : []), ...dressingBlocks({ ...world, entities: world.entities.filter(e => !(e.kind === 'room' && roomModule(e))) }), ...moduleRoomBlocks(world)]); // sky:merge M1 — baked furniture collides; room modules: the module's baked furniture
+            if (pack) this.walker.mover = worldMover(world, pack.blocks); /* World Director: pack walls (door gaps open) + big props collide */
+            this.walker.eye = kitShell ? kit!.render.eye : undefined; // world-ui r4/2: the kit's eye height
+            this.walker.home = kitShell ? kitArrival(kit!) : worldArrival(world.shell, world.entities); /* r3: open worlds arrive in the desk room */ // r2: the kit's arrival (all desks in view, clear floor ahead)
+            if (pack) this.walker.home = { x: pack.spawn.x, z: pack.spawn.z, yaw: pack.spawn.yaw, pitch: pack.spawn.pitch }; /* World Director */
+            const firstPack = !!pack && this.homeKey !== `pack:${packId}`; if (firstPack) { this.homeKey = `pack:${packId}`; this.walker.pose = { ...this.walker.home }; this.walker.reset(); } /* World Director: arrive at the pack's entrance once */
+            const firstKit = !!kitShell && this.homeKey !== `kit:${world.name}`; // world-ui (2): a kit world starts at the kit's desk view once
+            // r2: a closed world without a kit also starts at ITS spawn once (worldHome + freeSpawn). Before, only open, kit and
+            // pack worlds did, so a closed world opened at the v1 spot (0, 4.1): inside the sofa in Research library and Review
+            // studio (W did nothing) and right behind a lamp / crystal in Agent lab and Jungle.
+            const firstClosed = !pack && !kitShell && !world.shell.open && this.homeKey !== world.name;
+            if (firstOpen || firstKit || firstClosed) { this.homeKey = firstKit ? `kit:${world.name}` : world.name; this.walker.pose = { ...this.walker.home }; this.walker.reset(); }
+            if (floorRooms(world).length) { const base = this.walker.mover, home = this.walker.home; const floorBase = worldMover({ ...world, shell: { ...world.shell, open: true, width: 1000, depth: 1000 } }, [...dressingBlocks({ ...world, entities: world.entities.filter(e => !(e.kind === 'room' && roomModule(e))) }), ...moduleRoomBlocks(world)]); this.walker.mover = floorMover(world, base, floorBase, () => ({ ...home }), () => queueMicrotask(() => this.floorChanged())); } // HQ floors
+        }
+        this.roomScale = worldScale(world.shell);
+        this.shadowKey = ''; this.applyScaleView(); // w3:render — fog, clip planes and the sun's shadow box for this world size
+        const canvas = this.renderer.domElement;
+        canvas.dataset.worldName = world.name;
+        canvas.dataset.worldRevision = String(world.revision);
+        canvas.dataset.worldEntities = JSON.stringify(world.entities.map(e => e.id));
+        canvas.dataset.worldStations = JSON.stringify(stations.map(e => e.id));
+        canvas.dataset.worldShell = JSON.stringify({ width: world.shell.width, depth: world.shell.depth, open: !!world.shell.open }); // w3:test
+        canvas.dataset.worldRooms = JSON.stringify(world.entities.filter(e => e.kind === 'room').map(e => e.id)); // w3:test
+        this.publishModules(); // room modules test hook
+        if (this.renderer) { this.rail ??= new FloorRail(this.host, id => this.goFloor(id)); } // HQ floors
+        queueMicrotask(() => this.floorChanged()); // HQ floors: rail, visibility, city centre
+        canvas.dataset.styleKit = kit ? (kitShell ? kit.id : this.kitMissing.has(kit.id) ? 'missing' : 'loading') : ''; // sky:merge M1 — test hook
+        canvas.dataset.worldPack = packId ? (pack ? packId : this.packMissing.has(packId) ? 'missing' : 'loading') : ''; /* World Director — test hook */
+        canvas.dataset.kitStations = JSON.stringify(kitShell ? stations.filter(e => this.onKitAnchor(kit!, e)).map(e => e.id) : []);
+        canvas.dataset.deskPositions = JSON.stringify(Object.fromEntries(stations.map(e => [e.id, { x: e.transform.x, z: e.transform.z }])));
+        this.lastView[0] = NaN; this.renderer.shadowMap.needsUpdate = true;
+        if (previous) this.positionCamera();
+        this.invalidate();
+    }
+    /** w3:render — background + fog colour: the classic room backdrop, or the open world's sky. */
+    private applySky(world: WorldSpec): void {
+        const jungle = world.shell.theme === 'jungle', color = world.shell.theme === 'skyline' ? SKYLINE_COLORS.background : world.shell.open ? openSky(jungle) : shellColors(jungle).background; // sky:render
+        if (this.backdrop === 'neutral') { this.scene.background = this.neutralGradient(); (this.scene.fog as THREE.Fog).color.set('#0e1015'); return; } // promise:onboarding
+        if (!(this.scene.background instanceof THREE.Color)) this.scene.background = new THREE.Color(color);
+        (this.scene.background as THREE.Color).set(color); (this.scene.fog as THREE.Fog).color.set(color);
+    }
+    /**
+     * promise:onboarding — the backdrop behind the first minute. 'neutral' hides the planned city, the dusk sky dome, our
+     * tower's facade and a style kit's city panorama, and paints a dim neutral gradient (with matching fog), so the
+     * sentence ("a lighthouse library at the edge of the sea") never sits in front of Manhattan. 'world' = as planned.
+     */
+    setBackdrop(mode: 'world' | 'neutral'): void {
+        if (this.disposed || mode === this.backdrop) return;
+        this.backdrop = mode;
+        if (this.world) { this.applySky(this.world); this.applyBackdrop(); }
+    }
+    private applyBackdrop(): void {
+        if (!this.renderer) return;
+        const neutral = this.backdrop === 'neutral';
+        let shown = 0;
+        this.shellRoot?.traverse(node => {
+            if (!/^omo-(skyline-(city|sky|tower)|kit-backdrop)$/.test(node.name)) return;
+            node.visible = !neutral; if (node.visible) shown++;
+        });
+        const canvas = this.renderer.domElement;
+        canvas.dataset.backdrop = this.backdrop; canvas.dataset.backdropCity = String(shown); // test hooks
+        this.invalidate();
+    }
+    private neutralGradient(): THREE.CanvasTexture {
+        if (this.neutralSky) return this.neutralSky;
+        const c = document.createElement('canvas'); c.width = 4; c.height = 256;
+        const g = c.getContext('2d')!, grad = g.createLinearGradient(0, 0, 0, 256);
+        grad.addColorStop(0, '#07080b'); grad.addColorStop(0.55, '#0e1015'); grad.addColorStop(1, '#16181d');
+        g.fillStyle = grad; g.fillRect(0, 0, 4, 256);
+        const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; this.neutralSky = t;
+        return t;
+    }
+    /**
+     * promise:onboarding — test hook: every visible mesh or line in the world that reads as a stray thin line from the
+     * overview: its world bounding box has a side under 1 cm and a side over 0.5 m. `owner` = the entity id (or the
+     * shell / paths group) it belongs to; `room` = the room entity it stands in, when any.
+     */
+    thinMeshes(): ThinMesh[] {
+        const out: ThinMesh[] = [], box = new THREE.Box3(), size = new THREE.Vector3();
+        const rooms = (this.world?.entities ?? []).filter(e => e.kind === 'room').map(e => ({ id: e.id, r: roomRect(e as RoomEntity) }));
+        this.worldRoot.traverseVisible(node => {
+            const mesh = node as THREE.Mesh & { isLine?: boolean };
+            if (!mesh.isMesh && !mesh.isLine) return;
+            // beauty r3 (0): flat floor decals (contact shadows, lamp light pools) lie in the floor plane — from above they
+            // read as soft areas, never as lines (their only thin side is the vertical one).
+            if (mesh.userData.decal) return;
+            box.setFromObject(mesh); if (box.isEmpty()) return;
+            box.getSize(size);
+            const dims = [size.x, size.y, size.z].sort((a, b) => a - b);
+            if (!(dims[0] < 0.01 && dims[2] > 0.5)) return;
+            let owner = '', o: THREE.Object3D | null = mesh;
+            while (o && !owner) { owner = typeof o.userData.entity === 'string' ? o.userData.entity : /^(omo-|w3-)/.test(o.name) && o !== this.worldRoot ? o.name : ''; o = o.parent; }
+            const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+            const room = rooms.find(({ r }) => cx >= r.minX && cx <= r.maxX && cz >= r.minZ && cz <= r.maxZ)?.id;
+            out.push({ owner, room, name: mesh.name, part: mesh.userData.part, line: !!mesh.isLine, size: [size.x, size.y, size.z].map(v => +v.toFixed(3)), at: [+cx.toFixed(2), +((box.min.y + box.max.y) / 2).toFixed(2), +cz.toFixed(2)] });
+        });
+        return out;
+    }
+    /**
+     * beauty:foundation — test hook: every visible mesh/line of the world (shell, paths, entities) whose material is not
+     * from world-look (userData.look), and each decor entity's state: real kit props, an approved fallback, or a stand-in.
+     */
+    lookAudit(): { meshes: number; offLook: Array<{ owner: string; name: string; type: string }>; looks: Record<string, number>; decor: Array<{ id: string; kind: string; plan?: string[]; props: string[]; state: 'kit' | 'fallback' | 'standin' }>; rooms: Array<{ id: string; label: string; preset?: string; planned: number; kinds: string[]; props: number }> } {
+        const offLook: Array<{ owner: string; name: string; type: string }> = [], looks: Record<string, number> = {};
+        let meshes = 0;
+        this.worldRoot.traverseVisible(node => {
+            const mesh = node as THREE.Mesh & { isLine?: boolean };
+            if (!mesh.isMesh && !mesh.isLine) return;
+            let o: THREE.Object3D | null = mesh, owner = '', foreign = false;
+            while (o && o !== this.worldRoot) { if (!owner) owner = typeof o.userData.entity === 'string' ? o.userData.entity : /^(omo-|w3-)/.test(o.name) ? o.name : ''; if (o.userData.magicOverlay || o.userData.shapeOrig || /^omo-(build-layer|shape|agent|avatar|beam)/.test(o.name)) foreign = true; o = o.parent; }
+            if (foreign) return;
+            meshes++;
+            for (const m of (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.Material[]) {
+                const tag = m?.userData?.look as string | undefined;
+                if (tag) looks[tag] = (looks[tag] ?? 0) + 1;
+                else offLook.push({ owner, name: mesh.name, type: m?.type ?? 'none' });
+            }
+        });
+        const decor = [...this.entities.values()].filter(i => i.entity.kind === 'decor').map(i => {
+            const props: string[] = []; i.built.root.traverse(n => { if (typeof n.userData.kitProp === 'string') props.push(n.userData.kitProp); });
+            const plan = i.built.root.userData.kitPlan as string[] | undefined, kind = (i.entity as { decor: string }).decor;
+            const state: 'kit' | 'fallback' | 'standin' = plan ? (props.length ? 'kit' : 'standin') : 'fallback';
+            return { id: i.entity.id, kind, plan, props: [...new Set(props)], state };
+        });
+        const rooms = [...this.entities.values()].filter(i => i.entity.kind === 'room').map(i => {
+            const props: string[] = []; (i.built.root.userData.dressing as THREE.Object3D | undefined)?.traverse(n => { if (typeof n.userData.kitProp === 'string') props.push(n.userData.kitProp); });
+            return { id: i.entity.id, label: i.entity.label ?? '', preset: i.built.root.userData.dressPreset as string | undefined, planned: (i.built.root.userData.dressPlanned as number) ?? 0, kinds: [...new Set(props)], props: props.length };
+        });
+        return { meshes, offLook, looks, decor, rooms };
+    }
+    /** Screen rect (canvas CSS px) of a world-space box's corners; undefined when any corner is behind the camera. */
+    private screenRect(obj: THREE.Object3D, hx: number, hy: number, hz: number): { left: number; top: number; right: number; bottom: number } | undefined {
+        const w = this.host.clientWidth, h = this.host.clientHeight, v = new THREE.Vector3();
+        let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+        obj.updateWorldMatrix(true, false);
+        for (const x of [-hx, hx]) for (const y of [-hy, hy]) for (const z of [-hz, hz]) {
+            v.set(x, y, z).applyMatrix4(obj.matrixWorld).project(this.camera);
+            if (v.z > 1 || v.z < -1) return undefined;
+            const sx = (v.x * 0.5 + 0.5) * w, sy = (-v.y * 0.5 + 0.5) * h;
+            left = Math.min(left, sx); right = Math.max(right, sx); top = Math.min(top, sy); bottom = Math.max(bottom, sy);
+        }
+        return { left: +left.toFixed(1), top: +top.toFixed(1), right: +right.toFixed(1), bottom: +bottom.toFixed(1) };
+    }
+    /** promise:onboarding (6) — test hook: every room's doorway sign, as drawn now (screen rect in canvas CSS px). */
+    signRects(): Array<{ room: string; name: string; rect?: { left: number; top: number; right: number; bottom: number } }> {
+        const out: Array<{ room: string; name: string; rect?: { left: number; top: number; right: number; bottom: number } }> = [];
+        for (const [id, item] of this.entities) {
+            if (item.entity.kind !== 'room') continue;
+            const signs: THREE.Mesh[] = []; item.built.root.traverse(n => { if (n.userData.part === 'room-sign') signs.push(n as THREE.Mesh); });
+            for (const sign of signs) { const [sw, sh] = sign.userData.size as [number, number]; out.push({ room: id, name: String(sign.userData.roomName), rect: sign.visible ? this.screenRect(sign, sw / 2, sh / 2, 0.02) : undefined }); }
+        }
+        return out;
+    }
+    /** promise:onboarding (4) — test hook: every topic board's text rows on screen now (glyph box height in CSS px). */
+    boardText(): Array<{ id: string; distance: number; rows: Array<{ text: string; title: boolean; px: number }>; rect?: { left: number; top: number; right: number; bottom: number } }> {
+        const out: Array<{ id: string; distance: number; rows: Array<{ text: string; title: boolean; px: number }>; rect?: { left: number; top: number; right: number; bottom: number } }> = [];
+        const h = this.host.clientHeight, a = new THREE.Vector3(), b = new THREE.Vector3();
+        for (const [id, item] of this.entities) {
+            let plate: THREE.Mesh | undefined; item.built.root.traverse(n => { if (n.userData.part === 'topic-board') plate = n as THREE.Mesh; });
+            if (!plate) continue;
+            const p = plate as THREE.Mesh; p.updateWorldMatrix(true, false);
+            const rows = (p.userData.rows as Array<{ text: string; title: boolean; top: number; bottom: number }>).map(r => {
+                a.set(0, r.top, 0.011).applyMatrix4(p.matrixWorld).project(this.camera); b.set(0, r.bottom, 0.011).applyMatrix4(p.matrixWorld).project(this.camera);
+                return { text: r.text, title: r.title, px: +(Math.abs(a.y - b.y) * 0.5 * h).toFixed(1) };
+            });
+            out.push({ id, distance: +this.camera.position.distanceTo(p.getWorldPosition(a)).toFixed(2), rows, rect: this.screenRect(p, 0.88, 0.5, 0.01) });
+        }
+        return out;
+    }
+    /**
+     * beauty round 2 — test hook: is the shot's subject on screen? For every room sign ('signs') or board ('boards'): its
+     * screen rect (canvas CSS px), whether the rect overlaps the viewport, and whether a big opaque mesh sits between the
+     * camera and its centre (occluded). A desk monitor filling the frame makes every board occluded.
+     */
+    subjectView(kind: 'signs' | 'boards'): Array<{ id: string; rect?: { left: number; top: number; right: number; bottom: number }; onScreen: boolean; occluded: boolean; hit?: string; distance: number }> {
+        const w = this.host.clientWidth, h = this.host.clientHeight, out: ReturnType<RoomScene['subjectView']> = [];
+        const subjects: Array<{ id: string; mesh: THREE.Mesh; owner: THREE.Object3D; hx: number; hy: number }> = [];
+        for (const [id, item] of this.entities) item.built.root.traverse(n => {
+            const m = n as THREE.Mesh; if (!m.isMesh || !m.visible) return;
+            if (kind === 'signs' && n.userData.part === 'room-sign') { const [sw, sh] = n.userData.size as [number, number]; subjects.push({ id, mesh: m, owner: item.built.root, hx: sw / 2, hy: sh / 2 }); }
+            if (kind === 'boards' && (typeof n.userData.note === 'string' || n.userData.part === 'topic-board')) { const g = (m.geometry as THREE.PlaneGeometry).parameters ?? { width: 1.76, height: 1 }; subjects.push({ id, mesh: m, owner: item.built.root, hx: (g.width ?? 1.76) / 2, hy: (g.height ?? 1) / 2 }); }
+        });
+        const ray = new THREE.Raycaster(), c = new THREE.Vector3(), dir = new THREE.Vector3();
+        const shown = (o: THREE.Object3D): boolean => { for (let n: THREE.Object3D | null = o; n; n = n.parent) if (!n.visible) return false; return true; };
+        const within = (o: THREE.Object3D, owner: THREE.Object3D): boolean => { for (let n: THREE.Object3D | null = o; n; n = n.parent) if (n === owner) return true; return false; };
+        this.worldRoot.updateMatrixWorld(true);
+        for (const s of subjects) {
+            const rect = this.screenRect(s.mesh, s.hx, s.hy, 0.01);
+            const onScreen = !!rect && rect.right > 0 && rect.left < w && rect.bottom > 0 && rect.top < h;
+            s.mesh.getWorldPosition(c); dir.copy(c).sub(this.camera.position); const distance = dir.length(); dir.normalize();
+            ray.set(this.camera.position, dir); ray.near = 0.05; ray.far = distance - 0.3;
+            let occluded = false, hit: string | undefined;
+            for (const x of ray.intersectObjects(this.worldRoot.children, true)) {
+                const m = x.object as THREE.Mesh; if (!m.isMesh || !shown(m) || m === s.mesh || (kind === 'boards' && within(m, s.owner))) continue;
+                const mats = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.Material[];
+                if (mats.every(mt => !mt || !mt.visible || (mt.transparent && mt.opacity < 0.5) || mt.blending === THREE.AdditiveBlending)) continue;
+                const size = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
+                if (Math.max(size.x, size.y, size.z) < 0.5) continue;
+                occluded = true; hit = m.name || (m.material as THREE.Material)?.name || m.parent?.name || m.type; break;
+            }
+            out.push({ id: s.id, rect, onScreen, occluded, hit, distance: +distance.toFixed(2) });
+        }
+        return out;
+    }
+    /** Test hook: stand the walker at a pose (walk mode) and draw it at once. */
+    standAt(pose: PlayerPose): void {
+        if (!this.walker) return;
+        this.walker.pose = { ...pose }; this.smoother.snap(this.walker.pose);
+        this.camera.position.set(pose.x, this.walker.eye ?? 1.75, pose.z); this.camera.rotation.set(pose.pitch, pose.yaw, 0, 'YXZ');
+        this.invalidate();
+    }
+    /** sky:render — skyline theme on/off: dusk lights, far haze, bloom + environment. */
+    private applySkyline(on: boolean): void {
+        if (on && !this.skyFx && this.renderer) {
+            this.skyFx = new SkylineFx(this.renderer, this.scene, this.camera);
+            this.renderer.toneMappingExposure = LIGHT_RIG.skyline.exposure;
+        } else if (!on && this.skyFx) { this.skyFx.dispose(); this.skyFx = undefined; this.renderer.toneMappingExposure = LIGHT_RIG.exposure; }
+        // beauty:foundation — the one light rig (world-look LIGHT_RIG): every non-kit world gets the same probe, key, fill and exposure.
+        if (!on) this.useLookEnvironment();
+        const L = LIGHT_RIG;
+        if (on && this.lights) {
+            this.lights.hemi.color.setHex(L.skyline.hemiSky); this.lights.hemi.groundColor.setHex(L.skyline.hemiGround); this.lights.hemi.intensity = L.skyline.hemi;
+            this.lights.sun.color.setHex(L.skyline.key); this.lights.sun.intensity = L.skyline.keyIntensity;
+            this.lights.accent.color.setHex(L.skyline.fill); this.lights.accent.intensity = L.skyline.fillIntensity; this.lights.accent.position.y = 3.4;
+        } else if (this.lights && this.lights.hemi.intensity !== L.hemi.intensity) { this.lights.hemi.intensity = L.hemi.intensity; this.lights.hemi.groundColor.setHex(L.hemi.ground); this.lights.sun.intensity = L.key.intensity; this.lights.accent.intensity = L.fill.intensity; this.lights.accent.position.y = 4; }
+    }
+    /** beauty:foundation — a neutral room probe so PBR look materials (brass, glass, oak) reflect in every world. */
+    private useLookEnvironment(): void {
+        if (!this.renderer) return;
+        if (!this.lookEnv) { const pmrem = new THREE.PMREMGenerator(this.renderer), room = new RoomEnvironment(); this.lookEnv = pmrem.fromScene(room, 0.04).texture; room.dispose(); pmrem.dispose(); }
+        this.scene.environment = this.lookEnv; (this.scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = LIGHT_RIG.env;
+    }
+    private applyTheme(jungle: boolean): void {
+        const colors = shellColors(jungle);
+        if (!(this.scene.background instanceof THREE.Color)) this.scene.background = new THREE.Color(colors.background); // promise:onboarding (neutral gradient)
+        (this.scene.background as THREE.Color).set(colors.background); (this.scene.fog as THREE.Fog).color.set(colors.background);
+        if (this.lights) { this.lights.hemi.color.setHex(colors.hemiSky); this.lights.sun.color.setHex(colors.sun); this.lights.accent.color.setHex(colors.accent); }
+    }
+    /** world-ui (1, 3) — kit view: the kit's clamped bloom + exposure; in the overview the baked ceiling/roof is cut away (dollhouse). */
+    private applyKitView(): void {
+        if (!this.renderer || !this.world) return;
+        const kit = activeKit(this.world), shell = kit ? this.kitShells.get(kit.id) : undefined, overview = this.navigation !== 'walk' && !this.solidView;
+        this.renderer.localClippingEnabled = !!shell || !!this.moduleLoader?.used;
+        { const pid = worldPackId(this.world), pk = pid ? this.packs.get(pid) : undefined; /* World Director: overview = dollhouse cut under the ceiling */
+            if (pk) { this.renderer.localClippingEnabled = true; const c = pk.root.userData.packCut as THREE.Plane; c.constant = overview ? (pk.root.userData.packCeiling as number) - 0.3 : 1e4; } }
+        if (this.moduleLoader) { this.moduleLoader.cut.constant = overview ? KIT_CUT : 1e4; this.moduleLoader.wallCut.constant = overview ? KIT_WALL_CUT : 1e4; } // room modules: the same dollhouse cut
+        const cut = shell?.root.userData.cutPlane as THREE.Plane | undefined;
+        if (cut) { const c = overview ? KIT_CUT : 1e4; if (cut.constant !== c) { cut.constant = c; this.renderer.shadowMap.needsUpdate = true; } }
+        const wallCut = shell?.root.userData.wallCutPlane as THREE.Plane | undefined; // world-ui r4 fix 1: dollhouse walls
+        const pendantCut = shell?.root.userData.pendantCutPlane as THREE.Plane | undefined; // world-ui r4 fix 1: no floating pendant shades
+        if (pendantCut) pendantCut.constant = overview ? -1 : 1e4;
+        if (wallCut) { const c = overview ? KIT_WALL_CUT : 1e4; if (wallCut.constant !== c) { wallCut.constant = c; this.renderer.shadowMap.needsUpdate = true; } }
+        this.shellRoot?.getObjectByName('omo-skyline-upper')?.traverse(n => { n.visible = !overview; }); // promise:onboarding (5): no floating pendant bars (black lines) from above
+        shell?.root.userData.setOverview?.(overview); // world-ui r4/5: city backdrop below the floor only, highlights compressed
+        if (this.skyFx) {
+            this.skyFx.setBloom(kit ? (overview ? kit.render.overviewBloom : kit.render.bloom) : { strength: 0.3, radius: 0.4, threshold: 1.8 });
+            this.renderer.toneMappingExposure = kit && shell ? kit.render.exposure : LIGHT_RIG.skyline.exposure;
+            this.renderer.toneMapping = kit && shell ? THREE.ACESFilmicToneMapping : LIGHT_RIG.toneMapping;
+            this.skyFx.setAO(!(kit && shell)); // beauty r3 (1): screen-space AO for runtime worlds; the baked kit has its own AO
+            this.renderer.domElement.dataset.ao = this.skyFx.aoOn ? 'gtao' : 'baked';
+        }
+        this.invalidate();
+    }
+    /** sky:merge M1 — the loaded baked shell of `kit`, or undefined while it loads / when its assets are missing (starts the load once). */
+    private kitShell(kit: StyleKit): { root: THREE.Group; env: THREE.Texture } | undefined {
+        const ready = this.kitShells.get(kit.id);
+        if (ready || this.kitMissing.has(kit.id) || !this.renderer) return ready;
+        if (!this.kitLoaders.has(kit.id)) {
+            const loader = new SkylineKitLoader(this.renderer, kit);
+            this.kitLoaders.set(kit.id, loader);
+            loader.shell().then(loaded => {
+                if (this.disposed) return;
+                this.kitShells.set(kit.id, { root: loaded.root, env: loaded.env });
+                this.renderer.domElement.dataset.styleKitTriangles = String(loaded.triangles); this.renderer.domElement.dataset.styleKitMs = String(loaded.ms);
+                if (this.world && activeKit(this.world)?.id === kit.id) this.applyWorld(this.world);
+            }, error => {
+                // No kits/ installed (or a broken file): keep the procedural skyline for this session.
+                this.kitMissing.add(kit.id); this.kitLoaders.delete(kit.id);
+                console.warn(`[omo] style kit ${kit.id} not loaded, using the procedural shell:`, error instanceof Error ? error.message : error);
+                if (!this.disposed && this.world && activeKit(this.world)?.id === kit.id) this.renderer.domElement.dataset.styleKit = 'missing';
+            });
+        }
+        return undefined;
+    }
+    /** World Director — the loaded pack `id`, or undefined while it loads / when its files are missing (starts the load once). */
+    private packShell(id: string): LoadedPack | undefined {
+        const ready = this.packs.get(id);
+        if (ready || this.packMissing.has(id) || !this.renderer) return ready;
+        if (!this.packLoaders.has(id)) {
+            const loader = new DirectorPackLoader(this.renderer, id);
+            this.packLoaders.set(id, loader);
+            loader.pack().then(loaded => {
+                if (this.disposed) return;
+                this.packs.set(id, loaded);
+                const c = this.renderer.domElement; c.dataset.worldPackTriangles = String(loaded.triangles); c.dataset.worldPackCutouts = String(loaded.cutouts); c.dataset.worldPackMs = String(loaded.ms);
+                if (this.world && worldPackId(this.world) === id) this.applyWorld(this.world);
+            }, error => {
+                this.packMissing.add(id); this.packLoaders.delete(id);
+                console.warn(`[omo] world pack ${id} not loaded, using the procedural shell:`, error instanceof Error ? error.message : error);
+                if (!this.disposed && this.world && worldPackId(this.world) === id) this.renderer.domElement.dataset.worldPack = 'missing';
+            });
+        }
+        return undefined;
+    }
+    /** beauty:foundation — the CC0 prop loader (the skyline kit's catalogue), shared by all worlds; undefined without kits/. */
+    private propsLoader(): SkylineKitLoader | undefined {
+        if (!this.renderer) return undefined;
+        const kit = styleKit('skyline-penthouse'); if (!kit || this.kitMissing.has(kit.id)) return undefined;
+        return this.propLoader ??= this.kitLoaders.get(kit.id) ?? new SkylineKitLoader(this.renderer, kit);
+    }
+    /** sky:merge M1 — a station on a kit desk anchor (the baked desk + monitor body are in the shell). */
+    private onKitAnchor(kit: StyleKit, entity: WorldEntity): boolean {
+        return entity.kind === 'station' && kitDeskIndex(kit, entity.transform) >= 0;
+    }
+    private buildEntity(entity: WorldEntity, jungle: boolean, standing: boolean, deskKit?: StyleKit, worldKit?: StyleKit, boardLines?: readonly string[]): BuiltEntity {
+        switch (entity.kind) {
+            case 'station': {
+                let surface = this.terminalSurfaces.get(entity.id);
+                if (!surface) { surface = this.terminalSurface(); this.terminalSurfaces.set(entity.id, surface); }
+                const card = { name: (entity.label ?? entity.station.name).slice(0, 26), tabs: entity.station.tabs.map(t => t.name).join(' · ').slice(0, 40), start: (entity.station.tabs[0]?.name ?? 'Shell').slice(0, 24) }; /* world-ui (g) */ const renamed = !!surface.card && (surface.card.name !== card.name || surface.card.tabs !== card.tabs || surface.card.start !== card.start);
+                if (surface.card?.name !== card.name || surface.card?.tabs !== card.tabs || surface.card?.start !== card.start) { surface.card = card; surface.layout = undefined; }
+                const floor = this.world ? floorAt(this.world, entity.transform) : undefined; // HQ floors: a studio desk is the baked bench seat; draw only its live screen
+                const moduleDesk = floor && roomModule(floor) === 'studio' ? { deskScreen: { y: 1.1, z: -0.236, width: 0.69, height: 0.4 } } : undefined;
+                const built = deskKit ? buildKitStation(entity, deskKit, surface.texture) : moduleDesk ? buildKitStation(entity, moduleDesk, surface.texture) : buildStation(entity, jungle, surface.texture); // sky:merge M1
+                // world-ui r4/3: a renamed desk (the starter world replacing the default one) repaints its card at once: one name, from the world model.
+                if (renamed) surface.frame = undefined;
+                if (!surface.frame) { this.terminalFrames[entity.id] ??= { lines: [] }; queueMicrotask(() => { if (!this.disposed && this.terminalSurfaces.get(entity.id) === surface) this.setTerminalFrame(this.terminalFrames[entity.id] ?? { lines: [] }, entity.id as TerminalWorkstation); }); }
+                return built;
+            }
+            case 'web-wall': return buildWebWall(entity, this.webTexture!, standing);
+            case 'review-screen': return buildReviewScreen(entity, this.codeSurface!.texture, standing);
+            case 'mirror': return buildMirror(entity, entity.id === 'mirror' ? this.mirrorTexture! : this.linkedSurface(entity.id).texture, standing);
+            case 'monitor-wall': return buildMonitorWall(entity, this.linkedSurface(entity.id).texture, standing);
+            case 'decor': {
+                if (worldKit && worldKit.groups.some(g => g.id === entity.kitGroup) && kitGroupOf(entity)) { const root = rootFor(entity); root.userData.kitGroup = entity.kitGroup; return { root }; } // arrange-kit-furniture: the kit shell draws (and moves) it; without the kit assets it is drawn as its decor kind
+                const built = buildDecorEntity(entity, jungle, boardLines);
+                // beauty:foundation — in EVERY world a decor kind is drawn with real CC0 kit furniture once it loads (the
+                // look-material stand-in shows meanwhile). sky:merge M1 — a kit world's own catalogue choice still wins.
+                const kitChoice = worldKit && !/^(note|sign)-/.test(entity.id) ? decorPropFor(worldKit, entity)?.id : undefined;
+                const plan = decorKitPlan(entity.decor, entity.id, entity.prop ?? kitChoice), loader = plan && this.propsLoader();
+                built.root.userData.kitPlan = plan?.map(p => p.id);
+                if (plan && loader) Promise.all(plan.map(p => loader.prop(p.id))).then(models => {
+                    if (this.disposed || this.entities.get(entity.id)?.built !== built) return;
+                    const target = built.root.getObjectByName('omo-decor-look') ?? built.root;
+                    fitKitDecor(target, plan, models);
+                    built.root.traverse(n => { n.userData.entity = entity.id; });
+                    built.root.userData.prop = plan[0].id; refreezeNode(built.root); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
+                }, () => undefined);
+                return built;
+            }
+            case 'room': {
+                const built = buildRoom(entity, jungle); setRoomCutaway(built.root, this.navigation !== 'walk', false); // w3:render — real rooms (world-scene-rooms.ts)
+                // room modules — a room naming a known module shows the baked module; the code-built room is the loading fallback.
+                const moduleId = roomModule(entity);
+                if (isKnownModule(moduleId) && this.renderer) {
+                    const ml = this.moduleLoader ??= new ModuleRoomLoader(this.renderer);
+                    built.root.userData.moduleWanted = moduleId; queueMicrotask(() => this.publishModules());
+                    ml.room(moduleId).then(({ root }) => {
+                        if (this.disposed || this.entities.get(entity.id)?.built !== built) return;
+                        const sign = built.root.userData.roomSign as THREE.Object3D | undefined;
+                        for (const c of [...built.root.children]) if (c !== sign) c.visible = false; // the code-built shell stays as the fallback only
+                        root.traverse(n => { n.userData.entity = entity.id; });
+                        if (entity.floor) root.traverse(n => { if (n.userData.part === 'module-ext') n.visible = false; }); // HQ floors: never seen from outside; its back face would cover the glass
+                        built.root.add(root); fitLargeFloor(built.root, root, entity); /* space:rooms C */ built.root.userData.moduleReady = moduleId; this.publishModules();
+                        refreezeNode(built.root); this.applyKitView(); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
+                    }, error => { this.moduleErrors.push(`${moduleId}: ${error instanceof Error ? error.message : String(error)}`.slice(0, 200)); this.publishModules(); console.warn(`[omo] room module ${moduleId} not loaded, using the built room:`, error instanceof Error ? error.message : error); });
+                    return built;
+                }
+                // beauty r2 (5): every room is set-dressed from the CC0 kit by its deterministic preset (async, like decor).
+                const loader = this.propsLoader(), dressing = this.world ? roomDressing(entity, this.world) : undefined;
+                built.root.userData.dressPreset = dressing?.preset; built.root.userData.dressPlanned = dressing?.pieces.length ?? 0;
+                if (loader && dressing?.pieces.length) {
+                    const alive = (): boolean => !this.disposed && this.entities.get(entity.id)?.built === built;
+                    dressRoom(built.root, dressing, loader, jungle, alive).then(n => {
+                        if (!alive()) return;
+                        built.root.userData.dressProps = n;
+                        const cut = this.navigation !== 'walk';
+                        built.root.traverse(o => { if (o.userData.part === 'wall-art') o.visible = !cut; });
+                        refreezeNode(built.root); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
+                    }, () => undefined);
+                }
+                return built;
+            }
+            // foundation:v3 — a catalogue prop is drawn as a decor fallback (plant look) until the runtime loads catalogue models (milestone 3).
+            case 'prop': { const built = buildDecorEntity(propAsDecor(entity), jungle); built.root.position.y = entity.y ?? 0; built.root.userData.asset = entity.asset; return built; }
+        }
+    }
+    private linkedSurface(id: string): ScreenSurface {
+        let surface = this.linkedSurfaces.get(id);
+        if (!surface) { surface = this.terminalSurface(); this.linkedSurfaces.set(id, surface); }
+        return surface;
+    }
+    private removeEntity(id: string, item: SceneEntity): void {
+        this.worldRoot.remove(item.built.root); disposeTree(item.built.root);
+        item.label?.remove(); this.labelPos.delete(item.label!);
+        this.screens.delete(id); this.lamps.delete(id); this.deskLabels.delete(id); this.entities.delete(id);
+        if (item.entity.kind === 'station') {
+            this.disposeSurface(this.terminalSurfaces.get(id)); this.terminalSurfaces.delete(id); this.terminalSources?.delete(id);
+            if (id !== 'terminal' && id !== 'terminal-2') delete this.terminalFrames[id];
+            if (this.terminalSelection?.station === id) this.terminalSelection = undefined;
+        }
+        if (this.linkedSurfaces.has(id)) { this.disposeSurface(this.linkedSurfaces.get(id)); this.linkedSurfaces.delete(id); }
+    }
+    /** What a click on an entity selects: web walls drive the one web runtime, review screens the code review. */
+    private selectId(id: string): Workstation {
+        const kind = this.entities.get(id)?.entity.kind;
+        return (kind === 'web-wall' ? 'web' : kind === 'review-screen' ? 'code' : id) as Workstation;
+    }
+    private labelText(item: SceneEntity): { text: string; aria: string } {
+        const { entity } = item, stations = this.stationNumbers.size;
+        const legacy = LEGACY_LABELS[entity.id];
+        const defaultTitle = legacy?.text.replace(/^\d+\s+/, '').replace(/ ↗$/, '');
+        if (legacy && stations <= 2 && (entity.label === undefined || entity.label === defaultTitle)) return legacy;
+        const title = entityTitle(entity, this.world).slice(0, 40), n = this.stationNumbers.get(entity.id);
+        const text = n ? `${String(n).padStart(2, '0')}  ${title} ↗` : `${title} ↗`;
+        const aria = entity.kind === 'station' ? `Open ${title} terminal` : entity.kind === 'web-wall' ? `Use ${title}` : entity.kind === 'review-screen' ? 'Review project changes' : `Use ${title}`;
+        return { text, aria };
+    }
+    private syncLabel(item: SceneEntity): void {
+        if (item.entity.kind === 'decor' || item.entity.kind === 'room') { item.label?.remove(); item.label = undefined; return; } // w3:render — rooms are places, not workstations
+        const id = item.entity.id;
+        if (!item.label) {
+            const label = document.createElement('button'); label.className = 'omo-scene-label'; label.dataset.workstation = id;
+            label.addEventListener('click', () => this.labelClicked(id));
+            this.host.appendChild(label); item.label = label;
+        }
+        const { text, aria } = this.labelText(item);
+        if (item.label.dataset.baseText !== text) { item.label.dataset.baseText = text; this.labelSize.delete(item.label); } // t3:polish2: re-measure
+        this.showLabelText(item.label);
+        item.label.setAttribute('aria-label', aria);
+        if (item.entity.kind === 'station') this.deskLabels.set(id, item.label);
+    }
+    /** w3:look — open-world overview shows short chips ("03"); walking and classic rooms show the full title. */
+    private chipLabels(): boolean { return this.navigation === 'overview' && !!this.world?.shell.open; }
+    private showLabelText(label: HTMLButtonElement): void {
+        const base = label.dataset.baseText ?? '', chip = this.chipLabels(), text = chip ? chipText(base) : base;
+        if (label.textContent !== text) { label.textContent = text; this.labelSize.delete(label); }
+        label.classList.toggle('is-chip', chip);
+        if (chip) label.title = base.replace(/\s*↗$/, ''); else label.removeAttribute('title');
+    }
+    private labelClicked(id: string): void {
+        const item = this.entities.get(id); if (!item) return;
+        const screen = item.built.screen, kind = item.entity.kind;
+        const far = (): boolean => this.navigation === 'walk' && !!screen && this.camera.position.distanceTo(screen.getWorldPosition(new THREE.Vector3())) > 3.2;
+        if (kind === 'station') {
+            // r3 quit reason 3 (persona D): select the desk FIRST, then attach (or type on it). Before, focusTerminal ran
+            // before the desk was chosen, so the click started the shell but the keys went nowhere. A far desk opens too.
+            this.options.onSelect(id as Workstation);
+            if (this.navigation === 'walk' && this.walker && !this.walker.attachRequest?.()) { if (far()) { this.options.onMessage('Walk closer to the terminal monitor.'); return; } this.walker.focusTerminal(); }
+            return;
+        }
+        if (kind === 'web-wall') { if (far()) { this.options.onMessage('Walk closer to the web wall.'); return; } this.options.onSelect('web'); this.walker?.focusTerminal(); return; }
+        if (kind === 'review-screen') { if (far()) { this.options.onMessage('Walk closer to the code screen.'); return; } this.releaseTyping(); this.options.onSelect('code'); return; }
+        this.options.onSelect(id as Workstation);
+    }
+    /** Station lamp colour from its frame status. */
+    private paintLamp(station: string): void {
+        const lamp = this.lamps.get(station), frame = this.terminalFrames[station]; if (!lamp || !frame) return;
+        const color = /interrupted|exited|error/i.test(frame.status ?? '') ? 0xd26464 : frame.unreadBells ? 0xff9e4a : /process active|working/i.test(frame.status ?? '') ? 0xe8bd60 : /live|running|idle/i.test(frame.status ?? '') ? 0x87cdb4 : 0x6d7c86;
+        const material = lamp.material as THREE.MeshStandardMaterial;
+        if (material.color.getHex() !== color || material.emissive.getHex() !== color) { material.color.setHex(color); material.emissive.setHex(color); this.invalidate(); }
+    }
+    /** Monitor frames for every station, keyed by station id (runtime lane hook). */
+    setStationFrames(frames: Record<string, MonitorFrame>): void {
+        for (const [id, frame] of Object.entries(frames)) if (frame) this.setTerminalFrame(frame, id as TerminalWorkstation);
+    }
+    /** Frames for linked monitor walls / mirrors, keyed by entity id: each shows its linked station's frame (runtime lane hook). */
+    setLinkedFrames(frames: Record<string, MonitorFrame>): void {
+        this.linkedFrames = new Map(Object.entries(frames).filter(([, f]) => !!f));
+        this.paintLinked();
+    }
+    private paintLinked(): void {
+        if (!this.renderer) return;
+        let changed = false;
+        for (const [id, surface] of this.linkedSurfaces) {
+            const item = this.entities.get(id); if (!item) continue;
+            const link = item.entity.kind === 'monitor-wall' || item.entity.kind === 'mirror' ? item.entity.link : undefined;
+            const input = this.linkedFrames.get(id);
+            const linkName = link ? entityTitle(this.world.entities.find(e => e.id === link) ?? item.entity, this.world) : undefined;
+            surface.hint = link ? `Linked to ${linkName}. Waiting for its screen.` : 'Link this wall to a desk in build mode.';
+            const source = input ?? `${surface.hint}\u0000${linkName ?? ''}`;
+            if (surface.linkSource === source) continue;
+            if (this.farScreen(id, surface)) { surface.parked = true; continue; } // w3:render — far: keep the last frame (linkSource not updated, so it repaints when near)
+            surface.parked = false;
+            surface.linkSource = source;
+            const frame: MonitorFrame = input ? monitorWindow(input) : { lines: [], title: link ? `LINKED · ${String(linkName).toUpperCase()}` : 'MONITOR WALL', status: link ? 'No frame yet' : 'Not linked' };
+            surface.frame = frame; surface.selection = '';
+            if (this.paintTerminal(surface, frame, [])) changed = true;
+        }
+        if (changed) this.invalidate();
+        this.publishParked(); // w3:render
+        this.setData('linkedFrames', JSON.stringify(Object.fromEntries([...this.linkedSurfaces].map(([id, s]) => [id, s.frame?.lines.length ?? 0]))));
+    }
+    /** The entity under a client (CSS pixel) point: the frontmost hit, any kind (build lane hook). */
+    entityAt(clientX: number, clientY: number): string | undefined {
+        if (!this.renderer) return undefined;
+        const rect = this.renderer.domElement.getBoundingClientRect(); if (!rect.width || !rect.height) return undefined;
+        const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((clientX-rect.left)/rect.width*2-1, -(clientY-rect.top)/rect.height*2+1), this.camera);
+        // The frontmost hit decides: a wall or the floor in front of an entity hides it.
+        const hit = ray.intersectObjects(this.shellRoot ? [this.shellRoot, ...this.roots] : this.roots, true)[0];
+        let node: THREE.Object3D | null = hit?.object ?? null;
+        while (node && node.userData.entity === undefined) node = node.parent;
+        return node ? node.userData.entity as string : undefined;
     }
     setCodeReview(frame:CodeReviewFrame):void {
         const surface=this.codeSurface;if(!surface)return;
@@ -387,68 +1130,6 @@ export class RoomScene {
         frame.lines.forEach((line,i)=>{ctx.fillStyle=line.startsWith('+')?'#91e4ac':line.startsWith('-')?'#f1a49c':'#d7e3df';ctx.fillText(line,24,70+i*21,976);});ctx.fillStyle='#8ea5aa';ctx.font='14px monospace';ctx.fillText(frame.status.slice(0,110),24,564,976);surface.texture.needsUpdate=true;this.invalidate();
         this.renderer.domElement.dataset.codeReviewText=frame.lines.join('\n');
         this.renderer.domElement.dataset.codeReviewStatus=frame.status;
-    }
-    private desk(parent: THREE.Object3D, x: number, z: number, action: TerminalWorkstation, jungle: boolean): void {
-        const group = new THREE.Group(); group.position.set(x, 0, z); group.userData.workstation = action; parent.add(group); this.roots.push(group);
-        this.box(group, [3.2, 0.15, 1.55], [0, 1.15, 0], jungle ? 0xc0aa7b : 0xd2c9b5);
-        for (const leg of [-1.28, 1.28]) this.box(group, [0.13, 1.1, 1.25], [leg, 0.54, 0], jungle ? 0x394e42 : 0x374656);
-        this.box(group, [0.65, 0.06, 0.48], [0, 1.26, -0.25], 0x293645);
-        this.box(group, [0.1, 0.35, 0.1], [0, 1.43, -0.35], 0x435664);
-        this.box(group, [1.72, 1.04, 0.11], [0, 1.99, -0.36], 0x17222e);
-        const texture = this.screenTexture(action);
-        const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.58, 0.9), new THREE.MeshBasicMaterial({map:texture}));
-        screen.position.set(0, 1.99, -0.296); group.add(screen);
-        this.screens.set(action, screen);
-        this.box(group, [0.9, 0.045, 0.3], [-0.15, 1.26, 0.28], 0x344353);
-        for(let i=0;i<3;i++) this.box(group,[0.72,0.008,0.012],[-0.15,1.285,0.2+i*0.075],0x71808c);
-        this.cylinder(group, 0.11, 0.25, [1.15, 1.32, 0.3], jungle ? 0xd3d3a8 : 0xc9a478);
-        const lamp = this.glow(group, [0.3, 0.025, 0.025], [-0.6, 1.42, -0.265], 0x6d7c86);
-        if (action === 'terminal' || action === 'terminal-2') this.lamps.set(action, lamp);
-        // Chair and footrest. These are navigation landmarks, not pretend agents.
-        this.cylinder(group, 0.15, 0.5, [0, 0.3, 1.35], 0x374656);
-        this.box(group, [0.9, 0.16, 0.85], [0, 0.62, 1.35], jungle ? 0x758968 : 0x648697);
-        this.box(group, [0.9, 0.85, 0.14], [0, 1.03, 1.72], jungle ? 0x758968 : 0x648697);
-        const label = document.createElement('button'); label.className = 'omo-scene-label'; label.dataset.workstation = action;
-        label.textContent = action === 'terminal' ? '01  Desk one ↗' : '02  Desk two ↗';
-        label.setAttribute('aria-label', action === 'terminal' ? 'Open project terminal' : 'Open second project terminal');
-        label.addEventListener('click', () => {
-            if(this.navigation==='walk'){const center = screen.getWorldPosition(new THREE.Vector3());if(this.camera.position.distanceTo(center)>3.2){this.options.onMessage('Walk closer to the terminal monitor.');return;}this.walker?.focusTerminal();}
-            this.options.onSelect(action);
-        });
-        this.host.appendChild(label); this.labels.push(label); this.deskLabels.set(action, label);
-    }
-    private screenTexture(action: Workstation): THREE.CanvasTexture {
-        if(action==='terminal' || action==='terminal-2'){
-            const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=576;
-            const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
-            // Unflipped upload so a changed row band maps 1:1 to a sub-rectangle; flip in the UV transform instead.
-            texture.flipY=false;texture.repeat.set(1,-1);texture.offset.set(0,1);
-            const source=new THREE.CanvasTexture(canvas);source.flipY=false;
-            this.terminalSurfaces.set(action, { canvas, texture, source, ctx: canvas.getContext('2d') ?? undefined });
-            this.setTerminalFrame(this.terminalFrames[action], action);return texture;
-        }
-        const canvas = document.createElement('canvas'); canvas.width = 640; canvas.height = 360;
-        const c = canvas.getContext('2d')!;
-        c.fillStyle='#111d2a'; c.fillRect(0,0,640,360);
-        c.fillStyle='#a4c6ed'; c.font='24px monospace';
-        c.fillText('PROJECT FILES',36,55);
-        c.fillStyle='#d2dce6'; c.font='21px monospace';
-        const lines=['README.md','src/','', 'Open in the editor →'];
-        lines.forEach((line,i)=>c.fillText(line,36,115+i*43));
-        c.fillStyle='#526c7c'; c.font='16px monospace'; c.fillText('OMO / WORKSTATION',36,330);
-        const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace; return texture;
-    }
-    private mirrorWall(parent: THREE.Object3D): void {
-        const group = new THREE.Group(); group.position.set(4.7, 0, -3.98); group.userData.workstation = 'mirror'; group.userData.labelHeight = 3.25; parent.add(group); this.roots.push(group);
-        this.box(group, [2.55, 2.0, .14], [0, 1.75, 0], 0x17222e);
-        this.mirrorSurface = document.createElement('canvas'); this.mirrorSurface.width = 1024; this.mirrorSurface.height = 576;
-        this.mirrorTexture = new THREE.CanvasTexture(this.mirrorSurface); this.mirrorTexture.colorSpace = THREE.SRGBColorSpace;
-        const screen = new THREE.Mesh(new THREE.PlaneGeometry(2.36, 1.8), new THREE.MeshBasicMaterial({ map: this.mirrorTexture, toneMapped: false }));
-        screen.position.set(0, 1.75, .08); group.add(screen); this.screens.set('mirror', screen);
-        const label = document.createElement('button'); label.className = 'omo-scene-label'; label.dataset.workstation = 'mirror'; label.textContent = '04  Mirror · Desk one ↗'; label.setAttribute('aria-label', 'Use linked monitor mirror');
-        label.addEventListener('click', () => { this.options.onSelect('mirror'); });
-        this.host.appendChild(label); this.labels.push(label); this.mirrorLabel = label;
-        this.setMirrorFrame({ lines: [], title: 'LINKED MONITOR', status: 'Link this screen to a desk above.' });
     }
     private mirrorKey = '';
     setMirrorFrame(frame: MonitorFrame | undefined): void {
@@ -465,23 +1146,6 @@ export class RoomScene {
         if (!lines.length) { c.fillStyle = '#c7ded4'; c.fillText((this.mirrorFrame.status ?? 'Link this monitor to a desk.').slice(0, 80), 24, 105); }
         this.mirrorTexture.needsUpdate = true;
         if (this.renderer) { this.renderer.domElement.dataset.mirrorText = this.mirrorFrame.lines.join('\\n'); this.invalidate(); }
-    }
-    private webWall(parent: THREE.Object3D): void {
-        const group = new THREE.Group(); group.position.set(0, 0, -4.12); group.userData.workstation = 'web'; group.userData.labelHeight = 3.43;
-        parent.add(group); this.roots.push(group);
-        this.box(group, [4.12, 2.6, .14], [0, 1.9, 0], 0x17222e);
-        this.webSurface = document.createElement('canvas'); this.webSurface.width = 960; this.webSurface.height = 600;
-        this.webTexture = new THREE.CanvasTexture(this.webSurface); this.webTexture.colorSpace = THREE.SRGBColorSpace;
-        const screen = new THREE.Mesh(new THREE.PlaneGeometry(3.9, 2.44), new THREE.MeshBasicMaterial({ map: this.webTexture, toneMapped: false }));
-        screen.position.set(0, 1.9, .08); group.add(screen); this.screens.set('web', screen);
-        this.setWebPlaceholder('Click the web wall, then open an address.');
-        const label = document.createElement('button'); label.className = 'omo-scene-label'; label.dataset.workstation = 'web'; label.textContent = '03  Web wall ↗';
-        label.setAttribute('aria-label', 'Use physical web wall');
-        label.addEventListener('click', () => {
-            if (this.navigation === 'walk' && this.camera.position.distanceTo(screen.getWorldPosition(new THREE.Vector3())) > 3.2) { this.options.onMessage('Walk closer to the web wall.'); return; }
-            this.options.onSelect('web'); this.walker?.focusTerminal();
-        });
-        this.host.appendChild(label); this.labels.push(label);
     }
     setWebPlaceholder(message: string): void {
         this.webEpoch++;
@@ -511,26 +1175,6 @@ export class RoomScene {
         this.setWebPlaceholder('Open a page above to use this wall.');
         delete this.renderer.domElement.dataset.webFrameSequence;
     }
-    private plant(parent: THREE.Object3D, x: number, z: number): void {
-        this.cylinder(parent, 0.35, 0.5, [x, 0.25, z], 0xd1c7af, 0.25);
-        this.fern(parent,x,z,0.5);
-    }
-    private fern(parent: THREE.Object3D, x: number, z: number, lift=0): void {
-        for (let i=0;i<7;i++) {
-            const a=i*Math.PI*2/7;
-            const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.26,8,6), this.material(i%2?0x6d9b71:0x4c7e62));
-            leaf.scale.set(0.5,2.5,0.35); leaf.rotation.z=-Math.sin(a)*0.8; leaf.rotation.x=Math.cos(a)*0.8;
-            leaf.position.set(x+Math.sin(a)*0.2,0.65+lift,z+Math.cos(a)*0.2); leaf.castShadow=true; parent.add(leaf);
-        }
-    }
-    private tree(parent: THREE.Object3D, x: number, z: number, scale: number): void {
-        const trunk=this.cylinder(parent,0.1*scale,2.6*scale,[x,1.3*scale,z],0x675940,0.16*scale,8);
-        trunk.rotation.z=0.1;
-        for(let i=0;i<4;i++) {
-            const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(0.75*scale,1),this.material(i%2?0x5c8661:0x466e55));
-            crown.position.set(x+Math.sin(i*2.4)*0.5,2.4*scale+(i%2)*0.3,z+Math.cos(i*2.4)*0.4); crown.scale.y=0.8; crown.castShadow=true;parent.add(crown);
-        }
-    }
     private bindControls(canvas: HTMLCanvasElement): void {
         const down=(event:PointerEvent)=> {if(event.button!==0)return;this.pointer={x:event.clientX,y:event.clientY,startX:event.clientX,startY:event.clientY,dragged:false};canvas.setPointerCapture(event.pointerId);};
         const move=(event:PointerEvent)=>{
@@ -544,7 +1188,7 @@ export class RoomScene {
             if(dragged){this.options.onCameraChange({...this.state});return;}
             const rect=canvas.getBoundingClientRect();const p=new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);
             const ray=new THREE.Raycaster();ray.setFromCamera(p,this.camera);const hits=ray.intersectObjects(this.roots,true);
-            for(const hit of hits){let node:THREE.Object3D|null=hit.object;while(node&&!node.userData.workstation)node=node.parent;if(node?.userData.workstation){this.options.onSelect(node.userData.workstation);break;}}
+            for(const hit of hits){let node:THREE.Object3D|null=hit.object;while(node&&!node.userData.workstation)node=node.parent;if(node?.userData.workstation){this.options.onSelect(this.selectId(node.userData.workstation));break;}}
         };
         // omo webscroll lane: in walk mode the wheel scrolls the web page under the pointer (within reach), clicked or not.
         const wheel=(event:WheelEvent)=>{event.preventDefault();if(this.navigation==='walk'){
@@ -563,30 +1207,121 @@ export class RoomScene {
         canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('wheel',wheel,{passive:false});canvas.addEventListener('keydown',key);
         this.cleanup.push(()=>{canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('wheel',wheel);canvas.removeEventListener('keydown',key);});
     }
+    // ------------------------------------------------------------------ w3:render — big worlds
+    private shadowKey = '';
+    private parkCheck = { x: NaN, z: NaN };
+    /** Fog and camera clip planes for the world size and navigation mode, then the sun's shadow box. */
+    private applyScaleView(): void {
+        const mode = this.navigation, fog = worldFog(this.world.shell, mode), clip = cameraClip(this.world.shell, mode);
+        const f = this.scene.fog as THREE.Fog | null; if (f) { const sky = this.world.shell.theme === 'skyline'; f.near = sky ? SKYLINE_FOG.near : fog.near; f.far = sky ? SKYLINE_FOG.far : fog.far; } // sky:render
+        const farClip = this.world.shell.theme === 'skyline' ? Math.max(clip.far, 6000) : clip.far; /* sky:render */ if (this.camera.near !== clip.near || this.camera.far !== farClip) { this.camera.near = clip.near; this.camera.far = farClip; this.camera.updateProjectionMatrix(); }
+        this.followSun();
+    }
+    /**
+     * The sun's shadow box: fixed v1 box for classic rooms, a ±30 m box following the player (in 4 m steps) in big
+     * worlds. The shadow map is redrawn only when the box moves; the map size stays capped at 2048.
+     */
+    private followSun(): void {
+        if (!this.lights || !this.world) return;
+        const pose = this.walker?.pose ?? PLAYER_HOME, frame = shadowFrame(this.world.shell, this.navigation, pose);
+        const key = `${frame.cx},${frame.cz},${frame.extent}`; if (key === this.shadowKey) return;
+        this.shadowKey = key;
+        const { sun } = this.lights, k = Math.max(1, frame.extent / V1_SUN.extent);
+        sun.position.set(frame.cx + V1_SUN.x * k, V1_SUN.y * k, frame.cz + V1_SUN.z * k); refreezeNode(sun);
+        sun.target.position.set(frame.cx, 0, frame.cz); sun.target.updateMatrixWorld(true);
+        Object.assign(sun.shadow.camera, { left: -frame.extent, right: frame.extent, top: frame.extent, bottom: -frame.extent, near: 1, far: 40 * k });
+        sun.shadow.camera.updateProjectionMatrix();
+        if (this.renderer) this.renderer.shadowMap.needsUpdate = true;
+        this.setData('shadowFrame', key);
+    }
+    /** Is a station / linked screen far from the player (keep its last frame)? Never parks a screen that was never painted. */
+    private farScreen(id: string, surface: ScreenSurface): boolean {
+        if (!surface.rows || this.navigation !== 'walk') return false; // the overview shows every screen live
+        const entity = this.entities?.get(id)?.entity; if (!entity) return false;
+        return terminalFar(this.walker?.pose ?? PLAYER_HOME, entity.transform, !!surface.parked);
+    }
+    /** After the player walked >= 1 m: move the sun's shadow box and repaint parked screens that are near again. No work (or allocation) in between. */
+    private walked(pose: PlayerPose): void {
+        this.floorChanged(pose); // HQ floors
+        if (Math.hypot(pose.x - this.parkCheck.x, pose.z - this.parkCheck.z) < 1) return;
+        this.parkCheck.x = pose.x; this.parkCheck.z = pose.z;
+        this.followSun();
+        let linked = false;
+        for (const [id, surface] of this.terminalSurfaces) if (surface.parked && !this.farScreen(id, surface)) { surface.parked = false; this.setTerminalFrame(this.terminalFrames[id] ?? { lines: [] }, id as TerminalWorkstation); }
+        for (const [id, surface] of this.linkedSurfaces) if (surface.parked && !this.farScreen(id, surface)) { surface.parked = false; linked = true; }
+        if (linked) this.paintLinked();
+        this.publishParked();
+    }
+    /** HQ floors — glide to the HQ (penthouse) or a floor: fade, stand at its door facing the glass, walk mode. */
+    goFloor(id: string): void {
+        const world = this.world; if (!world || !this.walker) return;
+        const hq = this.walker.home ?? PLAYER_HOME;
+        fadeGlide(this.host, () => {
+            if (this.navigation !== 'walk') (this.host.ownerDocument.querySelector('[data-testid="walk-mode"]') as HTMLElement | null)?.click();
+            if (this.navigation !== 'walk') this.setNavigation('walk');
+            this.standAt(arrivalPose(world, id, hq)); this.floorChanged();
+        });
+    }
+    /** HQ floors — which floor the camera is on; show only it (or the HQ), re-centre the city, repaint the rail. */
+    private floorChanged(pose?: PlayerPose): void {
+        const world = this.world; if (!world) return;
+        const floors = floorRooms(world);
+        const p = pose ?? (this.navigation === 'walk' && this.walker ? this.walker.pose : { x: this.camera.position.x, z: this.camera.position.z });
+        const here = floors.length ? floorAt(world, p) : undefined, id = here?.id ?? HQ_ID;
+        this.rail?.render(railEntries(world), id);
+        if (!floors.length) { this.floorId = HQ_ID; return; }
+        const roots = new Map([...this.entities].map(([k, v]) => [k, v.built.root] as const));
+        floorVisibility(world, here, roots);
+        for (const [k, v] of this.entities) if (v.label) v.label.style.visibility = roots.get(k)?.visible === false ? 'hidden' : '';
+        const kit = activeKit(world), shell = kit ? this.kitShells.get(kit.id) : undefined;
+        if (shell) {
+            const baked = shell.root.getObjectByName('omo-kit-baked'); if (baked) baked.visible = !here;
+            shell.root.userData.setPanoShift?.(here ? here.transform.x : 0, here ? here.transform.z : 0);
+        }
+        if (id !== this.floorId) { this.floorId = id; this.setData('floor', id); this.renderer.shadowMap.needsUpdate = true; }
+        this.invalidate();
+    }
+    /** room modules test hook: rooms that want a module and rooms whose module is on screen. */
+    private publishModules(): void {
+        const rooms = [...this.entities.values()].filter(i => i.entity.kind === 'room');
+        this.setData('moduleRooms', JSON.stringify({ rooms: rooms.length, wanted: rooms.filter(i => i.built.root.userData.moduleWanted).length, ready: rooms.filter(i => i.built.root.userData.moduleReady).map(i => `${i.entity.id}:${i.built.root.userData.moduleReady}`), errors: this.moduleErrors.slice(-3), force: (() => { try { return localStorage.getItem('omo.modules.force'); } catch { return 'n/a'; } })() }));
+    }
+    private publishParked(): void {
+        this.setData('parkedScreens', JSON.stringify([...this.terminalSurfaces, ...this.linkedSurfaces].filter(([, s]) => s.parked).map(([id]) => id)));
+    }
+    /** w3:render — overview shows rooms as a cutaway (low walls, no lintels); walking shows full walls. */
+    private cutRooms(): void {
+        let changed = false;
+        for (const item of this.entities.values()) if (item.entity.kind === 'room' && setRoomCutaway(item.built.root, this.navigation !== 'walk')) changed = true;
+        if (changed && this.renderer) this.renderer.shadowMap.needsUpdate = true;
+    }
     setNavigation(mode: 'walk' | 'overview'): void {
         this.navigation = mode; this.camera.fov = mode === 'walk' ? 65 : 38; this.camera.updateProjectionMatrix();
-        this.walker?.setEnabled(mode === 'walk');
+        this.walker?.setEnabled(mode === 'walk' && !this.contextLost); // agent-devs: no keys to a lost view
+        this.cutRooms(); this.applyKitView(); // w3:render — rooms: full walls when walking, low cutaway walls in the overview; world-ui (3) kit cut-away + bloom
+        if (this.world) { this.applyScaleView(); this.parkCheck.x = NaN; this.walked(this.walker?.pose ?? PLAYER_HOME); } // w3:render — overview: parked screens resume
         if (this.walker) this.smoother.snap(this.walker.pose);
         if (this.renderer) { this.renderer.domElement.dataset.navigation = mode; }
-        this.labels.forEach(label => label.classList.toggle('is-walk', mode === 'walk'));
+        this.labels.forEach(label => { label.classList.toggle('is-walk', mode === 'walk'); this.labelSize.delete(label); this.labelPos.delete(label); this.showLabelText(label); }); // t3:polish2: re-measure; w3:look chips
         this.positionCamera(); this.invalidate();
     }
     setTerminalLines(lines: string[]): void { this.setTerminalFrame({ ...this.terminalFrames.terminal, lines, cells: undefined, foreground: undefined, background: undefined, cursor: undefined }); }
     setTerminalFrames(frames: Record<TerminalWorkstation, MonitorFrame>): void {
-        this.setTerminalFrame(frames.terminal, 'terminal'); this.setTerminalFrame(frames['terminal-2'], 'terminal-2');
+        if (frames.terminal) this.setTerminalFrame(frames.terminal, 'terminal'); if (frames['terminal-2']) this.setTerminalFrame(frames['terminal-2'], 'terminal-2');
     }
+    /** w2:render — `station` may be any station id of the world (cast), not only the two v1 desks. */
     setTerminalFrame(input: MonitorFrame, station: TerminalWorkstation = 'terminal'): void {
         // Larger focus-mode grids are cropped to the monitor's 80 x 22 (the same object when it already fits).
-        const previous = this.terminalFrames[station], sources = this.terminalSources ??= new Map();
+        const previous = this.terminalFrames[station] ?? { lines: [] }, sources = this.terminalSources ??= new Map();
         const cached = sources.get(station);
         const frame = input === previous ? previous : cached?.input === input ? cached.frame : monitorWindow(input);
         if (input !== previous) { if (frame !== input) sources.set(station, { input, frame }); else sources.delete(station); }
         if (this.terminalSelection?.station === station && (!this.terminalSelection.model.refresh(frame.lines,frame.cells) || previous.title !== frame.title || previous.status !== frame.status)) this.terminalSelection = undefined;
         this.terminalFrames[station] = frame;
+        // t3:polish2 — a connected desk keeps its short desk name on the label; the workspace name goes to the tooltip.
         const workspaceName = frame.title?.split(' / ')[0]?.trim();
         const deskLabel = this.deskLabels.get(station);
-        const deskText = workspaceName ? `${station === 'terminal' ? '01' : '02'}  ${workspaceName.slice(0, 36)} ↗` : undefined;
-        if (deskText && deskLabel && deskLabel.textContent !== deskText) deskLabel.textContent = deskText;
+        if (deskLabel) { const tip = workspaceName ? `Workspace: ${workspaceName.slice(0, 80)}` : ''; if ((deskLabel.title || '') !== tip) { deskLabel.title = tip; deskLabel.dataset.workspace = workspaceName ?? ''; } }
         const surface = this.terminalSurfaces.get(station);
         if (!surface) return;
         const selection = this.terminalSelection?.station === station ? this.terminalSelection.model : undefined;
@@ -595,14 +1330,12 @@ export class RoomScene {
         // Same frame object and same selection: the monitor already shows it (the other desk on every update).
         if (surface.frame === frame && surface.selection === selectionKey) return;
         const frameChanged = surface.frame !== frame;
-        surface.frame = frame; surface.selection = selectionKey;
-        if (this.paintTerminal(surface, frame, spans)) this.invalidate();
-        const lamp = this.lamps.get(station);
-        if (lamp) {
-            const color = /interrupted|exited|error/i.test(frame.status ?? '') ? 0xd26464 : frame.unreadBells ? 0xff9e4a : /process active|working/i.test(frame.status ?? '') ? 0xe8bd60 : /live|running|idle/i.test(frame.status ?? '') ? 0x87cdb4 : 0x6d7c86;
-            const material = lamp.material as THREE.MeshStandardMaterial;
-            if (material.color.getHex() !== color || material.emissive.getHex() !== color) { material.color.setHex(color); material.emissive.setHex(color); this.invalidate(); }
+        if (!selection && this.farScreen(station, surface)) { if (!surface.parked) { surface.parked = true; this.publishParked(); } } // w3:render — far monitor keeps its last frame
+        else {
+            surface.parked = false; surface.frame = frame; surface.selection = selectionKey;
+            if ((this.paintBudget ??= new MonitorPaintBudget({ alive: () => !this.disposed, onPainted: () => this.invalidate() })).request(station, () => this.terminalSurfaces.get(station) === surface && surface.frame === frame && this.paintTerminal(surface, frame, spans))) this.invalidate(); // w3:perf: active desk at once; near/far max 6 per frame round-robin; hidden waits
         }
+        this.paintLamp(station);
         if (!this.renderer) return;
         this.setData('terminalSelection', this.terminalSelection?.model.text() ?? '');
         this.setData('terminalSelectionStation', this.terminalSelection?.station ?? '');
@@ -610,9 +1343,11 @@ export class RoomScene {
         if (!frameChanged) return;
         this.setData('terminalMetrics', JSON.stringify(Object.fromEntries([...this.terminalSurfaces].map(([id,s]) => [id,{ cellWidth:s.cellWidth ?? 12 }]))));
         if (station === 'terminal') { this.setData('terminalText', frame.lines.join('\n')); this.setData('terminalCursor', frame.cursor?`${frame.cursor.x},${frame.cursor.y},${frame.cursor.visible}`:''); }
-        this.setData('stationText', JSON.stringify({ terminal: this.terminalFrames.terminal.lines, 'terminal-2': this.terminalFrames['terminal-2'].lines }));
-        this.setData('stationCells', JSON.stringify({ terminal:this.terminalFrames.terminal.cells,'terminal-2':this.terminalFrames['terminal-2'].cells }));
-        this.setData('stationBells', JSON.stringify({ terminal: this.terminalFrames.terminal.unreadBells ?? 0, 'terminal-2': this.terminalFrames['terminal-2'].unreadBells ?? 0 }));
+        // Keyed by station id: v1 keys 'terminal' / 'terminal-2' always present, plus every world station.
+        const frames = Object.entries(this.terminalFrames);
+        this.setData('stationText', JSON.stringify(Object.fromEntries(frames.map(([id, f]) => [id, f.lines]))));
+        this.setData('stationCells', JSON.stringify(Object.fromEntries(frames.map(([id, f]) => [id, f.cells]))));
+        this.setData('stationBells', JSON.stringify(Object.fromEntries(frames.map(([id, f]) => [id, f.unreadBells ?? 0]))));
     }
     /**
      * Paint a terminal frame into its canvas. Only the header and the rows whose content changed are
@@ -630,7 +1365,7 @@ export class RoomScene {
         const plainBg = lines.length && frame.background ? frame.palette?.[dominantKey(frame.background) ?? ''] : undefined;
         const skip = plainBg ? (plainBg.startsWith('#') ? plainBg : `#${plainBg}`).toLowerCase() : base;
         const header = `${frame.title ?? ''}\u0000${frame.status ?? ''}\u0000${frame.unreadBells ?? 0}`;
-        const layout = lines.length ? `${skip}\u0000${!!frame.foreground}\u0000${frame.cells !== undefined}\u0000${JSON.stringify(frame.palette ?? null)}` : `empty\u0000${frame.status ?? ''}`;
+        const layout = lines.length ? `${skip}\u0000${!!frame.foreground}\u0000${frame.cells !== undefined}\u0000${JSON.stringify(frame.palette ?? null)}` : `empty\u0000${frame.status ?? ''}\u0000${surface.hint ?? ''}`;
         const cursor = frame.cursor?.visible && frame.cursor.y - offset >= 0 && frame.cursor.y - offset < MONITOR_ROWS && frame.cursor.x >= 0 && frame.cursor.x < MONITOR_COLS ? frame.cursor : undefined;
         const keys: string[] = [];
         for (let i = 0; i < MONITOR_ROWS; i++) {
@@ -658,7 +1393,8 @@ export class RoomScene {
         }
         c.font = '20px monospace'; c.textBaseline = 'alphabetic';
         if (!lines.length) {
-            if (full) { c.fillStyle='#c7ded4';c.fillText('Walk up and click this screen.',24,104); c.fillStyle='#7e9a9e';c.fillText((frame.status ?? '').slice(0,MONITOR_COLS),24,140); }
+            if (full && surface.card) { paintIdleCard(c, surface.card, frame.status); this.markDirty(surface, true, 0, 0); return true; } // world-ui (g)
+            if (full) { c.fillStyle='#c7ded4';c.fillText((surface.hint ?? 'Click to use this desk.').slice(0,MONITOR_COLS),24,104); c.fillStyle='#7e9a9e';c.fillText((frame.status ?? '').slice(0,MONITOR_COLS),24,140); }
             this.markDirty(surface, full, 0, headerDirty ? 49 : 0);
             return true;
         }
@@ -711,7 +1447,7 @@ export class RoomScene {
         surface.dirty = surface.dirty ? { from: Math.min(surface.dirty.from, top), to: Math.max(surface.dirty.to, bottom) } : { from: top, to: bottom };
     }
     private uploadDirty(): void {
-        for (const surface of this.terminalSurfaces.values()) {
+        for (const surface of [...this.terminalSurfaces.values(), ...this.linkedSurfaces.values()]) {
             const dirty = surface.dirty; if (!dirty || !surface.source) continue;
             surface.dirty = undefined;
             // A full upload is already queued and will include these pixels.
@@ -723,12 +1459,12 @@ export class RoomScene {
     }
     /** Pointer moved to an overlay control: stop typing into the monitor so keys go to that control. */
     releaseTyping(): void { this.clearTerminalSelection(); this.walker?.releaseTyping(); }
-    private terminalCellAt(x: number, y: number, clamp = false): { station: TerminalWorkstation; cell: {row:number;col:number} } | undefined {
+    private terminalCellAt(x: number, y: number, clamp = false): { station: string; cell: {row:number;col:number} } | undefined {
         const rect = this.renderer.domElement.getBoundingClientRect(), ray = new THREE.Raycaster();
         ray.setFromCamera(new THREE.Vector2((x-rect.left)/rect.width*2-1,-(y-rect.top)/rect.height*2+1), this.camera);
         // Only the frontmost actual screen counts. Never select through another object or workstation.
         const hit = ray.intersectObjects(this.roots,true)[0]; if (!hit?.uv) return undefined;
-        for (const station of ['terminal','terminal-2'] as const) {
+        for (const station of this.terminalSurfaces.keys()) {
             const screen = this.screens.get(station);
             if (!screen || hit.object !== screen || this.camera.position.distanceTo(screen.getWorldPosition(new THREE.Vector3())) > 3.2) continue;
             const point = monitorCell(hit.uv.x, hit.uv.y, this.terminalSurfaces.get(station)?.cellWidth ?? 12, clamp);
@@ -739,18 +1475,18 @@ export class RoomScene {
     private startTerminalSelection(x: number, y: number, unit: SelectionUnit = 'char'): boolean {
         this.clearTerminalSelection(); const hit = this.terminalCellAt(x,y); if (!hit) return false;
         // Selecting text changes the active desk locally; it must not bind/revive a runtime.
-        this.options.onTextSelect(hit.station);
+        this.options.onTextSelect(hit.station as TerminalWorkstation);
         this.terminalSelection = { station:hit.station,model:new MonitorSelection(this.terminalFrames[hit.station].lines,hit.cell,unit,this.terminalFrames[hit.station].cells) };
-        this.setTerminalFrame(this.terminalFrames[hit.station],hit.station); return true;
+        this.setTerminalFrame(this.terminalFrames[hit.station],hit.station as TerminalWorkstation); return true;
     }
     private extendTerminalSelection(x: number, y: number): void {
         const selected = this.terminalSelection, hit = this.terminalCellAt(x,y,true);
         if (!selected || hit?.station !== selected.station) return;
-        selected.model.extend(hit.cell); this.setTerminalFrame(this.terminalFrames[selected.station],selected.station);
+        selected.model.extend(hit.cell); this.setTerminalFrame(this.terminalFrames[selected.station],selected.station as TerminalWorkstation);
     }
     private clearTerminalSelection(): void {
         const selected = this.terminalSelection; if (!selected) return;
-        this.terminalSelection = undefined; this.setTerminalFrame(this.terminalFrames[selected.station],selected.station);
+        this.terminalSelection = undefined; if (this.terminalFrames[selected.station]) this.setTerminalFrame(this.terminalFrames[selected.station],selected.station as TerminalWorkstation);
     }
     private copyTerminalSelection(): void {
         const text = this.terminalSelection?.model.text();
@@ -761,9 +1497,9 @@ export class RoomScene {
             if (!this.disposed) this.options.onMessage('Clipboard copy failed. Check browser permissions. Nothing was sent to the terminal.');
         });
     }
-    private terminalLinkAt(station: TerminalWorkstation, hit: THREE.Intersection): string | undefined {
+    private terminalLinkAt(station: string, hit: THREE.Intersection): string | undefined {
         if (!hit.uv) return undefined;
-        const frame = this.terminalFrames[station];
+        const frame = this.terminalFrames[station]; if (!frame) return undefined;
         const visible = frame.lines.slice(-MONITOR_ROWS);
         const row = Math.max(0, Math.min(MONITOR_ROWS - 1, Math.floor((1 - hit.uv.y) * MONITOR_ROWS)));
         const line = visible[row] ?? '';
@@ -776,46 +1512,191 @@ export class RoomScene {
     }
     /** omo webscroll lane: the web page pixel under a canvas point, when the web wall is the frontmost hit and within reach. */
     private webPointAt(x: number, y: number): ScreenPoint | undefined {
-        const screen = this.screens.get('web'); if (!screen || !this.renderer) return undefined;
+        if (!this.renderer) return undefined;
         const rect = this.renderer.domElement.getBoundingClientRect(); if (!rect.width || !rect.height) return undefined;
         const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2((x-rect.left)/rect.width*2-1,-(y-rect.top)/rect.height*2+1), this.camera);
         const hit = ray.intersectObjects(this.roots,true)[0];
-        if (!hit?.uv || hit.object !== screen || this.camera.position.distanceTo(screen.getWorldPosition(new THREE.Vector3())) > 3.2) return undefined;
+        const screen = hit?.object as THREE.Mesh | undefined;
+        if (!hit?.uv || !screen || screen.userData.screenKind !== 'web-wall' || this.camera.position.distanceTo(screen.getWorldPosition(new THREE.Vector3())) > 3.2) return undefined;
         const { width, height } = this.webSize;
         return { x: Math.min(width-1, Math.max(0, hit.uv.x*width)), y: Math.min(height-1, Math.max(0, (1-hit.uv.y)*height)) };
     }
+    /** r3: a click-walk in flight; a newer click or walk cancels the pending open. */
+    private clickWalkTicket = 0;
+    /** r3: the desk's own title for messages ("Hermes desk"), else its id. */
+    private deskTitle(id: string): string { const e = this.entities.get(id)?.entity; return e && this.world ? entityTitle(e, this.world).slice(0, 40) : id; }
+    /** r3 quit reason 3: an opaque wall of the shell (baked kit, generated-world pack, room shell) sits in front of the hit. */
+    private behindShell(distance: number, ray: THREE.Raycaster): boolean {
+        if (!this.shellRoot) return false;
+        for (const x of ray.intersectObject(this.shellRoot, true)) {
+            if (x.distance >= distance - 1.0) return false; // review r3: the desk's own surroundings (its chair, the baked desk) never count
+            const m = x.object as THREE.Mesh; if (!m.isMesh) continue;
+            let shown = true; for (let n: THREE.Object3D | null = m; n; n = n.parent) if (!n.visible) { shown = false; break; }
+            if (!shown) continue;
+            const mats = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.Material[];
+            if (mats.every(mt => !mt || !mt.visible || (mt.transparent && mt.opacity < 0.6) || (mt as THREE.MeshPhysicalMaterial).transmission > 0.3 || mt.blending === THREE.AdditiveBlending || mt.alphaTest > 0)) continue; // glass, cutout foliage
+            // review r3: a wall, not a prop: the face hit is upright and the mesh is at least 2 m tall or wide around it. A merged
+            // baked room mesh is big, so also require the hit face to be vertical (floor/ceiling/table tops never count).
+            const n = x.face?.normal ? x.face.normal.clone().transformDirection(m.matrixWorld) : undefined;
+            if (!n) continue;
+            const size = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3());
+            // an upright face of a wall-sized mesh, or a ceiling / floor slab (Kyoto's upper desk sits above the tea-hall ceiling);
+            // props (chairs, planters, counters, table tops) do not hide a desk
+            if (Math.abs(n.y) <= 0.3 ? size.y < 2 || Math.max(size.x, size.z) < 2 : Math.min(size.x, size.z) < 2.5) continue;
+            return true;
+        }
+        return false;
+    }
     private canvasCentre(): { x: number; y: number } { const r = this.renderer.domElement.getBoundingClientRect(); return { x: r.left + r.width/2, y: r.top + r.height/2 }; }
     private interactAt(x: number, y: number, modifiers?: { ctrlKey: boolean; metaKey: boolean }): 'terminal' | 'code' | undefined {
+        this.clickWalkTicket++; // review r3: any new click cancels a pending walk-then-open
         const rect=this.renderer.domElement.getBoundingClientRect();
         const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((x-rect.left)/rect.width*2-1,-(y-rect.top)/rect.height*2+1),this.camera);
         for(const hit of ray.intersectObjects(this.roots,true)){
             let node:THREE.Object3D|null=hit.object;while(node&&!node.userData.workstation)node=node.parent;
-            const action=node?.userData.workstation as Workstation|undefined;
-            if(!action)continue;
-            const screen = this.screens.get(action); if (!screen) continue;
+            const id=node?.userData.workstation as string|undefined;
+            if(!id)continue;
+            const screen = this.screens.get(id); if (!screen) continue;
+            const kind = this.entities.get(id)?.entity.kind, action = this.selectId(id);
             const center = screen.getWorldPosition(new THREE.Vector3());
-            if(this.camera.position.distanceTo(center)>3.2){this.options.onMessage('Walk closer to the workstation.');return;}
-            if ((modifiers?.ctrlKey || modifiers?.metaKey) && (action === 'terminal' || action === 'terminal-2') && hit.object === screen) {
-                const link = this.terminalLinkAt(action, hit);
+            this.renderer.domElement.dataset.clickHit = id; // r3: inspection data (which screen a click reached)
+            // r3 quit reason 3 (persona E, lighthouse): a desk screen hidden behind a wall or the world's own shell was picked
+            // through it. The click now says the desk is behind a wall instead of acting on a desk you cannot see.
+            if (this.navigation === 'walk' && this.behindShell(hit.distance, ray)) { this.options.onMessage(`${this.deskTitle(id)} is behind a wall. Press Ctrl+K and type its name to open it, or walk round by the door.`); return; }
+            if(this.camera.position.distanceTo(center)>3.2){
+                // r2 (personas A/C/E: the first click from the start spot only said "Walk closer"): a desk or web wall in view
+                // and on a clear straight walk is walked to (a short glide to where you stand to use it).
+                // r3 quit reason 3 (persona C: "every desk click either works or says why"): the walk ends AT the desk, open:
+                // no second click. A desk whose straight walk is blocked opens too (the camera flies to the screen, as the
+                // Ctrl+K desk entry does; Ctrl+Shift+L flies back).
+                const ent = this.entities.get(id)?.entity, w = this.world;
+                if (ent && w && ent.kind === 'station' && this.walker && this.navigation === 'walk') {
+                    const walker = this.walker, p0 = placePose(ent, w), eye = this.camera.position.y, dy = center.y - eye;
+                    const flat = Math.hypot(p0.x - center.x, p0.z - center.z), maxFlat = Math.sqrt(Math.max(0.25, 2.9 * 2.9 - dy * dy));
+                    const k = flat > maxFlat ? maxFlat / flat : 1, to = { ...p0, x: center.x + (p0.x - center.x) * k, z: center.z + (p0.z - center.z) * k };
+                    if (walker.canWalkTo(to) && walker.walkTo(to, 1100)) {
+                        this.renderer.domElement.dataset.clickWalk = id; this.options.onMessage(`Walking to ${this.deskTitle(id)}…`);
+                        const ticket = ++this.clickWalkTicket;
+                        setTimeout(() => { if (this.disposed || ticket !== this.clickWalkTicket || walker.focus.phase !== 'walk' || Math.hypot(walker.pose.x - to.x, walker.pose.z - to.z) > 0.05) return;
+                            this.options.onSelect(action); if (!walker.attachRequest?.()) walker.focusTerminal(); }, 1150);
+                        return; // not 'terminal': the pointer-up must not attach before the walk ends
+                    }
+                    // blocked walk: attach from here (the camera flies to the screen). The classic dock (clickAttach off) says why.
+                    this.options.onSelect(action);
+                    if (walker.attachRequest?.()) return 'terminal';
+                    this.options.onMessage(`${this.deskTitle(id)} is too far to type on. Walk closer, or press Ctrl+K and type its name.`); return;
+                }
+                if (ent && w && ent.kind === 'web-wall' && this.walker) {
+                    // the stand spot must be inside the use reach (review r2: a 5 m web wall's placePose stands 4 m back, so the
+                    // second click was still too far and the walk repeated forever): pull it towards the screen to 2.9 m
+                    const p0 = placePose(ent, w), eye = this.camera.position.y, dy = center.y - eye;
+                    const flat = Math.hypot(p0.x - center.x, p0.z - center.z), maxFlat = Math.sqrt(Math.max(0.25, 2.9 * 2.9 - dy * dy));
+                    const k = flat > maxFlat ? maxFlat / flat : 1;
+                    const to = { ...p0, x: center.x + (p0.x - center.x) * k, z: center.z + (p0.z - center.z) * k };
+                    if (this.walker.canWalkTo(to) && this.walker.walkTo(to, 1100)) { this.renderer.domElement.dataset.clickWalk = id; this.options.onMessage('Walking to the screen. Click it again to use it.'); return; }
+                    // r3 quit reason 3: a far web wall with no straight walk still answers: its address box opens (no click on the page).
+                    this.options.onSelect('web'); this.options.onMessage('Web wall: type an address in the box above. Walk up to the wall to click the page.'); return;
+                }
+                this.options.onMessage(kind === 'review-screen' ? 'Walk closer to the code screen, or press Ctrl+K and choose Code.' : `${this.deskTitle(id)} is too far away. Walk closer.`);return;}
+            if ((modifiers?.ctrlKey || modifiers?.metaKey) && kind === 'station' && hit.object === screen) {
+                const link = this.terminalLinkAt(id, hit);
                 if (link) { this.options.onOpenLink?.(link); return 'terminal'; }
                 this.options.onMessage('Ctrl-click a complete safe HTTP(S) link on this monitor.'); return 'terminal';
             }
             const point = action === 'web' && hit.object === screen && hit.uv ? { x: Math.min(this.webSize.width-1, Math.max(0, hit.uv.x*this.webSize.width)), y: Math.min(this.webSize.height-1, Math.max(0, (1-hit.uv.y)*this.webSize.height)) } : undefined;
-            this.options.onSelect(action, point); return action === 'code' ? 'code' : action === 'mirror' ? undefined : 'terminal';
+            this.options.onSelect(action, point); return action === 'code' ? 'code' : kind === 'mirror' || kind === 'monitor-wall' ? undefined : 'terminal';
         }
         return undefined;
     }
     private positionCamera(): void {
-        this.invalidate();
+        this.invalidate(); this.applyViewInset(); // world-ui
         if (this.navigation === 'walk') { this.walker?.step(0); return; }
         const {azimuth:a,elevation:e,distance:d}=this.state;
-        const fit = Math.max(1, 1.28 / this.camera.aspect);
+        // w3:look — open worlds: frame the rooms and entities (zoom scales the fitted distance; 24 = default zoom).
+        // world-ui r4/5 — a baked kit floor: a lower camera (elevation x KIT_OVERVIEW_TILT) that fits the floor plate to the view.
+        const kit = this.world ? activeKit(this.world) : undefined, kitOn = !!kit && this.kitShells.has(kit.id);
+        if (kitOn) {
+            const el = Math.max(0.15, e * KIT_OVERVIEW_TILT), frame = kitOverviewFrame(kit!.shell, 1.6, { azimuth: a, elevation: el, aspect: this.camera.aspect, fov: this.camera.fov });
+            const k = frame.distance * d / 24, t = frame.target;
+            this.camera.position.set(t.x+Math.sin(a)*Math.cos(el)*k,t.y+Math.sin(el)*k,t.z+Math.cos(a)*Math.cos(el)*k);
+            this.camera.lookAt(t.x,t.y,t.z); this.applyFocus(t);
+            // The city backdrop fades above the floor plate: the highest view ray to a floor corner is its horizon.
+            const c = this.camera.position, hw = kit!.shell.width/2, hd = kit!.shell.depth/2; let horizon = -1;
+            for (const x of [-hw, hw]) for (const z of [-hd, hd]) { const dx = x-c.x, dy = -c.y, dz = z-c.z; horizon = Math.max(horizon, dy/Math.hypot(dx,dy,dz)); }
+            this.kitShells.get(kit!.id)?.root.userData.setHorizon?.(horizon);
+            return;
+        }
+        const content = this.world ? overviewFrame(this.world, { azimuth: a, elevation: e, aspect: this.camera.aspect, fov: this.camera.fov }) : undefined;
+        if (content) {
+            const k = content.distance * d / 24, t = content.target;
+            this.camera.position.set(t.x+Math.sin(a)*Math.cos(e)*k,t.y+Math.sin(e)*k,t.z+Math.cos(a)*Math.cos(e)*k);
+            this.camera.lookAt(t.x,t.y,t.z); this.applyFocus(t); return;
+        }
+        const fit = Math.max(1, 1.28 / this.camera.aspect) * this.roomScale;
         this.camera.position.set(Math.sin(a)*Math.cos(e)*d*fit,Math.sin(e)*d*fit,Math.cos(a)*Math.cos(e)*d*fit);
-        this.camera.lookAt(0,0.7,0);
+        this.camera.lookAt(0,0.7,0); this.applyFocus({x:0,y:0.7,z:0});
     }
+    /**
+     * shape — public camera API: ease the overview to centre and zoom on a world-space box (a proposed change) over
+     * `ms`, keeping the orbit angle; `undefined` eases back to the plain overview. Drag/zoom still work on top.
+     */
+    frameFocus(box: { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } } | undefined, ms = 500,
+        view?: { azimuth: number; elevation: number; distance: number; target?: { x: number; y: number; z: number }; solid?: boolean }): void {
+        const from = this.focusWeight, to = box || view ? 1 : 0;
+        // A solid view (a wall seen face on) draws the kit's walls and ceiling: no dollhouse cut while framed.
+        const solid = !!view?.solid; if (solid !== this.solidView) { this.solidView = solid; this.applyKitView(); this.setData('solidView', String(solid)); }
+        if (view) {
+            // promise-agent: a set view (a wall seen face on, a thing seen past what blocks it): the camera turns to it.
+            const t = view.target ?? (box ? { x: (box.min.x + box.max.x) / 2, y: (box.min.y + box.max.y) / 2, z: (box.min.z + box.max.z) / 2 } : { x: 0, y: 0.7, z: 0 });
+            const dir = new THREE.Vector3(Math.sin(view.azimuth) * Math.cos(view.elevation), Math.sin(view.elevation), Math.cos(view.azimuth) * Math.cos(view.elevation));
+            const next = { target: new THREE.Vector3(t.x, t.y, t.z), distance: view.distance, dir };
+            // From the current view direction (a framed change is already eased in): the turn glides too.
+            const prev = this.focus && from > 0 ? { target: this.focus.target.clone(), distance: this.focus.distance, dir: this.camera.position.clone().sub(this.focus.target).normalize() } : undefined;
+            this.focus = { target: (prev?.target ?? next.target).clone(), distance: prev?.distance ?? next.distance, dir: (prev?.dir ?? dir).clone() };
+            this.focusGlide = prev ? { from: prev, to: next } : undefined;
+        } else if (box) {
+            const c = { x: (box.min.x + box.max.x) / 2, y: Math.max(0.3, (box.min.y + box.max.y) / 2 * 0.6), z: (box.min.z + box.max.z) / 2 };
+            const radius = Math.max(1.2, Math.hypot(box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z) / 2);
+            // Fit the change to ~45% of the view height (and width), never closer than 2.8 m or farther than the overview.
+            const half = THREE.MathUtils.degToRad(this.camera.fov / 2), fit = radius / Math.sin(Math.min(half, Math.atan(Math.tan(half) * this.camera.aspect))) / 0.45;
+            const next = { target: new THREE.Vector3(c.x, c.y, c.z), distance: Math.max(2.8, fit) };
+            // Already framed (a refinement): glide from the old frame to the new one.
+            const prev = this.focus && from > 0 ? { target: this.focus.target.clone(), distance: this.focus.distance } : undefined;
+            this.focus = { target: (prev?.target ?? next.target).clone(), distance: prev?.distance ?? next.distance };
+            this.focusGlide = prev ? { from: prev, to: next } : undefined;
+        } else this.focusGlide = undefined;
+        cancelAnimationFrame(this.focusFrame);
+        const start = performance.now(), span = Math.max(1, ms);
+        const step = (): void => {
+            if (this.disposed) return;
+            const u = Math.min(1, (performance.now() - start) / span), ease = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+            const g = this.focusGlide;
+            if (g && this.focus) { this.focus.target.lerpVectors(g.from.target, g.to.target, ease); this.focus.distance = THREE.MathUtils.lerp(g.from.distance, g.to.distance, ease); if (g.from.dir && g.to.dir) this.focus.dir = g.from.dir.clone().lerp(g.to.dir, ease).normalize(); }
+            this.focusWeight = from + (to - from) * ease; this.positionCamera();
+            if (u < 1) this.focusFrame = requestAnimationFrame(step); else if (!to) this.focus = undefined;
+        };
+        step();
+    }
+    /** How far the overview has eased to the focus (0 = plain overview, 1 = framed on the change). */
+    get focusAmount(): number { return this.focusWeight; }
+    private focus?: { target: THREE.Vector3; distance: number; dir?: THREE.Vector3 };
+    private solidView = false;
+    private focusWeight = 0;
+    private focusFrame = 0;
+    private focusGlide?: { from: { target: THREE.Vector3; distance: number; dir?: THREE.Vector3 }; to: { target: THREE.Vector3; distance: number; dir?: THREE.Vector3 } };
+    private applyFocus(t: { x: number; y: number; z: number }): void {
+        const f = this.focus, w = this.focusWeight;
+        if (!f || w <= 0 || this.navigation === 'walk') return;
+        const base = new THREE.Vector3(t.x, t.y, t.z), off = this.camera.position.clone().sub(base), dist = off.length() || 1;
+        const target = base.lerp(f.target, w), d = THREE.MathUtils.lerp(dist, f.dir ? f.distance : Math.min(dist, f.distance), w);
+        const dir = off.normalize(); if (f.dir) dir.lerp(f.dir, w).normalize();
+        this.camera.position.copy(target).addScaledVector(dir, d);
+        this.camera.lookAt(target);
+    }
+    private viewInset = 0; /** Public camera API: keep the overview centred in the area left of a right-side panel (px; 0 = full view). */ setViewInset(px: number): void { const v = Math.max(0, Math.round(px)); if (v !== this.viewInset) { this.viewInset = v; this.positionCamera(); } } private applyViewInset(): void { const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return; const vis = this.navigation === 'overview' && this.viewInset > 0 && this.viewInset < w * 0.7 ? w - this.viewInset : w; if (vis < w) this.camera.setViewOffset(vis, h, 0, 0, w, h); else this.camera.clearViewOffset(); this.camera.aspect = vis / h; this.camera.updateProjectionMatrix(); this.lastView[0] = NaN; } // world-ui
     private resize():void {
         const w=this.host.clientWidth,h=this.host.clientHeight;if(!w||!h)return;
-        this.renderer.setSize(w,h);this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.lastView[0]=NaN;this.positionCamera();
+        this.renderer.setSize(w,h);this.skyFx?.setSize();/* sky:render */this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.lastView[0]=NaN;this.positionCamera();
     }
     /** Device pixel ratio for the drawing buffer: capped, then scaled by the dynamic-resolution step. */
     private pixelRatio(): number {
@@ -845,7 +1726,7 @@ export class RoomScene {
     }
     private applyScale(step: number): void {
         const before = this.pixelRatio(); this.scaleStep = step; const after = this.pixelRatio();
-        if (after !== before) { this.renderer.setPixelRatio(after); this.renderer.setSize(this.host.clientWidth, this.host.clientHeight); this.lastView[0] = NaN; }
+        if (after !== before) { this.renderer.setPixelRatio(after); this.renderer.setSize(this.host.clientWidth, this.host.clientHeight); this.skyFx?.setSize(); /* sky:render */ this.lastView[0] = NaN; }
         this.setData('renderScale', String(SCALE_STEPS[step]));
     }
     /**
@@ -857,7 +1738,7 @@ export class RoomScene {
     private draw=():void=>{
         if(this.scheduled){cancelAnimationFrame(this.frame);this.scheduled=false;}
         this.frame=0;
-        if(this.disposed||!this.renderer)return;
+        if(this.disposed||!this.renderer||this.contextLost)return; // agent-devs fix 1: nothing to draw into
         const now=performance.now();
         const wasIdle=this.idle;
         // After an idle gap the elapsed time is not motion time: advance one nominal frame.
@@ -880,10 +1761,11 @@ export class RoomScene {
             }else{
                 if(this.focusDrawn){this.focusDrawn=false;moving=true;}
                 const view=this.smoother.step(pose,delta);
-                this.camera.position.set(view.x,1.75,view.z);this.camera.rotation.set(view.pitch,view.yaw,0,'YXZ');
+                this.camera.position.set(view.x,this.walker.eye??1.75,view.z);this.camera.rotation.set(view.pitch,view.yaw,0,'YXZ');
             }
             if(!this.smoother.settled(pose))moving=true;
             this.emitPose(pose,now,moving);
+            if(moving)this.walked(pose); // w3:render — shadow box follows the player; near screens resume (checked per metre walked)
         }
         if(moving){
             if(this.sharpTimer!==undefined){window.clearTimeout(this.sharpTimer);this.sharpTimer=undefined;}
@@ -896,7 +1778,7 @@ export class RoomScene {
             this.needsRender=false;
             if(ambientFrame||!moving)this.lastAmbientRender=now;
             this.uploadDirty();
-            this.renderer.render(this.scene,this.camera);this.renders++;
+            /* space:rooms C: test hook, triangles of every pass of one frame (the composer's last pass alone is a 1-triangle quad) */ const tri=(this.renders&15)===0,ar=this.renderer.info.autoReset;if(tri){this.renderer.info.autoReset=false;this.renderer.info.reset();}if(this.skyFx)this.skyFx.render();else this.renderer.render(this.scene,this.camera);if(tri){this.renderer.domElement.dataset.frameTriangles=String(this.renderer.info.render.triangles);this.renderer.info.autoReset=ar;}this.renders++;this.fpsTick(); // w3:fps; sky:render
             this.updateOverlays(w,h,now,moving);
             this.governResolution(now,moving&&!wasIdle);
         }
@@ -916,13 +1798,14 @@ export class RoomScene {
     private emitPose(pose:PlayerPose,now:number,moving:boolean):void{
         const l=this.lastPose;
         if(pose.x!==l.x||pose.z!==l.z||pose.yaw!==l.yaw||pose.pitch!==l.pitch){l.x=pose.x;l.z=pose.z;l.yaw=pose.yaw;l.pitch=pose.pitch;l.pending=true;}
-        if(l.pending&&(!moving||now-l.at>=POSE_INTERVAL_MS)){l.pending=false;l.at=now;this.options.onPose?.(pose);}
+        if(l.pending&&(!moving||now-l.at>=POSE_INTERVAL_MS)){l.pending=false;l.at=now;this.setData('playerPose',`${pose.x.toFixed(2)},${pose.z.toFixed(2)},${pose.yaw.toFixed(2)}`);this.options.onPose?.(pose);}
     }
     /**
      * Screen-space labels follow the view every rendered frame (transform only: no layout). Test/inspection
      * data (dataset JSON) is throttled while moving and written once more when the view settles.
      */
     private updateOverlays(w:number,h:number,now:number,moving:boolean):void{
+        this.updateAim(); // world-ui r4: a few screen planes per drawn frame (screens can appear while the view is still)
         const e=this.camera.matrixWorld.elements,v=this.lastView;
         let same=v[16]===w&&v[17]===h&&v[18]===this.peerVersion;
         for(let i=0;i<16&&same;i++)if(v[i]!==e[i])same=false;
@@ -935,27 +1818,66 @@ export class RoomScene {
         this.dataPending=false;this.lastData=now;
         this.publishView(w,h);
     }
+    /** world-ui (r4/1): is the crosshair (view centre) on a screen? The crosshair hint hides then (the monitor card says what to do). */
+    private aimRay = new THREE.Raycaster(); private aimCentre = new THREE.Vector2(0, 0);
+    private updateAim():void{
+        let aim='';
+        if(this.navigation==='walk'&&this.screens.size){
+            this.aimRay.setFromCamera(this.aimCentre,this.camera);
+            const hit=this.aimRay.intersectObjects([...this.screens.values()],false)[0];
+            if(hit&&hit.distance<8)aim=String(hit.object.userData.screenOf??'screen');
+        }
+        const d=this.renderer.domElement.dataset;
+        if((d.aimScreen??'')!==aim){if(aim)d.aimScreen=aim;else delete d.aimScreen;}
+    }
     private placeLabels(w:number,h:number):void{
         const {a,b}=this.tmp;
+        // t3:polish2 — project every label, then lay the visible ones out in screen space so they never pile up.
+        // w3:look — open-world overview: short chips anchored just above their object; overlapping ones hide (no stacking).
+        const chips=this.chipLabels();
+        const items:Array<{label:HTMLButtonElement;x:number;y:number;w:number;h:number;priority:number}>=[];
         for(const label of this.labels){
-            const action = label.dataset.workstation as Workstation;
+            const action = label.dataset.workstation as string;
             const root = this.rootFor(action);
             if (!root) continue;
-            const p=a.copy(root.position).add(b.set(0,root.userData.labelHeight ?? (this.navigation==='walk'?2.55:2.9),-.3)).project(this.camera);
+            const kind = this.entities.get(action)?.entity.kind;
+            // world-ui r4/3: walking, a desk's name is on its own monitor. While the idle card shows it the floating label hides;
+            // otherwise the label sits just above the monitor bezel (not in the sky).
+            const walkDesk = this.navigation==='walk' && kind==='station' && !chips && this.idleDeskLabelHides;
+            if (walkDesk && !(this.terminalFrames[action]?.lines.length)) { if(this.labelPos.get(label)!==-1){this.labelPos.set(label,-1);label.style.visibility='hidden';} continue; }
+            const bezel = walkDesk ? this.screens.get(action) : undefined;
+            const lift = chips ? (kind==='station' ? 2.25 : (root.userData.labelHeight ?? 2.9) * 0.9) : root.userData.labelHeight ?? (this.navigation==='walk'?2.55:2.9);
+            const p=bezel ? bezel.localToWorld(a.set(0,(bezel.geometry as THREE.PlaneGeometry).parameters.height/2+0.07,0)).project(this.camera)
+                : a.copy(root.position).add(b.set(0,lift,chips&&kind==='station'?-.36:-.3).applyAxisAngle(THREE.Object3D.DEFAULT_UP,root.rotation.y)).project(this.camera);
             const mesh = this.screens.get(action);
             const distance = mesh ? this.camera.position.distanceTo(mesh.getWorldPosition(b)) : undefined;
             const x=Math.round((p.x*0.5+0.5)*w*2)/2,y=Math.round((-p.y*0.5+0.5)*h*2)/2;
-            const visible=workstationLabelVisible(this.navigation, p.z, distance);
-            const placed=visible?x*65536+y:-1;
-            // Only touch the style when it changed. left/top stay fixed; the move is a compositor-only transform.
-            if(this.labelPos.get(label)!==placed){
-                this.labelPos.set(label,placed);
-                if(visible){label.style.left='0px';label.style.top='0px';label.style.transform=`translate(${x}px, ${y}px) translate(-50%, -50%)`;label.style.visibility='visible';}
-                else label.style.visibility='hidden';
+            if(!workstationLabelVisible(this.navigation, p.z, distance)){ if(this.labelPos.get(label)!==-1){this.labelPos.set(label,-1);label.style.visibility='hidden';} continue; }
+            let size=this.labelSize.get(label);
+            if(!size||!size.w){size={w:label.offsetWidth||100,h:label.offsetHeight||26};this.labelSize.set(label,size);}
+            items.push({label,x,y,w:size.w,h:size.h,priority:kind==='station'?1:2});
+        }
+        if(chips){
+            // promise:onboarding (6) — a desk marker never sits on a room's doorway sign: it moves up just clear of it.
+            const signs=this.signRects().map(s=>s.rect).filter((r):r is NonNullable<typeof r>=>!!r);
+            if(signs.length)for(const item of items)avoidRects(item,signs,6);
+            for(const item of declutterLabels(items)){
+                if(!item.hidden){this.applyLabel(item.label,item.x,item.y);continue;}
+                if(this.labelPos.get(item.label)!==-1){this.labelPos.set(item.label,-1);item.label.style.visibility='hidden';}
             }
+            return;
+        }
+        for(const item of layoutLabels(items))this.applyLabel(item.label,item.x,item.y);
+    }
+    private applyLabel(label:HTMLButtonElement,x:number,y:number):void{
+        const placed=x*65536+y;
+        // Only touch the style when it changed. left/top stay fixed; the move is a compositor-only transform.
+        if(this.labelPos.get(label)!==placed){
+            this.labelPos.set(label,placed);
+            label.style.left='0px';label.style.top='0px';label.style.transform=`translate(${x}px, ${y}px) translate(-50%, -50%)`;label.style.visibility='visible';
         }
     }
-    private rootFor(action:Workstation):THREE.Object3D|undefined{for(const root of this.roots)if(root.userData.workstation===action)return root;return undefined;}
+    private rootFor(action:string):THREE.Object3D|undefined{return this.entities.get(action)?.built.root;}
     private publishView(w:number,h:number):void{
         const {a}=this.tmp;
         const toScreen=(v:THREE.Vector3):{x:number;y:number}=>({x:(v.x*.5+.5)*w,y:(-v.y*.5+.5)*h});
@@ -964,25 +1886,58 @@ export class RoomScene {
             return [id,{name:avatar.member.name,...avatar.member.pose,screenX:(p.x*.5+.5)*w,screenY:(-p.y*.5+.5)*h,visible:p.z>=-1&&p.z<=1&&Math.abs(p.x)<1&&Math.abs(p.y)<1}];
         }))));
         const targets: Record<string, { x: number; y: number; visible: boolean }> = {};
+        const sightRay = new THREE.Raycaster(); // r3
         for(const label of this.labels){
-            const action = label.dataset.workstation as Workstation;
+            const action = label.dataset.workstation as string;
             const mesh = this.screens.get(action);
             if (!mesh || !this.rootFor(action)) continue;
-            const projected = mesh.getWorldPosition(a).project(this.camera);
-            targets[action] = { ...toScreen(projected), visible: projected.z >= -1 && projected.z <= 1 && Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1 };
+            const world = mesh.getWorldPosition(new THREE.Vector3()), projected = mesh.getWorldPosition(a).project(this.camera);
+            const inFrame = projected.z >= -1 && projected.z <= 1 && Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1;
+            // r3: 'visible' means in real sight, not only inside the view frustum: a monitor behind the shell's walls or ceiling
+            // (Kyoto desk 2, lighthouse desks 1-4) was reported visible, so probes and testers clicked a ceiling pixel.
+            let sight = inFrame;
+            if (inFrame && this.navigation === 'walk' && this.shellRoot) {
+                const dir = world.clone().sub(this.camera.position), dist = dir.length(); sightRay.set(this.camera.position, dir.normalize()); sightRay.far = dist;
+                // ...and no other workstation (a web wall in front of a desk, Kyoto w1/desk 4) is the first thing on that line
+                sight = !this.behindShell(dist, sightRay) && ((): boolean => {
+                    for (const h of sightRay.intersectObjects(this.roots, true)) {
+                        let n: THREE.Object3D | null = h.object; while (n && !n.userData.workstation) n = n.parent;
+                        if (n?.userData.workstation) return n.userData.workstation === action;
+                    }
+                    return false; // the screen itself was not hit: you see its back (Kyoto desk 4 from the spawn)
+                })();
+            }
+            targets[action] = { ...toScreen(projected), visible: sight };
         }
-        if(targets.terminal){this.setData('terminalX',String(targets.terminal.x));this.setData('terminalY',String(targets.terminal.y));}
+        // Old keys: terminalX/Y follow 'terminal', else the world's first station.
+        const first=targets.terminal??targets[[...this.stationNumbers.keys()][0]??''];
+        if(first){this.setData('terminalX',String(first.x));this.setData('terminalY',String(first.y));}
         this.setData('stationTargets',JSON.stringify(targets));
         const quad=(mesh:THREE.Mesh,x:number,y:number)=>[[-x,y],[x,y],[x,-y],[-x,-y]].map(([qx,qy])=>toScreen(mesh.localToWorld(a.set(qx,qy,0)).project(this.camera)));
-        this.setData('terminalQuads',JSON.stringify(Object.fromEntries((['terminal','terminal-2'] as const).map(id => [id,quad(this.screens.get(id)!,.79,.45)]))));
-        const code=this.screens.get('code');if(code)this.setData('codeReviewQuad',JSON.stringify(quad(code,.99,.54)));
-        const web=this.screens.get('web');if(web)this.setData('webQuad',JSON.stringify(quad(web,1.95,1.22)));
+        const half=(mesh:THREE.Mesh)=>{const g=(mesh.geometry as THREE.PlaneGeometry).parameters;return [g.width/2,g.height/2] as const;};
+        const of=(kind:WorldEntity['kind'])=>[...this.entities.values()].filter(item=>item.entity.kind===kind&&item.built.screen);
+        this.setData('terminalQuads',JSON.stringify(Object.fromEntries(of('station').map(item=>[item.entity.id,quad(item.built.screen!,...half(item.built.screen!))]))));
+        const code=this.screens.get('code')??of('review-screen')[0]?.built.screen;if(code)this.setData('codeReviewQuad',JSON.stringify(quad(code,...half(code))));
+        const web=this.screens.get('web')??of('web-wall')[0]?.built.screen;if(web)this.setData('webQuad',JSON.stringify(quad(web,...half(web))));
+        // promise:share (L7) — data boards: the note each board prints and where it is on screen (inspection for the real-browser check).
+        const boards:Array<{id:string;note:string;box:number[];visible:boolean}>=[];
+        for(const item of this.entities.values()){if(item.entity.kind!=='decor')continue;let board:THREE.Mesh|undefined;item.built.root.traverse(n=>{if(!board&&(n as THREE.Mesh).isMesh&&typeof n.userData.note==='string')board=n as THREE.Mesh;});if(!board)continue;
+            const [bx,by]=half(board);const front=Math.max(...[[-bx,by],[bx,by],[bx,-by],[-bx,-by]].map(([qx,qy])=>Math.abs(board!.localToWorld(a.set(qx,qy,0)).project(this.camera).z)));const pts=quad(board,bx,by); /* space:arrange: visible only when EVERY corner is in front of the camera (a board straddling the camera projects to a huge, meaningless box) */const xs=pts.map(p=>p.x),ys=pts.map(p=>p.y);const box=[Math.min(...xs),Math.min(...ys),Math.max(...xs),Math.max(...ys)].map(Math.round);
+            boards.push({id:item.entity.id,note:board.userData.note as string,box,visible:front<=1&&box[2]>0&&box[0]<w&&box[3]>0&&box[1]<h});}
+        this.setData('boardNotes',JSON.stringify(boards));
+        this.setData('webQuads',JSON.stringify(Object.fromEntries(of('web-wall').map(item=>[item.entity.id,quad(item.built.screen!,...half(item.built.screen!))])))); // promise-agent: every web wall's screen on the page
     }
-    resetCamera():void{if(this.navigation==='walk'){this.walker?.reset();this.invalidate();return;}this.state={azimuth:0.56,elevation:0.61,distance:24};this.positionCamera();this.options.onCameraChange({...this.state});}
+    resetCamera():void{if(this.navigation==='walk'){this.walker?.reset();this.invalidate();return;}cancelAnimationFrame(this.focusFrame);this.focus=undefined;this.focusWeight=0;this.state={azimuth:0.56,elevation:0.61,distance:24};this.positionCamera();this.options.onCameraChange({...this.state});}
     dispose():void{
         this.setPeers([]);
-        this.disposed=true;this.walker?.dispose();cancelAnimationFrame(this.frame);if(this.sharpTimer!==undefined)window.clearTimeout(this.sharpTimer);this.scheduled=false;this.observer?.disconnect();this.cleanup.forEach(fn=>fn());this.labels.forEach(label=>label.remove());
+        this.pointerView?.dispose();this.pointerView=undefined; // promise:share
+        this.disposed=true;cancelAnimationFrame(this.focusFrame);for(const s of [...this.terminalSurfaces.values(),...this.linkedSurfaces.values()])s.source?.dispose();this.walker?.dispose();cancelAnimationFrame(this.frame);if(this.sharpTimer!==undefined)window.clearTimeout(this.sharpTimer);this.scheduled=false;this.observer?.disconnect();this.cleanup.forEach(fn=>fn());this.labels.forEach(label=>label.remove());
         this.scene.traverse(node=>{if(node instanceof THREE.Mesh){node.geometry.dispose();const ms=Array.isArray(node.material)?node.material:[node.material];ms.forEach(m=>{(m as THREE.MeshStandardMaterial).map?.dispose();m.dispose();});}});
+        this.skyFx?.dispose();this.skyFx=undefined; // sky:render
+        this.lookEnv?.dispose();this.lookEnv=undefined; // beauty:foundation
+        this.neutralSky?.dispose();this.neutralSky=undefined; // promise:onboarding
+        for(const k of this.kitShells.values()){if(k.root.parent!==this.worldRoot)disposeTree(k.root);k.env.dispose();}this.kitShells.clear(); // sky:merge M1
+        this.rail?.dispose(); // HQ floors
         if(this.renderer){this.renderer.dispose();this.renderer.domElement.remove();}
     }
 }

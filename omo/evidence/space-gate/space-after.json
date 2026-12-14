@@ -1,0 +1,2248 @@
+[
+ {
+  "id": "template:solo-builder",
+  "before": {
+   "world": "Solo builder",
+   "floor": 91,
+   "walkable": 0.913,
+   "reachable": 0.913,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 6
+    },
+    {
+     "target": "wall",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.19,
+     "walkway": 3
+    }
+   ],
+   "stuckTotal": 1,
+   "unreached": 0,
+   "narrowest": 3,
+   "roomy": 0.707,
+   "freedom": 0.913
+  },
+  "after": {
+   "world": "Solo builder",
+   "floor": 91,
+   "walkable": 0.923,
+   "reachable": 0.923,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    },
+    {
+     "target": "wall",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.21,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 1,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.713,
+   "freedom": 0.948
+  }
+ },
+ {
+  "id": "template:classic-pair",
+  "before": {
+   "world": "Classic pair",
+   "floor": 91,
+   "walkable": 0.835,
+   "reachable": 0.835,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.05,
+     "walkway": 3
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.12,
+     "walkway": 1.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "mirror",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.1,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 1,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.606,
+   "freedom": 0.744
+  },
+  "after": {
+   "world": "Classic pair",
+   "floor": 140,
+   "walkable": 0.886,
+   "reachable": 0.886,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.06,
+     "walkway": 3.25
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.01,
+     "walkway": 3.25
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.16,
+     "walkway": 2.25
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 2
+    },
+    {
+     "target": "mirror",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.09,
+     "walkway": 3.25
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 2,
+   "roomy": 0.713,
+   "freedom": 0.89
+  }
+ },
+ {
+  "id": "template:agent-lab",
+  "before": {
+   "world": "Agent lab",
+   "floor": 133,
+   "walkable": 0.774,
+   "reachable": 0.774,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 2.71
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 2.71
+    },
+    {
+     "target": "codex",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.06,
+     "walkway": 2.71
+    },
+    {
+     "target": "shell",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.01,
+     "walkway": 2.71
+    },
+    {
+     "target": "big-wall",
+     "reached": true,
+     "stuck": 5,
+     "detour": 1.89,
+     "walkway": 1.25
+    }
+   ],
+   "stuckTotal": 5,
+   "unreached": 0,
+   "narrowest": 1.25,
+   "roomy": 0.583,
+   "freedom": 0.638
+  },
+  "after": {
+   "world": "Agent lab",
+   "floor": 214,
+   "walkable": 0.869,
+   "reachable": 0.869,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.1,
+     "walkway": 1.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.07,
+     "walkway": 1.5
+    },
+    {
+     "target": "codex",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.09,
+     "walkway": 3.5
+    },
+    {
+     "target": "shell",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.05,
+     "walkway": 3.5
+    },
+    {
+     "target": "big-wall",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.75
+    }
+   ],
+   "stuckTotal": 2,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.724,
+   "freedom": 0.845
+  }
+ },
+ {
+  "id": "template:research-library",
+  "before": {
+   "world": "Research library",
+   "floor": 133,
+   "walkable": 0.792,
+   "reachable": 0.792,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 2.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 6
+    },
+    {
+     "target": "reader-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 2.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 10,
+     "detour": 2.08,
+     "walkway": 1
+    }
+   ],
+   "stuckTotal": 10,
+   "unreached": 0,
+   "narrowest": 1,
+   "roomy": 0.647,
+   "freedom": 0.497
+  },
+  "after": {
+   "world": "Research library",
+   "floor": 174,
+   "walkable": 0.86,
+   "reachable": 0.86,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.13,
+     "walkway": 3.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.5
+    },
+    {
+     "target": "reader-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.1,
+     "walkway": 3.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.17,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 1,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.711,
+   "freedom": 0.909
+  }
+ },
+ {
+  "id": "template:startup-war-room",
+  "before": {
+   "world": "Startup war room",
+   "floor": 184,
+   "walkable": 0.733,
+   "reachable": 0.733,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.1,
+     "walkway": 1.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.43,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.06,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-4",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.5
+    },
+    {
+     "target": "desk-5",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 6
+    },
+    {
+     "target": "desk-6",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.5
+    },
+    {
+     "target": "ops-wall",
+     "reached": true,
+     "stuck": 2,
+     "detour": 1.04,
+     "walkway": 1.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.02,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 4,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.575,
+   "freedom": 0.626
+  },
+  "after": {
+   "world": "Startup war room",
+   "floor": 341,
+   "walkable": 0.872,
+   "reachable": 0.872,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.18,
+     "walkway": 2
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.05,
+     "walkway": 2
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.03,
+     "walkway": 2
+    },
+    {
+     "target": "desk-4",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.06,
+     "walkway": 3.5
+    },
+    {
+     "target": "desk-5",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.09,
+     "walkway": 4
+    },
+    {
+     "target": "desk-6",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.05,
+     "walkway": 4
+    },
+    {
+     "target": "ops-wall",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.01,
+     "walkway": 1.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 4,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.781,
+   "freedom": 0.834
+  }
+ },
+ {
+  "id": "template:review-studio",
+  "before": {
+   "world": "Review studio",
+   "floor": 91,
+   "walkable": 0.769,
+   "reachable": 0.769,
+   "routes": [
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.71
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.71
+    },
+    {
+     "target": "mirror",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.13,
+     "walkway": 1.21
+    }
+   ],
+   "stuckTotal": 1,
+   "unreached": 0,
+   "narrowest": 1.21,
+   "roomy": 0.542,
+   "freedom": 0.74
+  },
+  "after": {
+   "world": "Review studio",
+   "floor": 107,
+   "walkable": 0.839,
+   "reachable": 0.839,
+   "routes": [
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.13,
+     "walkway": 2
+    },
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.05,
+     "walkway": 3.25
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.02,
+     "walkway": 3.25
+    },
+    {
+     "target": "mirror",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.11,
+     "walkway": 3.25
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 2,
+   "roomy": 0.743,
+   "freedom": 0.972
+  }
+ },
+ {
+  "id": "template:nyc-skyscraper",
+  "before": {
+   "world": "NYC skyscraper",
+   "floor": 174,
+   "walkable": 0.755,
+   "reachable": 0.755,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 6
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 3,
+   "roomy": 0.595,
+   "freedom": 0.553
+  },
+  "after": {
+   "world": "NYC skyscraper",
+   "floor": 174,
+   "walkable": 0.755,
+   "reachable": 0.755,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 6
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 3,
+   "roomy": 0.595,
+   "freedom": 0.553
+  }
+ },
+ {
+  "id": "template:jungle-expedition",
+  "before": {
+   "world": "Jungle expedition",
+   "floor": 133,
+   "walkable": 0.841,
+   "reachable": 0.841,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.02,
+     "walkway": 1.91
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.91
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 7,
+     "detour": 1,
+     "walkway": 1.91
+    },
+    {
+     "target": "mirror",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.04,
+     "walkway": 1.91
+    }
+   ],
+   "stuckTotal": 7,
+   "unreached": 0,
+   "narrowest": 1.91,
+   "roomy": 0.665,
+   "freedom": 0.82
+  },
+  "after": {
+   "world": "Jungle expedition",
+   "floor": 133,
+   "walkable": 0.858,
+   "reachable": 0.858,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.04,
+     "walkway": 3.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "mirror",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.12,
+     "walkway": 2
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.703,
+   "freedom": 0.906
+  }
+ },
+ {
+  "id": "template:space-station",
+  "before": {
+   "world": "Space station",
+   "floor": 133,
+   "walkable": 0.813,
+   "reachable": 0.813,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.08,
+     "walkway": 3.83
+    },
+    {
+     "target": "science",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.03,
+     "walkway": 3.83
+    },
+    {
+     "target": "viewscreen",
+     "reached": true,
+     "stuck": 23,
+     "detour": 1.94,
+     "walkway": 1
+    }
+   ],
+   "stuckTotal": 23,
+   "unreached": 0,
+   "narrowest": 1,
+   "roomy": 0.656,
+   "freedom": 0.506
+  },
+  "after": {
+   "world": "Space station",
+   "floor": 174,
+   "walkable": 0.879,
+   "reachable": 0.879,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.13,
+     "walkway": 3.5
+    },
+    {
+     "target": "science",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.1,
+     "walkway": 3.5
+    },
+    {
+     "target": "viewscreen",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.17,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 1,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.716,
+   "freedom": 0.891
+  }
+ },
+ {
+  "id": "template:minimal-terminal-nook",
+  "before": {
+   "world": "Minimal terminal nook",
+   "floor": 44,
+   "walkable": 0.84,
+   "reachable": 0.84,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 6
+    },
+    {
+     "target": "nook-wall",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.3,
+     "walkway": 1.75
+    }
+   ],
+   "stuckTotal": 1,
+   "unreached": 0,
+   "narrowest": 1.75,
+   "roomy": 0.51,
+   "freedom": 0.765
+  },
+  "after": {
+   "world": "Minimal terminal nook",
+   "floor": 58,
+   "walkable": 0.879,
+   "reachable": 0.879,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    },
+    {
+     "target": "nook-wall",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.21,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 1,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.606,
+   "freedom": 0.851
+  }
+ },
+ {
+  "id": "template:open-campus",
+  "before": {
+   "world": "Open campus",
+   "floor": 4689,
+   "walkable": 0.959,
+   "reachable": 0.959,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 3,
+     "detour": 1.07,
+     "walkway": 1
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.1,
+     "walkway": 1
+    },
+    {
+     "target": "agents-codex",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.01,
+     "walkway": 1.5
+    },
+    {
+     "target": "agents-shell",
+     "reached": true,
+     "stuck": 5,
+     "detour": 1.23,
+     "walkway": 1.5
+    },
+    {
+     "target": "agents-wall",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.15,
+     "walkway": 1.5
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "research-1",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.14,
+     "walkway": 1.5
+    },
+    {
+     "target": "research-2",
+     "reached": true,
+     "stuck": 10,
+     "detour": 1.12,
+     "walkway": 1.5
+    },
+    {
+     "target": "research-3",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.08,
+     "walkway": 1.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.17,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 22,
+   "unreached": 0,
+   "narrowest": 1,
+   "roomy": 0.922,
+   "freedom": 0.533
+  },
+  "after": {
+   "world": "Open campus",
+   "floor": 4689,
+   "walkable": 0.961,
+   "reachable": 0.961,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 2,
+     "detour": 1.08,
+     "walkway": 1.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.12,
+     "walkway": 1.5
+    },
+    {
+     "target": "agents-codex",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.02,
+     "walkway": 1.5
+    },
+    {
+     "target": "agents-shell",
+     "reached": true,
+     "stuck": 7,
+     "detour": 1.22,
+     "walkway": 1.5
+    },
+    {
+     "target": "agents-wall",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.16,
+     "walkway": 1.5
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.13,
+     "walkway": 1.5
+    },
+    {
+     "target": "research-1",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.16,
+     "walkway": 1.5
+    },
+    {
+     "target": "research-2",
+     "reached": true,
+     "stuck": 2,
+     "detour": 1.13,
+     "walkway": 1.5
+    },
+    {
+     "target": "research-3",
+     "reached": true,
+     "stuck": 3,
+     "detour": 1.11,
+     "walkway": 1.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.17,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 17,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.926,
+   "freedom": 0.54
+  }
+ },
+ {
+  "id": "template:mission-control-xl",
+  "before": {
+   "world": "Mission control XL",
+   "floor": 529,
+   "walkable": 0.859,
+   "reachable": 0.859,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.16,
+     "walkway": 1.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.11,
+     "walkway": 1.5
+    },
+    {
+     "target": "console-3",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.23,
+     "walkway": 1.5
+    },
+    {
+     "target": "console-4",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.08,
+     "walkway": 1.5
+    },
+    {
+     "target": "console-5",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.14,
+     "walkway": 1.5
+    },
+    {
+     "target": "console-6",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.06,
+     "walkway": 3.5
+    },
+    {
+     "target": "console-7",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.12,
+     "walkway": 3.5
+    },
+    {
+     "target": "console-8",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.5
+    },
+    {
+     "target": "console-9",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.08,
+     "walkway": 3.5
+    },
+    {
+     "target": "console-10",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.03,
+     "walkway": 3.5
+    },
+    {
+     "target": "main-wall",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.09,
+     "walkway": 3.5
+    },
+    {
+     "target": "ops-wall",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.07,
+     "walkway": 3.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.11,
+     "walkway": 4
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.09,
+     "walkway": 3.5
+    }
+   ],
+   "stuckTotal": 5,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.779,
+   "freedom": 0.764
+  },
+  "after": {
+   "world": "Mission control XL",
+   "floor": 566,
+   "walkable": 0.876,
+   "reachable": 0.876,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.16,
+     "walkway": 1.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.17,
+     "walkway": 1.5
+    },
+    {
+     "target": "console-3",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.08,
+     "walkway": 1.5
+    },
+    {
+     "target": "console-4",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.06,
+     "walkway": 1.5
+    },
+    {
+     "target": "console-5",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.16,
+     "walkway": 1.5
+    },
+    {
+     "target": "console-6",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.07,
+     "walkway": 3
+    },
+    {
+     "target": "console-7",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.12,
+     "walkway": 3.5
+    },
+    {
+     "target": "console-8",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.11,
+     "walkway": 3.5
+    },
+    {
+     "target": "console-9",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.08,
+     "walkway": 3.5
+    },
+    {
+     "target": "console-10",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.1,
+     "walkway": 3.5
+    },
+    {
+     "target": "main-wall",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.14,
+     "walkway": 1.5
+    },
+    {
+     "target": "ops-wall",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.15,
+     "walkway": 1.5
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 4.5
+    }
+   ],
+   "stuckTotal": 3,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.798,
+   "freedom": 0.876
+  }
+ },
+ {
+  "id": "onboarding:research",
+  "before": {
+   "world": "Research lab",
+   "floor": 120,
+   "walkable": 0.781,
+   "reachable": 0.781,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.11,
+     "walkway": 3.25
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.07,
+     "walkway": 3.25
+    },
+    {
+     "target": "monitor-wall",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.1,
+     "walkway": 1
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.07,
+     "walkway": 1
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.03,
+     "walkway": 3.25
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 1,
+   "roomy": 0.564,
+   "freedom": 0.82
+  },
+  "after": {
+   "world": "Research lab",
+   "floor": 173,
+   "walkable": 0.872,
+   "reachable": 0.872,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.08,
+     "walkway": 3.25
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.08,
+     "walkway": 3.25
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.04,
+     "walkway": 3.25
+    },
+    {
+     "target": "monitor-wall",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.75
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.91
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 1.75,
+   "roomy": 0.718,
+   "freedom": 0.863
+  }
+ },
+ {
+  "id": "onboarding:team",
+  "before": {
+   "world": "Agent team",
+   "floor": 120,
+   "walkable": 0.781,
+   "reachable": 0.781,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.11,
+     "walkway": 3.25
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.07,
+     "walkway": 3.25
+    },
+    {
+     "target": "monitor-wall",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.1,
+     "walkway": 1
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.07,
+     "walkway": 1
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.03,
+     "walkway": 3.25
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 1,
+   "roomy": 0.564,
+   "freedom": 0.82
+  },
+  "after": {
+   "world": "Agent team",
+   "floor": 173,
+   "walkable": 0.872,
+   "reachable": 0.872,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.08,
+     "walkway": 3.25
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.08,
+     "walkway": 3.25
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.04,
+     "walkway": 3.25
+    },
+    {
+     "target": "monitor-wall",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.75
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.91
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 1.75,
+   "roomy": 0.718,
+   "freedom": 0.863
+  }
+ },
+ {
+  "id": "onboarding:solo",
+  "before": {
+   "world": "Cosy space station",
+   "floor": 91,
+   "walkable": 0.906,
+   "reachable": 0.906,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.21,
+     "walkway": 2.75
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.02,
+     "walkway": 3.25
+    }
+   ],
+   "stuckTotal": 1,
+   "unreached": 0,
+   "narrowest": 2.75,
+   "roomy": 0.685,
+   "freedom": 0.858
+  },
+  "after": {
+   "world": "Cosy space station",
+   "floor": 91,
+   "walkable": 0.916,
+   "reachable": 0.916,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.21,
+     "walkway": 1.5
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.1,
+     "walkway": 2.25
+    }
+   ],
+   "stuckTotal": 1,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.714,
+   "freedom": 0.894
+  }
+ },
+ {
+  "id": "onboarding:jungle",
+  "before": {
+   "world": "Prehistoric jungle studio",
+   "floor": 91,
+   "walkable": 0.811,
+   "reachable": 0.811,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.05,
+     "walkway": 3
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.02,
+     "walkway": 3.25
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.577,
+   "freedom": 0.711
+  },
+  "after": {
+   "world": "Prehistoric jungle studio",
+   "floor": 107,
+   "walkable": 0.847,
+   "reachable": 0.847,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.05,
+     "walkway": 3.25
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.13,
+     "walkway": 2
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.656,
+   "freedom": 0.881
+  }
+ },
+ {
+  "id": "onboarding:ops",
+  "before": {
+   "world": "Mission control in orbit",
+   "floor": 129,
+   "walkable": 0.758,
+   "reachable": 0.758,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1,
+     "walkway": 1
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1,
+     "walkway": 1
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.06,
+     "walkway": 4
+    },
+    {
+     "target": "desk-4",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 4
+    },
+    {
+     "target": "monitor-wall",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.07,
+     "walkway": 1.5
+    },
+    {
+     "target": "monitor-wall-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.25
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 2,
+     "detour": 1.05,
+     "walkway": 1.25
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 4
+    }
+   ],
+   "stuckTotal": 5,
+   "unreached": 0,
+   "narrowest": 1,
+   "roomy": 0.519,
+   "freedom": 0.709
+  },
+  "after": {
+   "world": "Mission control in orbit",
+   "floor": 276,
+   "walkable": 0.896,
+   "reachable": 0.896,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.01,
+     "walkway": 1.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.05,
+     "walkway": 3.5
+    },
+    {
+     "target": "desk-4",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.5
+    },
+    {
+     "target": "monitor-wall",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.04,
+     "walkway": 1.91
+    },
+    {
+     "target": "monitor-wall-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 2,
+     "detour": 1.03,
+     "walkway": 1.91
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.14,
+     "walkway": 2.25
+    }
+   ],
+   "stuckTotal": 5,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.778,
+   "freedom": 0.886
+  }
+ },
+ {
+  "id": "onboarding:skyline",
+  "before": {
+   "world": "Skyline penthouse",
+   "floor": 174,
+   "walkable": 0.74,
+   "reachable": 0.74,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 6
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 2.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.03,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.564,
+   "freedom": 0.53
+  },
+  "after": {
+   "world": "Skyline penthouse",
+   "floor": 174,
+   "walkable": 0.734,
+   "reachable": 0.734,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 6
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 2.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.559,
+   "freedom": 0.505
+  }
+ },
+ {
+  "id": "onboarding:classic",
+  "before": {
+   "world": "Classic room",
+   "floor": 91,
+   "walkable": 0.807,
+   "reachable": 0.807,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.05,
+     "walkway": 3
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "mirror",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.07,
+     "walkway": 2
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.02,
+     "walkway": 3.25
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.576,
+   "freedom": 0.71
+  },
+  "after": {
+   "world": "Classic room",
+   "floor": 107,
+   "walkable": 0.852,
+   "reachable": 0.852,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.05,
+     "walkway": 3.25
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 3.25
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "mirror",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.13,
+     "walkway": 2
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.12,
+     "walkway": 3.21
+    }
+   ],
+   "stuckTotal": 0,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.653,
+   "freedom": 0.853
+  }
+ },
+ {
+  "id": "onboarding:12-desks",
+  "before": {
+   "world": "Team floor",
+   "floor": 2700,
+   "walkable": 0.929,
+   "reachable": 0.929,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 8,
+     "detour": 1.23,
+     "walkway": 1
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 3,
+     "detour": 1.16,
+     "walkway": 1
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 6,
+     "detour": 1.14,
+     "walkway": 1
+    },
+    {
+     "target": "desk-4",
+     "reached": true,
+     "stuck": 8,
+     "detour": 1.3,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-5",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.05,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-6",
+     "reached": true,
+     "stuck": 7,
+     "detour": 1.16,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-7",
+     "reached": true,
+     "stuck": 8,
+     "detour": 1.44,
+     "walkway": 1
+    },
+    {
+     "target": "desk-8",
+     "reached": true,
+     "stuck": 10,
+     "detour": 1.27,
+     "walkway": 1
+    },
+    {
+     "target": "desk-9",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.18,
+     "walkway": 1
+    },
+    {
+     "target": "desk-10",
+     "reached": true,
+     "stuck": 10,
+     "detour": 1.44,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-11",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.17,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-12",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.15,
+     "walkway": 1.5
+    },
+    {
+     "target": "monitor-wall",
+     "reached": true,
+     "stuck": 9,
+     "detour": 1.23,
+     "walkway": 1.5
+    },
+    {
+     "target": "monitor-wall-2",
+     "reached": true,
+     "stuck": 11,
+     "detour": 1.13,
+     "walkway": 1.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 11,
+     "detour": 1.13,
+     "walkway": 1.5
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 11,
+     "detour": 1.18,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 102,
+   "unreached": 0,
+   "narrowest": 1,
+   "roomy": 0.884,
+   "freedom": 0.668
+  },
+  "after": {
+   "world": "Team floor",
+   "floor": 1862,
+   "walkable": 0.9,
+   "reachable": 0.9,
+   "routes": [
+    {
+     "target": "terminal",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "terminal-2",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-3",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-4",
+     "reached": true,
+     "stuck": 3,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-5",
+     "reached": true,
+     "stuck": 3,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-6",
+     "reached": true,
+     "stuck": 9,
+     "detour": 1.01,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-7",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.05,
+     "walkway": 2.62
+    },
+    {
+     "target": "desk-8",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.01,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-9",
+     "reached": true,
+     "stuck": 4,
+     "detour": 1,
+     "walkway": 2.5
+    },
+    {
+     "target": "desk-10",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "desk-11",
+     "reached": true,
+     "stuck": 0,
+     "detour": 1.08,
+     "walkway": 2.5
+    },
+    {
+     "target": "desk-12",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.04,
+     "walkway": 2.5
+    },
+    {
+     "target": "monitor-wall",
+     "reached": true,
+     "stuck": 3,
+     "detour": 1,
+     "walkway": 1.5
+    },
+    {
+     "target": "monitor-wall-2",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.02,
+     "walkway": 1.5
+    },
+    {
+     "target": "web",
+     "reached": true,
+     "stuck": 1,
+     "detour": 1.06,
+     "walkway": 1.5
+    },
+    {
+     "target": "code",
+     "reached": true,
+     "stuck": 3,
+     "detour": 1,
+     "walkway": 1.5
+    }
+   ],
+   "stuckTotal": 28,
+   "unreached": 0,
+   "narrowest": 1.5,
+   "roomy": 0.843,
+   "freedom": 0.707
+  }
+ }
+]

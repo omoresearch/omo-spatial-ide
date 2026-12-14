@@ -28,16 +28,20 @@ export const POLL_MS = 200;
 export const RETRY_MS = 1500;
 /** Idle interval for the pane clipboard-write check (it is also checked on every new frame). */
 const CLIPBOARD_CHECK_MS = 1000;
-export const AGENT_KINDS: AgentKind[] = ['shell', 'hermes', 'claude', 'codex'];
-export const AGENT_LABELS: Record<AgentKind, string> = { shell: 'Shell', hermes: 'Hermes', claude: 'Claude Code', codex: 'Codex' };
+export const AGENT_KINDS: AgentKind[] = ['shell', 'hermes', 'claude', 'codex', 'dsh']; // w2:agents
+export const AGENT_LABELS: Record<AgentKind, string> = { shell: 'Shell', hermes: 'Hermes', claude: 'Claude Code', codex: 'Codex', dsh: 'dsh' }; // w2:agents
 export const WORKSPACE_NAME_MAX = 40;
+/** w2:agents: what a dsh start confirmation adds. */
+export const DSH_START_NOTE = 'dsh has no terminal screen of its own: this tab runs “dsh web” on a private loopback port, and you open it on the web wall. It uses the model account set up in dsh and may use API credits. Needs Node 24.9 or newer.';
 /** Same limit the bridge enforces; checked here too so a refused paste never leaves the browser. */
 export const PASTE_LIMIT_BYTES = 256 * 1024;
 export interface CopyRange { x1: number; y1: number; x2: number; y2: number; unit?: 'char' | 'word' | 'line' }
 
 export interface StationBinding { stationId: string; projectUri: string; name: string }
 export type RuntimePhase = 'idle' | 'checking' | 'unavailable' | 'opening' | 'attaching' | 'live' | 'reconnecting' | 'interrupted' | 'error';
-export interface PendingAction { type: 'new' | 'close' | 'revive' | 'deleteWorkspace' | 'deleteWorkspaceBusy' | 'resume' | 'clearHistory' | 'recipe'; kind?: AgentKind; tabId?: string; workspaceId?: string; recipe?: StationRecipe; message: string; confirmLabel: string }
+export interface PendingAction { type: 'new' | 'close' | 'revive' | 'deleteWorkspace' | 'deleteWorkspaceBusy' | 'resume' | 'clearHistory' | 'recipe'; kind?: AgentKind; tabId?: string; workspaceId?: string; recipe?: StationRecipe; message: string; confirmLabel: string;
+    /** w2:runtime — the station's own StationConfig tabs (world setup). Allowed on a locked station; still needs the one confirmation. */
+    setup?: boolean }
 export interface RuntimeConsoleState {
     phase: RuntimePhase;
     statusText: string;
@@ -84,8 +88,14 @@ export interface RuntimeConsoleOptions {
     onChange: (state: RuntimeConsoleState) => void;
     onMirrorFrame?: (frame: RuntimeFrame | undefined) => void;
     onMirrorError?: (message: string) => void;
+    /** w2:runtime — StationConfig.profile from the world. Used when this browser has no profile choice yet; must exist on the host. */
+    preferredProfile?: () => string | undefined;
     pollMs?: number;
     retryMs?: number;
+    /** w3:perf — live poll interval for this desk (desk-activity budget). Read before every poll; falls back to pollMs. */
+    pollInterval?: () => number;
+    /** w3:perf — clock for the poll budget (tests). */
+    now?: () => number;
 }
 
 const message = (error: unknown): string => error instanceof Error ? error.message : String(error);
@@ -96,7 +106,8 @@ const TASK_UNSAFE_CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009
 const RESUME_NOTE: Record<AgentKind, string> = {
     shell: '', hermes: 'It resumes this tab’s own Hermes conversation.',
     claude: 'Claude Code resumes this tab’s saved session when there is one.',
-    codex: 'Codex starts a fresh session: an earlier Codex conversation is not resumed.'
+    codex: 'Codex starts a fresh session: an earlier Codex conversation is not resumed.',
+    dsh: 'dsh has no terminal session to resume. Revive the tab to start dsh web again.' // w2:agents
 };
 function utf8Bytes(text: string): number {
     let n = 0;
@@ -143,7 +154,8 @@ export function launchersLastFirst(options: LauncherOption[], last = readLastTab
 }
 
 export function launcherOptions(host: HostStatus | undefined): LauncherOption[] {
-    return AGENT_KINDS.map(kind => {
+    // w2:agents: dsh is optional: offered only when this computer reports it installed.
+    return AGENT_KINDS.filter(kind => kind !== 'dsh' || !!host?.agents.some(a => a.kind === 'dsh')).map(kind => {
         const label = AGENT_LABELS[kind];
         if (!host) return { kind, label, available: false, reason: 'Checking this computer…' };
         if (!host.tmux) return { kind, label, available: false, reason: `tmux is required for tabs that keep running. ${host.detail}`.trim() };
@@ -219,7 +231,7 @@ function validClipboardNotification(value: unknown, viewId: string): { text: str
 }
 
 function describeTab(tab: SessionTab): string {
-    if (tab.state === 'interrupted') return `${tab.name} was interrupted${tab.detail ? ` (${tab.detail})` : ''}. Revive it from the console strip when you are ready.`;
+    if (tab.state === 'interrupted') return `${tab.name} was interrupted${tab.detail ? ` (${tab.detail})` : ''}. ${tab.kind !== 'shell' ? ' Press Resume on the desk bar to start it again' + (tab.kind === 'claude' ? ' with its history.' : '.') : ' Revive it from the console strip when you are ready.'}`;
     if (tab.state === 'exited') return `${tab.name} has exited${tab.detail ? ` (${tab.detail})` : ''}.`;
     if (tab.state === 'sleeping') return `${tab.name} is asleep. It resumes when shown.`;
     return `Live · ${tab.name}${tab.busy ? ' · Process active' : ''}`;
@@ -249,13 +261,15 @@ export class RuntimeConsoleController {
     private sentSize?: { viewId: string; cols: number; rows: number };
     private resizing: Promise<void> = Promise.resolve();
     private timer: unknown;
+    /** w3:perf — the pending timer is the next live poll: when it was planned and with which interval. */
+    private pollWait?: { epoch: number; gen: number; at: number; ms: number };
     private disposed = false;
     private current: RuntimeConsoleState = RuntimeConsoleController.initial();
 
     constructor(options: RuntimeConsoleOptions) { this.options = options; this.service = options.service; }
 
     static initial(): RuntimeConsoleState {
-        return { phase: 'idle', statusText: 'Walk up and click this screen.', notice: '', error: '', profile: '', lines: [], sequence: 0, acting: false, unreadBells: 0 };
+        return { phase: 'idle', statusText: 'Click to use this desk.' /* world-ui */, notice: '', error: '', profile: '', lines: [], sequence: 0, acting: false, unreadBells: 0 };
     }
     get state(): RuntimeConsoleState { return this.current; }
     get launchers(): LauncherOption[] { return launcherOptions(this.current.host); }
@@ -329,11 +343,32 @@ export class RuntimeConsoleController {
         try { this.options.storage?.setItem(bindingKey(this.binding), JSON.stringify({ workspaceId: this.current.workspace.id, tabId: this.current.activeTabId })); } catch { /* storage is optional; the backend binding is still stable */ }
     }
 
-    private clearTimer(): void { if (this.timer !== undefined) { this.options.cancel(this.timer); this.timer = undefined; } }
+    private clearTimer(): void { this.pollWait = undefined; if (this.timer !== undefined) { this.options.cancel(this.timer); this.timer = undefined; } }
     private later(fn: () => void, ms: number): void {
         this.clearTimer();
         const epoch = this.epoch; const gen = this.viewGen;
-        this.timer = this.options.schedule(() => { this.timer = undefined; if (epoch === this.epoch && gen === this.viewGen && !this.disposed) fn(); }, ms);
+        this.timer = this.options.schedule(() => { this.timer = undefined; this.pollWait = undefined; if (epoch === this.epoch && gen === this.viewGen && !this.disposed) fn(); }, ms);
+    }
+    // ---- w3:perf — poll budget: far desks poll slowly, the active desk at POLL_MS. Input never waits for a poll. ----
+    private pollInterval(): number {
+        const ms = this.options.pollInterval?.();
+        return typeof ms === 'number' && Number.isFinite(ms) && ms >= 0 ? ms : this.options.pollMs ?? POLL_MS;
+    }
+    private nowMs(): number { return this.options.now?.() ?? Date.now(); }
+    private schedulePoll(epoch: number, gen: number, delay: number, at = this.nowMs(), ms = delay): void {
+        this.later(() => void this.pollOnce(epoch, gen), delay);
+        this.pollWait = { epoch, gen, at, ms };
+    }
+    /**
+     * The desk's budget changed. A faster budget pulls the pending poll forward (a desk you turn to
+     * refreshes at once); a slower one applies from the next poll, so nothing already due is delayed.
+     */
+    pollIntervalChanged(): void {
+        const wait = this.pollWait;
+        if (this.disposed || !wait || this.timer === undefined || wait.epoch !== this.epoch || wait.gen !== this.viewGen) return;
+        const ms = this.pollInterval();
+        if (ms >= wait.ms) return;
+        this.schedulePoll(wait.epoch, wait.gen, Math.max(0, wait.at + ms - this.nowMs()), wait.at, ms);
     }
     private clearMirrorTimer(): void { if (this.mirrorTimer !== undefined) { this.options.cancel(this.mirrorTimer); this.mirrorTimer = undefined; } }
     private releaseMirror(notify = true): void {
@@ -452,7 +487,9 @@ export class RuntimeConsoleController {
         }
         this.set({ host, phase: 'opening', statusText: 'Opening this room’s terminal workspace…' });
         let workspace: SessionWorkspace;
-        try { workspace = await this.service.openWorkspace({ stationId: binding.stationId, projectUri: binding.projectUri, name: binding.name }); } catch (error) {
+        const preferred = this.options.preferredProfile?.(); // w2:runtime
+        const createProfile = !this.current.profile && preferred && host.profiles.includes(preferred) ? preferred : undefined;
+        try { workspace = await this.service.openWorkspace({ stationId: binding.stationId, projectUri: binding.projectUri, name: binding.name, ...(createProfile ? { profile: createProfile } : {}) }); } catch (error) {
             if (epoch !== this.epoch) return;
             this.set({ phase: 'error', error: `Could not open the terminal workspace: ${message(error)}`, statusText: 'Not connected. Click the monitor to try again.' });
             return;
@@ -461,6 +498,7 @@ export class RuntimeConsoleController {
         const tabs = workspace.tabs;
         const active = tabs.find(t => t.id === preferredTab) ?? tabs.find(t => t.state === 'running') ?? tabs[0];
         const profile = host.profiles.includes(this.current.profile) ? this.current.profile
+            : createProfile ? createProfile // w2:runtime
             : host.profiles.includes(workspace.profile) ? workspace.profile : host.profiles[0] ?? '';
         this.set({ workspace, activeTabId: active?.id, profile });
         this.store();
@@ -559,7 +597,7 @@ export class RuntimeConsoleController {
             if (epoch !== this.epoch || gen !== this.viewGen || this.disposed) return;
             if (copy) this.set({ pendingClipboard: copy });
         }
-        this.later(() => void this.pollOnce(epoch, gen), this.options.pollMs ?? POLL_MS);
+        this.schedulePoll(epoch, gen, this.pollInterval()); // w3:perf
     }
 
     /** The grid this desk's view is asked to have. */
@@ -592,13 +630,15 @@ export class RuntimeConsoleController {
     acknowledgePendingClipboard(notice: string): void { this.set({ pendingClipboard: undefined, notice, error: '' }); }
 
     /** Saving a recipe is browser state only. Applying it has one explicit launch confirmation. */
-    requestRecipeApply(recipe: StationRecipe): void {
+    requestRecipeApply(recipe: StationRecipe, opts?: { setup?: boolean }): void {
         const workspace = this.current.workspace;
         if (!workspace || this.current.acting || !recipe || !recipe.tabs.length) return;
-        if (this.current.stationLocked) { this.set({ pending: undefined, notice: '', error: 'This desk is locked, so the recipe was not applied. Unlock it in Station recipes first.' }); return; }
+        const setup = !!opts?.setup; // w2:runtime
+        if (this.current.stationLocked && !setup) { this.set({ pending: undefined, notice: '', error: 'This desk is locked, so the recipe was not applied. Unlock it in Station recipes first.' }); return; }
         const kinds = recipe.tabs.map(tab => tab.kind === 'shell' ? 'Shell' : tab.kind === 'hermes' ? 'Hermes' : tab.kind === 'claude' ? 'Claude Code' : 'Codex').join(', ');
-        this.set({ error: '', notice: '', pending: { type: 'recipe', recipe, confirmLabel: 'Start recipe tabs',
-            message: `Apply “${recipe.name}” to ${workspace.name}? It will save profile “${recipe.profile}” and start exactly these requested tabs: ${kinds}. Nothing launches until you confirm.` } });
+        this.set({ error: '', notice: '', pending: { type: 'recipe', recipe, setup, confirmLabel: setup ? 'Start station tabs' : 'Start recipe tabs',
+            message: setup ? `Set up ${workspace.name} as this station is configured? It will use profile “${recipe.profile}” and start exactly these tabs: ${kinds}. Nothing launches until you confirm; Cancel keeps just the shell.`
+                : `Apply “${recipe.name}” to ${workspace.name}? It will save profile “${recipe.profile}” and start exactly these requested tabs: ${kinds}. Nothing launches until you confirm.` } });
     }
 
     async sendInput(data: string): Promise<void> {
@@ -667,8 +707,9 @@ export class RuntimeConsoleController {
         }
         if (kind === 'shell') { await this.run({ type: 'new', kind, message: '', confirmLabel: '' }); return; }
         const profile = kind === 'hermes' ? ` with profile “${this.current.profile}”` : '';
+        const extra = kind === 'dsh' ? ` ${DSH_START_NOTE}` : ''; // w2:agents
         this.set({ error: '', notice: '', pending: { type: 'new', kind, confirmLabel: `Start ${option.label}`,
-            message: `Start ${option.label}${profile} in a new tab? It runs on this computer under your own account and may use your plan or API credits. It keeps running when you walk away.` } });
+            message: `Start ${option.label}${profile} in a new tab? It runs on this computer under your own account and may use your plan or API credits. It keeps running when you walk away.${extra}` } });
     }
     /** Station Lock flag from the widget. Changing it never touches a tab. */
     setStationLocked(locked: boolean): void { if (!!this.current.stationLocked !== locked) this.set({ stationLocked: locked }); }
@@ -688,13 +729,13 @@ export class RuntimeConsoleController {
             if (!option.available) { this.set({ error: `${option.label} is not available: ${option.reason}${option.installHint ? ` Install: ${option.installHint}` : ''}` }); return; }
         }
         this.set({ error: '', notice: '', pending: { type: 'revive', tabId, confirmLabel: `Revive ${tab.name}`,
-            message: `Start “${tab.name}” (${AGENT_LABELS[tab.kind]}) again? Commands that were running are not re-run.` } });
+            message: `Start “${tab.name}” (${AGENT_LABELS[tab.kind]}) again?${tab.kind === 'claude' ? ' It opens this tab’s conversation with its history.' : tab.kind === 'hermes' ? ' It resumes this tab’s own Hermes conversation.' : ''} Commands that were running are not re-run.` } });
     }
     cancelPending(): void { this.set({ pending: undefined }); }
     async confirmPending(): Promise<void> {
         const pending = this.current.pending;
         if (!pending || this.current.acting) return;
-        if (this.current.stationLocked && (pending.type === 'close' || pending.type === 'recipe')) { this.set({ pending: undefined, error: 'This desk is locked. Nothing was changed.' }); return; }
+        if (this.current.stationLocked && (pending.type === 'close' || (pending.type === 'recipe' && !pending.setup))) { this.set({ pending: undefined, error: 'This desk is locked. Nothing was changed.' }); return; }
         if (EXTRA_ACTIONS.includes(pending.type)) await this.runExtra(pending);
         else await this.run(pending);
     }

@@ -1,0 +1,16 @@
+[12:26:54] open http://127.0.0.1:3290
+{"gpu":"ANGLE (AMD, ANGLE Metal Renderer: AMD Radeon Pro 5500M, Unspecified Version)"}
+[12:27:29] measure penthouse
+{"scene":"penthouse","walkFps":60.4,"stillFps":60.2,"triangles":735972}
+[12:27:35] open http://127.0.0.1:3290
+[12:27:47] measure station-before
+{"scene":"station-before","walkFps":60.4,"stillFps":60.1,"triangles":15652}
+[12:28:00] measure station-after
+{"scene":"station-after","walkFps":60.2,"stillFps":60.2,"triangles":6254}
+[12:28:06] open http://127.0.0.1:3290
+[12:31:09] gave up waiting for document.querySelector('[data-testid="create-room"]') || (document.querySelector
+[12:34:09] gave up waiting for document.querySelector('canvas[data-testid="omo-world-canvas"]') && document.que
+[12:34:25] measure floor-library
+{"scene":"floor-library","walkFps":60.4,"stillFps":60.2,"triangles":170842}
+[12:34:40] measure floor-studio
+{"scene":"floor-studio","walkFps":60.1,"stillFps":60.3,"triangles":188222}

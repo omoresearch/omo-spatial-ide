@@ -8,22 +8,60 @@ import { OmoWebService, OMO_WEB_PATH } from '../common/web-runtime-protocol';
 import { OmoPresenceService, OMO_PRESENCE_PATH } from '../common/presence-protocol';
 import { GitReviewService, OMO_GIT_REVIEW_PATH } from '../common/git-review-protocol';
 import { TaskWorkspaceService, OMO_TASK_WORKSPACE_PATH } from '../common/task-workspace-protocol';
+import { OmoVoiceSettingsService, OMO_VOICE_SETTINGS_PATH } from '../common/voice-settings-protocol'; // w2:voice
+import { AgentSignalsService, OMO_AGENT_SIGNALS_PATH } from '../common/agent-signals-protocol'; // w2:agents
 import { OmoWorldWidget } from './omo-world-widget';
 import { OmoWorldContribution } from './omo-world-contribution';
 import { OmoImmersiveService } from './immersive-service';
+import { WorldAdminService, OMO_WORLD_ADMIN_PATH } from '../common/world-admin-protocol'; // w2:admin
+import { MindImportService, OMO_MIND_IMPORT_PATH } from '../common/mind-import-protocol'; // promise:onboarding
+import { OmoPagesService, OMO_PAGES_PATH } from '../common/omo-pages-protocol'; // promise-agent
 import '../../src/browser/omo-world.css';
 import '../../src/browser/git-review.css';
+import { OmoRemoteRoomService, OMO_REMOTE_ROOM_PATH } from '../common/remote-room-protocol'; // w2:mp-client
+import { OmoLocalPresenceService, RoutedPresenceService } from './remote-room-controller'; // w2:mp-client
+import '../../src/browser/remote-room.css'; // w2:mp-client
+// --- ide-home: start in your project, seated at a familiar IDE layout ---
+import { OmoHomeService, OMO_HOME_PATH } from '../common/home-protocol';
+import { WorkspaceTrustService } from '@theia/workspace/lib/browser/workspace-trust-service';
+import { OmoWorkspaceTrustService } from './home-trust';
+import { OmoSeatService } from './seat-service';
+import { OmoClaudeLauncher, OmoClaudePanel } from './claude-panel';
+import { OmoHomeContribution } from './home-contribution';
+import { CommandContribution } from '@theia/core/lib/common/command';
+import { MenuContribution } from '@theia/core/lib/common/menu';
+import { KeybindingContribution } from '@theia/core/lib/browser/keybinding';
+import '../../src/browser/claude-panel.css';
 
-export default new ContainerModule(bind => {
+export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(OmoRuntimeService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoRuntimeService>(ctx.container, OMO_RUNTIME_PATH)).inSingletonScope();
     bind(OmoWebService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoWebService>(ctx.container, OMO_WEB_PATH)).inSingletonScope();
-    bind(OmoPresenceService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoPresenceService>(ctx.container, OMO_PRESENCE_PATH)).inSingletonScope();
+    // w2:mp-client: OmoPresenceService is now the ROUTED service (local room-presence or remote room), so
+    // PresenceController, VoiceHub, HudHub, chat and avatars work unchanged for both kinds of room.
+    bind(OmoLocalPresenceService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoPresenceService>(ctx.container, OMO_PRESENCE_PATH)).inSingletonScope();
+    bind(OmoRemoteRoomService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoRemoteRoomService>(ctx.container, OMO_REMOTE_ROOM_PATH)).inSingletonScope();
+    bind(RoutedPresenceService).toDynamicValue(ctx => new RoutedPresenceService(ctx.container.get<OmoPresenceService>(OmoLocalPresenceService), ctx.container.get<OmoRemoteRoomService>(OmoRemoteRoomService))).inSingletonScope();
+    bind(OmoPresenceService).toService(RoutedPresenceService);
     bind(GitReviewService).toDynamicValue(ctx=>ServiceConnectionProvider.createProxy<GitReviewService>(ctx.container,OMO_GIT_REVIEW_PATH)).inSingletonScope();
     bind(TaskWorkspaceService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<TaskWorkspaceService>(ctx.container, OMO_TASK_WORKSPACE_PATH)).inSingletonScope();
+    bind(OmoVoiceSettingsService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoVoiceSettingsService>(ctx.container, OMO_VOICE_SETTINGS_PATH)).inSingletonScope(); // w2:voice
+    bind(AgentSignalsService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<AgentSignalsService>(ctx.container, OMO_AGENT_SIGNALS_PATH)).inSingletonScope(); // w2:agents
     bind(OmoImmersiveService).toSelf().inSingletonScope(); // omo immersive lane
+    bind(WorldAdminService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<WorldAdminService>(ctx.container, OMO_WORLD_ADMIN_PATH)).inSingletonScope(); // w2:admin
+    bind(MindImportService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<MindImportService>(ctx.container, OMO_MIND_IMPORT_PATH)).inSingletonScope(); // promise:onboarding
+    bind(OmoPagesService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoPagesService>(ctx.container, OMO_PAGES_PATH)).inSingletonScope(); // promise-agent
     bind(OmoWorldWidget).toSelf();
     bind(WidgetFactory).toDynamicValue(context => ({ id: OmoWorldWidget.ID,
         createWidget: () => context.container.get(OmoWorldWidget) })).inSingletonScope();
     bindViewContribution(bind, OmoWorldContribution);
+    // ide-home
+    bind(OmoHomeService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoHomeService>(ctx.container, OMO_HOME_PATH)).inSingletonScope();
+    rebind(WorkspaceTrustService).to(OmoWorkspaceTrustService).inSingletonScope();
+    bind(OmoSeatService).toSelf().inSingletonScope();
+    bind(OmoClaudeLauncher).toSelf().inSingletonScope();
+    bind(WidgetFactory).toDynamicValue(ctx => ({ id: OmoClaudeLauncher.ID, createWidget: () => ctx.container.get(OmoClaudeLauncher) })).inSingletonScope();
+    bind(OmoClaudePanel).toSelf().inSingletonScope();
+    bind(OmoHomeContribution).toSelf().inSingletonScope();
+    for (const id of [CommandContribution, KeybindingContribution, MenuContribution, FrontendApplicationContribution]) bind(id).toService(OmoHomeContribution);
     bind(FrontendApplicationContribution).toService(OmoWorldContribution);
 });

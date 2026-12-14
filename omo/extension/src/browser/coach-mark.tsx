@@ -14,7 +14,7 @@ interface CoachStep { title: string; body: string; keys: string[]; icon: IconNam
 export const COACH_STEPS: readonly CoachStep[] = [
     { title: 'Walk around', body: 'Use W A S D to walk. Drag to look.', keys: ['W', 'A', 'S', 'D'], icon: 'walk' },
     { title: 'Use a screen', body: 'Click a desk screen to attach to it. Your keys go to that terminal.', keys: ['Click'], icon: 'monitor' },
-    { title: 'Full screen and back', body: 'Press F for full screen. Esc goes back, one step at a time. F1 shows every key.', keys: ['F', 'Esc'], icon: 'maximize' },
+    { title: 'Full screen and back', body: 'Press F for full screen. Ctrl+Shift+L goes back, one step at a time; Esc stays with the program. F1 shows every key.', keys: ['F', 'Ctrl+Shift+L'], icon: 'maximize' },
     { title: 'Immersive world', body: 'Press G and the room fills the whole window. Press G again to bring the panels back.', keys: ['G'], icon: 'expand' },
 ];
 

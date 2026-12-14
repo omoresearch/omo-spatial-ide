@@ -1,0 +1,18 @@
+[11:03:04] open http://127.0.0.1:3290
+{"gpu":"ANGLE (AMD, ANGLE Metal Renderer: AMD Radeon Pro 5500M, Unspecified Version)"}
+[11:03:48] measure penthouse
+{"scene":"penthouse","walkFps":60.3,"stillFps":60.2,"triangles":0}
+[11:03:54] open http://127.0.0.1:3290
+[11:04:02] measure station-before
+{"scene":"station-before","walkFps":60.3,"stillFps":60.2,"triangles":0}
+[11:04:14] measure station-after
+{"scene":"station-after","walkFps":60.2,"stillFps":60.3,"triangles":0}
+[11:04:20] open http://127.0.0.1:3290
+[11:07:23] gave up waiting for document.querySelector('[data-testid="create-room"]') || (document.querySelector
+[11:10:24] gave up waiting for document.querySelector('canvas[data-testid="omo-world-canvas"]') && document.que
+[11:10:57] gave up waiting for document.querySelectorAll('[data-testid="floor-rail-item"]').length===4
+[11:13:57] gave up waiting for (JSON.parse(document.querySelector('canvas[data-testid="omo-world-canvas"]').dat
+Error: TypeError: Cannot read properties of null (reading 'click')
+    at <anonymous>:1:86
+    at Object.evaluate (/private/tmp/omo-cft/space-fps-cdp.cjs:27:39)
+    at async /private/tmp/omo-cft/space-fps-cdp.cjs:88:9

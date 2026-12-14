@@ -16,7 +16,7 @@ async function openWorld(tag, viewport = { width: 1440, height: 960 }) {
         args: ['--no-sandbox', '--enable-unsafe-swiftshader', '--disable-dev-shm-usage'], defaultViewport: viewport });
     const page = await browser.newPage();
     // Classic dock flows; focus mode is covered by its own check.
-    await page.evaluateOnNewDocument(() => { try { localStorage.setItem('omo.focus.clickAttach', 'false'); localStorage.setItem('omo.coach.v1', 'seen'); } catch {} });
+    await page.evaluateOnNewDocument(() => { try { localStorage.setItem('omo.focus.clickAttach', 'false'); localStorage.setItem('omo.coach.v1', 'seen'); localStorage.setItem('omo.home', 'off') /* ide-home: legacy flows start in the old onboarding */; localStorage.setItem('omo.escLeaves', '1') /* r3: legacy flows leave a desk with Esc */; localStorage.setItem('omo.immersive', '0'); localStorage.setItem('omo.starter', 'classic') /* world-ui: legacy checks use the IDE chrome */; localStorage.setItem('omo.deskLabel.idleHide', '0') /* migrating: legacy label checks expect the floating desk label */; } catch {} });
     const trust = () => page.evaluate(() => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Yes, I trust the authors')?.click());
     try {
         await page.goto(process.env.OMO_URL || 'http://127.0.0.1:3192', { waitUntil: 'domcontentloaded' });
@@ -59,5 +59,5 @@ async function command(page, station, text) {
     await page.waitForSelector('[data-testid="in-world-terminal-output"][data-ready="true"]', { timeout: 30000 });
     await page.keyboard.type(text); await page.keyboard.press('Enter');
 }
-async function fileContents(file) { for (let i = 0; i < 200 && !fs.existsSync(file); i++) await pause(100); if (!fs.existsSync(file)) throw new Error(`The real process did not create ${path.basename(file)}`); return fs.readFileSync(file, 'utf8').trim(); }
+async function fileContents(file) { for (let i = 0; i < 200 && !(fs.existsSync(file) && fs.statSync(file).size > 0); i++) await pause(100); /* t2:regress: > creates before write */ if (!fs.existsSync(file)) throw new Error(`The real process did not create ${path.basename(file)}`); return fs.readFileSync(file, 'utf8').trim(); }
 module.exports = { ROOT, CANVAS, pause, openWorld, walkTo, clickStation, command, fileContents };

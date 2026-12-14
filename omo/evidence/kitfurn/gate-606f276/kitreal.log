@@ -1,0 +1,34 @@
+PASS the kit v3 files are served
+PASS the world store key exists — "omo.world.v2:file://<scratch>/og/t4900/omo-kitarr-iCMyEM/kitarr"
+PASS nyc: the baked kit draws the world
+PASS nyc: every kit group at home before — "0"
+PASS nyc: the scene reports every group's holder — ["dining","lounge","plant-1","plant-2","plant-3","plant-4","plant-5","plant-6","plant-7","plant-8"]
+PASS nyc: the kit furniture really moved in the scene (9 groups, 2051 ms) — {"moved":9,"saved":9}
+PASS nyc: every moved group stands at its saved spot in the scene (world matrix) — []
+PASS nyc: the dining set or the lounge moved — ["dining","lounge","plant-1","plant-2","plant-3","plant-4","plant-5","plant-7","plant-8"]
+PASS nyc: one applied change (revision +1) — 1
+PASS nyc: free movement 55% -> 61% (>= 60% and +5 points) — 0.612
+PASS nyc: stuck points not worse (0 -> 0)
+PASS nyc: every desk and screen reachable — []
+PASS nyc: nothing drawn outside the walls — []
+PASS nyc: the notice says what happened and how to undo — "Auto-arranged: Moved 11 things. Walkways at least 1.4 m. Ctrl+Z puts everything back."
+PASS nyc: one Ctrl+Z restores every thing (kit furniture back home) — 6
+PASS nyc: the scene shows the kit furniture at home again — "0"
+PASS nyc: every group's scene position is home again — []
+PASS skyline: the baked kit draws the world
+PASS skyline: every kit group at home before — "0"
+PASS skyline: the scene reports every group's holder — ["dining","lounge","plant-1","plant-2","plant-3","plant-4","plant-5","plant-6","plant-7","plant-8"]
+PASS skyline: the kit furniture really moved in the scene (9 groups, 3411 ms) — {"moved":9,"saved":9}
+PASS skyline: every moved group stands at its saved spot in the scene (world matrix) — []
+PASS skyline: the dining set or the lounge moved — ["dining","lounge","plant-1","plant-2","plant-3","plant-4","plant-5","plant-7","plant-8"]
+PASS skyline: one applied change (revision +1) — 1
+PASS skyline: free movement 53% -> 63% (>= 60% and +5 points) — 0.63
+PASS skyline: stuck points not worse (0 -> 0)
+PASS skyline: every desk and screen reachable — []
+PASS skyline: nothing drawn outside the walls — []
+PASS skyline: the notice says what happened and how to undo — "Auto-arranged: Moved 13 things. Walkways at least 1.4 m. Ctrl+Z puts everything back."
+PASS skyline: one Ctrl+Z restores every thing (kit furniture back home) — 8
+PASS skyline: the scene shows the kit furniture at home again — "0"
+PASS skyline: every group's scene position is home again — []
+PASS no page errors — []
+33/33 checks passed

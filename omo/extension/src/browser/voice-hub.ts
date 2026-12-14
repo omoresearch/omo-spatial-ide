@@ -1,23 +1,31 @@
+import { inTypingBurst, noteKeyCommand } from './key-burst'; // agent-devs fix 2
 import * as THREE from 'three';
 import type { OmoPresenceService, RoomMember } from '../common/presence-protocol';
 import type { PlayerPose, RoomLayoutId } from '../common/player-state';
 import { PLAYER_HOME } from '../common/player-state';
 import type { RuntimeConsoleController, RuntimeConsoleState } from './runtime-console-controller';
 import type { PresenceState } from './presence-controller';
-import { RoomVoiceController, RoomVoiceState, browserVoiceMedia } from './voice-controller';
+import { RoomVoiceController, RoomVoiceState, browserVoiceMedia, VoiceStorage } from './voice-controller';
+import { VoiceSignalTransport, localPresenceTransport } from '../common/voice-transport';
+import type { OmoVoiceSettingsService } from '../common/voice-settings-protocol';
 import { DictationController, DictationState, recognitionCtor } from './voice-dictation';
 import { ReadAloud, replyText } from './voice-readaloud';
-import { AgentAvatars, AgentPresence, DeskId, agentLabel, aimedDesk, deskAgents } from './agent-avatars';
+import { AgentAvatars, AgentPresence, DeskId, agentLabel, aimedDesk, deskAgents, withRealStatus } from './agent-avatars'; // t2:agents: withRealStatus
+import type { AgentStatusReading } from '../common/agent-status-signals'; // t2:agents
 
 /** What the widget lends the hub. Read-only getters; the hub never owns terminals or rooms. */
 export interface VoiceHubHost {
     presenceService: Pick<OmoPresenceService, 'setVoice' | 'signal' | 'takeSignals'>;
+    /** Backend STUN/TURN settings (Theia config dir). Optional: without it voice uses public STUN. */
+    voiceSettings?: OmoVoiceSettingsService;
     presence(): PresenceState;
     /** The live RoomScene instance (or undefined while the scene is rebuilt). */
     scene(): unknown;
     layout(): RoomLayoutId;
     desk(desk: DeskId): { state: RuntimeConsoleState; controller?: RuntimeConsoleController };
     activeDesk(): DeskId;
+    /** t2:agents: real status readings per agent key (hook, lease, process); the screen guess is the fallback. */
+    signals?(key: string): AgentStatusReading[];
     onChange(): void;
     message(text: string): void;
 }
@@ -33,8 +41,14 @@ export interface VoiceHubView {
 }
 
 const QUIET_MS = 2500;
-const DESKS: DeskId[] = ['terminal', 'terminal-2'];
-const DESK_NAME: Record<DeskId, string> = { terminal: 'Desk one', 'terminal-2': 'Desk two' };
+// w2:runtime — live station list from the world (chat-mentions keeps DESKS / DESK_NAME in sync with world-stations).
+import { DESKS, DESK_NAME } from './chat-mentions';
+const OFF_STATE: RoomVoiceState = { phase: 'off', mode: 'push', muted: false, transmitting: false, pushHeld: false, speaking: false, level: 0, proximity: true, spatial: true, spatialSupported: false, peers: [],
+    prefs: { inputId: '', outputId: '', echoCancellation: true, noiseSuppression: true, autoGainControl: true, mode: 'push', proximity: true, spatial: true, people: {} },
+    devices: { inputs: [], outputs: [], outputSelectable: false }, transport: 'local-presence', network: { hasTurn: false, relayOnly: false, stunServers: 0 }, error: '', notice: '' };
+function voiceStorage(): VoiceStorage | undefined {
+    try { const s = window.localStorage; return { get: k => s.getItem(k), set: (k, v) => s.setItem(k, v) }; } catch { return undefined; }
+}
 
 /** armedUntil: read-aloud waits for the reply to a dictated draft on this desk, until this time. */
 interface DeskWatch { screen: string; changedAt: number; tabId?: string; quietLines: string[]; working: boolean; armedUntil: number; draft: string }
@@ -54,16 +68,25 @@ export class VoiceHub {
     private timer = 0;
     private sceneRef?: unknown;
     private layoutRef?: RoomLayoutId;
-    private watch: Record<DeskId, DeskWatch> = { terminal: { screen: '', changedAt: 0, quietLines: [], working: false, armedUntil: 0, draft: '' }, 'terminal-2': { screen: '', changedAt: 0, quietLines: [], working: false, armedUntil: 0, draft: '' } };
+    private watches: Record<string, DeskWatch> = {}; // w2:runtime: one watch per station, created on first sight
+    private get watch(): Record<string, DeskWatch> { for (const d of DESKS) this.watches[d] ??= { screen: '', changedAt: 0, quietLines: [], working: false, armedUntil: 0, draft: '' }; return this.watches; }
     private listeners: Array<() => void> = [];
     private dictating?: DeskId;
     private version = '';
     private disposed = false;
+    private readonly localTransport: VoiceSignalTransport;
 
     constructor(private host: VoiceHubHost) {
         const media = browserVoiceMedia();
-        if (media) this.voice = new RoomVoiceController({ service: host.presenceService, media, pose: () => this.pose(),
+        this.localTransport = localPresenceTransport(host.presenceService);
+        const settings = host.voiceSettings;
+        if (media) this.voice = new RoomVoiceController({ transport: this.localTransport, media, pose: () => this.pose(), storage: voiceStorage(),
+            iceConfig: settings ? () => settings.iceConfig() : undefined,
             schedule: (fn, ms) => window.setTimeout(fn, ms), cancel: id => window.clearTimeout(id as number), onChange: () => this.changed() });
+        // A network change (Wi-Fi switch, VPN, sleep/wake) restarts ICE on every link at once.
+        const online = (): void => this.voice?.restartAll();
+        window.addEventListener('online', online);
+        this.listeners.push(() => window.removeEventListener('online', online));
         this.dictation = new DictationController({ ctor: recognitionCtor(), onChange: () => this.changed() });
         this.readAloud = new ReadAloud(typeof speechSynthesis === 'undefined' ? undefined : speechSynthesis, () => this.changed());
         this.view = this.compute();
@@ -72,6 +95,17 @@ export class VoiceHub {
     }
 
     get state(): VoiceHubView { return this.view; }
+    get settings(): OmoVoiceSettingsService | undefined { return this.host.voiceSettings; }
+
+    /**
+     * Multiplayer hook (mp-client lane): run room voice over the remote room server instead of local
+     * presence. Pass `remoteRoomVoiceTransport(channel)`; pass undefined to go back to local presence.
+     * Voice turns off when the transport changes; the user turns it on again with a click.
+     */
+    async useTransport(transport: VoiceSignalTransport | undefined): Promise<void> {
+        await this.voice?.setTransport(transport ?? this.localTransport);
+        this.changed();
+    }
 
     private pose(): PlayerPose {
         const scene = this.host.scene() as { getPlayerPose?(): PlayerPose } | undefined;
@@ -94,9 +128,10 @@ export class VoiceHub {
         const walking = (): boolean => { const c = this.canvas(); return !!c && document.activeElement === c && c.dataset.typing !== 'true' && !editable(document.activeElement); };
         const down = (event: KeyboardEvent): void => {
             if (event.ctrlKey || event.metaKey || event.altKey || !walking()) return;
+            if (inTypingBurst(event)) return; // agent-devs fix 2: t/m/v inside typed text are not voice keys
             const key = event.key.toLowerCase();
-            if (key === 'v' && this.voice && this.voice.state.phase === 'on') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) this.voice.setPushHeld(true); }
-            else if (key === 'm' && this.voice && this.voice.state.phase === 'on') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) this.voice.toggleMuted(); }
+            if (key === 'v' && this.voice && this.voice.state.phase === 'on') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) { this.voice.setPushHeld(true); const v = this.voice; noteKeyCommand(event, () => v.setPushHeld(false)); } }
+            else if (key === 'm' && this.voice && this.voice.state.phase === 'on') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) { this.voice.toggleMuted(); const v = this.voice; noteKeyCommand(event, () => v.toggleMuted()); } }
             else if (key === 't' && this.dictation.state.phase !== 'off' && this.dictation.state.phase !== 'error') { event.preventDefault(); event.stopImmediatePropagation(); if (!event.repeat) this.startDictation(this.aimed()); }
         };
         const up = (event: KeyboardEvent): void => {
@@ -155,13 +190,14 @@ export class VoiceHub {
         for (const desk of DESKS) {
             const { state } = this.host.desk(desk);
             const working = now - this.watch[desk].changedAt < QUIET_MS;
-            for (const agent of deskAgents(desk, state.workspace?.tabs, state.activeTabId, working)) {
+            for (const guessed of deskAgents(desk, state.workspace?.tabs, state.activeTabId, working)) {
+                const agent = withRealStatus(guessed, this.host.signals?.(guessed.key) ?? [], now); // t2:agents
                 agent.speaking = this.readAloud.speakingKey === agent.key;
                 agents.push(agent);
             }
         }
         return {
-            voice: this.voice?.state ?? { phase: 'off', mode: 'push', muted: false, transmitting: false, pushHeld: false, speaking: false, level: 0, proximity: true, peers: [], error: '', notice: '' },
+            voice: this.voice?.state ?? OFF_STATE,
             dictation: this.dictation.state,
             readAloud: { supported: this.readAloud.supported, enabled: this.readAloud.enabled, speaking: this.readAloud.speakingKey },
             agents, aimed: this.aimed(), joined: presence.phase === 'joined' && !!presence.snapshot, supported: !!this.voice
@@ -171,11 +207,15 @@ export class VoiceHub {
     private tick(): void {
         if (this.disposed) return;
         const presence = this.host.presence();
-        this.voice?.roomChanged(presence.phase === 'joined' ? presence.snapshot : undefined);
+        // Local presence supplies the roster here; a remote-room transport supplies its own.
+        if (this.voice && this.voice.transportKind === 'local-presence') this.voice.roomChanged(presence.phase === 'joined' ? presence.snapshot : undefined);
+        else this.voice?.pullRoster();
         // Re-attach avatars when the RoomScene is rebuilt (theme/layout/kit change).
         const scene = this.host.scene(), layout = this.host.layout();
         if (scene !== this.sceneRef || layout !== this.layoutRef) { this.sceneRef = scene; this.layoutRef = layout; this.avatars.attach(this.threeScene(), layout, this.canvas()); }
         this.watchDesks();
+        const c = this.canvas(); if (c && this.voice && c.dataset.voiceTransport !== this.voice.transportKind) c.dataset.voiceTransport = this.voice.transportKind; // t3:mp2: inspection
+        if (c && this.voice) { const g = JSON.stringify(this.voice.debugGains()); if (c.dataset.voiceGains !== g) c.dataset.voiceGains = g; } // promise:share: real gain node values (inspection)
         this.view = this.compute();
         this.avatars.setAgents(this.view.agents);
         this.avatars.setPeers(this.peerIndicators(presence));
@@ -183,6 +223,7 @@ export class VoiceHub {
         if (version !== this.version) { this.version = version; this.host.onChange(); }
     }
 
+    /** Voice peers for in-world rings: local presence snapshot, or the remote room roster. */
     private peerIndicators(presence: PresenceState): Array<{ id: string; name: string; pose: PlayerPose; speaking: boolean; muted: boolean }> {
         const snap = presence.phase === 'joined' ? presence.snapshot : undefined;
         if (!snap) return [];

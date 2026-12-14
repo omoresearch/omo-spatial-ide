@@ -1,0 +1,90 @@
+/*
+ * ide-home — seated at your desk: Theia's workbench in front, the live 3D world behind it.
+ *
+ * body.omo-seated (seat-service.ts):
+ *   - the World widget leaves the dock and covers the whole window BEHIND the workbench (fixed, z-index 0). It keeps
+ *     drawing the room at your desk; it takes no pointer or keys (pointer-events: none).
+ *   - the workbench (menu, activity bar, side panels, editor, terminal, status bar) sits above it as dark glass, so
+ *     the room and the city show around and through the panels. Text stays on near-opaque surfaces for contrast.
+ *   - Omo's own world chrome (header, dock, footer, HUD buttons, crosshair) is hidden while seated.
+ */
+
+body.omo-seated { background: #05070a; }
+body.omo-seated #theia-app-shell { background: transparent !important; }
+
+/* The world: whole window, behind everything, not interactive. */
+body.omo-seated .omo-world-widget {
+    position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important;
+    width: 100vw !important; height: 100vh !important; z-index: -1 !important; min-width: 0; /* below every positioned workbench part */
+    pointer-events: none !important; display: block !important; visibility: visible !important;
+    content-visibility: visible !important; transform: none !important;
+}
+body.omo-seated .omo-world-widget .omo-root > :not(.omo-body),
+body.omo-seated .omo-world-widget .omo-tool-dock,
+body.omo-seated .omo-world-widget .omo-console-dock,
+body.omo-seated .omo-world-widget .omo-stage-heading,
+body.omo-seated .omo-world-widget .omo-scene-controls,
+body.omo-seated .omo-world-widget .omo-navigation-switch,
+body.omo-seated .omo-world-widget .omo-crosshair,
+body.omo-seated .omo-world-widget .omo-crosshair-hint,
+body.omo-seated .omo-world-widget .omo-immersive-launch,
+body.omo-seated .omo-world-widget .omo-build-toggle,
+body.omo-seated .omo-world-widget [data-testid="coach-mark"],
+body.omo-seated .omo-world-widget .omo-hud-layer { display: none !important; }
+body.omo-seated .omo-world-widget .omo-root,
+body.omo-seated .omo-world-widget .omo-body { display: block !important; position: absolute !important; inset: 0 !important; height: 100% !important; }
+body.omo-seated .omo-world-widget .omo-stage { position: absolute !important; inset: 0 !important; display: block !important; }
+body.omo-seated .omo-world-widget .omo-scene-wrap { position: absolute !important; inset: 0 !important; width: auto !important; height: auto !important; border: 0 !important; }
+/* The dock tab "World" stays: clicking it stands you up (home-contribution.ts). */
+
+/* The workbench above the world (the world is z-index -1).
+ * ONE material for every panel and bar: the same tint, the same light blur. The room and the city read through it;
+ * text keeps its contrast because the tint is dark and even. Code surfaces (open file, terminal, their tab rows) share ONE
+ * dense tone, the terminal's own colour, so there is no box-in-a-box seam. */
+body.omo-seated { --omo-glass: rgba(16, 18, 22, 0.74); --omo-glass-dense: rgba(30, 30, 30, 0.95); /* dense = the terminal's own #1e1e1e (xterm's WebGL renderer paints it opaque) */ --omo-glass-blur: blur(3px) saturate(1.05); }
+body.omo-seated #theia-top-panel,
+body.omo-seated #theia-statusBar,
+body.omo-seated .theia-app-sides,
+body.omo-seated #theia-left-content-panel,
+body.omo-seated #theia-right-content-panel,
+body.omo-seated #theia-main-content-panel .lm-TabBar,
+body.omo-seated #theia-bottom-content-panel { background: var(--omo-glass) !important; backdrop-filter: var(--omo-glass-blur); }
+body.omo-seated #theia-statusBar { border-top: 1px solid rgba(255, 255, 255, 0.06); }
+body.omo-seated #theia-statusBar .area .element, body.omo-seated #theia-statusBar .area .element > * { color: #c9d3d8; }
+/* Everything inside a panel is clear: the panel's glass is the only surface (no boxes inside boxes). */
+body.omo-seated #theia-left-content-panel *:not(input):not(textarea):not(button):not(.theia-input):not(.monaco-editor *):not(.theia-TreeNode.theia-mod-selected):not(.lm-mod-current),
+body.omo-seated #theia-right-content-panel .lm-Widget:not(.lm-TabBar),
+body.omo-seated #theia-right-content-panel .omo-claude-launcher,
+body.omo-seated #theia-left-content-panel .lm-TabBar,
+body.omo-seated #theia-right-content-panel .lm-TabBar,
+body.omo-seated #theia-bottom-content-panel .lm-Widget,
+body.omo-seated #theia-bottom-content-panel .lm-TabBar,
+body.omo-seated .terminal-container > div,
+body.omo-seated .xterm, body.omo-seated .xterm .xterm-viewport, body.omo-seated .xterm .xterm-screen { background-color: transparent !important; }
+/* The editor area: no file open = clear (the world shows); an open file sits on the dense glass. */
+body.omo-seated #theia-main-content-panel,
+body.omo-seated #theia-main-content-panel .lm-DockPanel,
+body.omo-seated #theia-main-content-panel .lm-TabBar-content { background: transparent !important; }
+body.omo-seated #theia-main-content-panel .lm-TabBar.theia-app-centers { background: var(--omo-glass-dense) !important; backdrop-filter: var(--omo-glass-blur); }
+body.omo-seated #theia-main-content-panel .lm-DockPanel-widget:not(.omo-world-widget) { background: var(--omo-glass-dense); backdrop-filter: var(--omo-glass-blur); }
+body.omo-seated #theia-main-content-panel .theia-editor .monaco-editor,
+body.omo-seated #theia-main-content-panel .theia-editor .monaco-editor-background,
+body.omo-seated #theia-main-content-panel .theia-editor .monaco-editor .margin,
+body.omo-seated #theia-main-content-panel .theia-editor .monaco-editor .minimap,
+body.omo-seated #theia-main-content-panel .theia-editor .monaco-editor .minimap canvas { background-color: transparent !important; }
+body.omo-seated #theia-bottom-content-panel { background: var(--omo-glass-dense) !important; }
+/* The activity bars and the status bar use the same glass as the side panels (no near-black slabs, no tinted bar). */
+body.omo-seated .theia-app-sides, body.omo-seated #theia-statusBar { background: var(--omo-glass) !important; }
+body.omo-seated #theia-statusBar { background: rgba(16, 18, 22, 0.9) !important; }
+/* Panels are one material: a hairline edge where glass meets the room. */
+body.omo-seated #theia-left-content-panel { box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.06); }
+body.omo-seated #theia-right-content-panel { box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.06); }
+/* A thin seat line under the menu bar: where you are. */
+body.omo-seated #theia-top-panel::after {
+    content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(110, 231, 183, 0.45), transparent);
+}
+/* Where the keys go: the focused part (editor, terminal, Claude, file tree) gets a thin mint line on top, as a focus cue. */
+body.omo-seated .lm-DockPanel-widget:focus-within:not(.omo-world-widget),
+body.omo-seated #theia-left-content-panel .theia-view-container:focus-within,
+body.omo-seated #theia-right-content-panel .lm-Widget.lm-StackedPanel > .lm-Widget:focus-within { box-shadow: inset 0 2px 0 rgba(110, 231, 183, 0.75); }
