@@ -159,9 +159,9 @@ test('HomeBackend: Claude in the IDE starts in manual mode (asks before edits) u
     assert.match(src('claude-panel.tsx'), /return \[\.\.\.\(mode \?\? \[\]\), '--session-id', session\.id, \.\.\.\(question \? \[question\] : \[\]\)\];/); // r4: claudeArgs
 });
 
-test('RPC: only the five home methods reach the peer', () => {
+test('RPC: only the six home methods reach the peer (r5 added ensureClaudeTrust)', () => {
     const c = homeConnection(new HomeBackend({ home: tmp(), env: {} }));
-    assert.deepEqual(Object.keys(c).sort(), ['claude', 'clone', 'createSample', 'describe', 'trustFor']);
+    assert.deepEqual(Object.keys(c).sort(), ['claude', 'clone', 'createSample', 'describe', 'ensureClaudeTrust', 'trustFor']);
     assert.equal(Object.getPrototypeOf(c), null); assert.ok(Object.isFrozen(c));
 });
 
@@ -218,8 +218,10 @@ test('the old first-run screens never show over the home screen or a seated proj
 
 test('trust: only folders Omo made skip the prompt (sample trusted, default folder restricted); everything else goes through Theia unchanged', () => {
     const s = src('home-trust.ts');
-    assert.match(s, /if \(kind === 'trust'\) return true;/); assert.match(s, /if \(kind === 'restricted'\) return false;/);
-    assert.match(s, /return super\.calculateWorkspaceTrust\(\);/);
+    assert.match(s, /if \(kind === 'trust'\) \{ await this\.seedClaudeTrust\(onlyRoot\); return true; \}/);
+    assert.match(s, /if \(kind === 'restricted'\) return false;/);
+    assert.match(s, /const trusted = await super\.calculateWorkspaceTrust\(\);/);
+    assert.match(s, /if \(trusted === true && onlyRoot\) await this\.seedClaudeTrust\(onlyRoot\);/, 'r5: IDE trust is carried to Claude Code');
     assert.match(src('omo-frontend-module.ts'), /rebind\(WorkspaceTrustService\)\.to\(OmoWorkspaceTrustService\)/);
 });
 

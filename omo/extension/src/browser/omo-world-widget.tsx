@@ -72,7 +72,7 @@ import { ShortcutsLane } from './shortcuts-lane'; // omo keys6 lane
 import { OmoImmersiveService } from './immersive-service'; // omo immersive lane
 import { WorldTopBar, WorldView } from './world-topbar'; // world-ui: the one slim top bar
 import { ShapeMode } from './shape-mode'; // shape (its import also registers Space before any room exists)
-import { CommandPalette, PaletteCommand, isPaletteKey, PALETTE_TOGGLE_EVENT } from './command-palette'; // world-ui
+import { CommandPalette, PaletteCommand, isPaletteKey, inMonacoEditor, PALETTE_TOGGLE_EVENT } from './command-palette'; // world-ui
 import { SettingsSheet, SheetSection } from './settings-sheet'; // world-ui
 import { Icon } from './icons'; // omo immersive lane
 // w2:admin (mount hook) — in-world World admin console
@@ -553,9 +553,12 @@ export class OmoWorldWidget extends ReactWidget {
     private leaveImmersive = (): void => { this.immersive.leave(); this.focusMode.controls?.element.focus({ preventScroll: true }); };
     // --- world-ui: ⌘K palette + settings sheet. Every control that left the chrome is reachable here. ---
     private paletteOpen = false;
+    /** r5: opened from the code editor with Ctrl+K — closing must give the keys back to the editor, not the world. */
+    private paletteFromEditor = false;
+    private paletteReturnFocus: HTMLElement | null = null;
     private sheet?: SheetSection;
     private refocusWorld(): void { this.focusMode.controls?.element.focus({ preventScroll: true }); }
-    private openPalette = (): void => { if (!this.room || this.configuring) return; this.worldScene?.releaseTyping(); this.paletteOpen = true; this.update(); void this.refreshWorldPacks(); };
+    private openPalette = (fromEditor = false): void => { if (!this.room || this.configuring) return; this.worldScene?.releaseTyping(); this.paletteFromEditor = fromEditor; this.paletteReturnFocus = fromEditor && document.activeElement instanceof HTMLElement ? document.activeElement : null; this.paletteOpen = true; this.update(); void this.refreshWorldPacks(); };
     /** World Director — installed generated worlds (GET /omo-kits/worlds.json), listed in the palette as 'Open generated world: …'. */
     private worldPacks: Array<{ id: string; prompt: string; walkable?: number }> = [];
     private refreshWorldPacks = async (): Promise<void> => {
@@ -594,7 +597,7 @@ export class OmoWorldWidget extends ReactWidget {
         if (this.worldView !== 'world') this.closeWorkspacePanels();
         this.proposeNewWorld(world, `the starter world “${world.name}”`, `Starter world “${world.name}”`);
     };
-    private closePalette = (): void => { this.paletteOpen = false; this.update(); if (!this.sheet) this.refocusWorld(); };
+    private closePalette = (): void => { this.paletteOpen = false; this.update(); if (this.paletteFromEditor) { const el = this.paletteReturnFocus; this.paletteFromEditor = false; this.paletteReturnFocus = null; if (el?.isConnected) { el.focus({ preventScroll: true }); return; } } if (!this.sheet) this.refocusWorld(); };
     private openSheet = (section: SheetSection = 'share'): void => { this.worldScene?.releaseTyping(); this.paletteOpen = false; this.sheet = section; this.update(); };
     private closeSheet = (): void => { this.sheet = undefined; this.update(); this.refocusWorld(); };
     private get worldView(): WorldView { return this.reviewOpen ? 'code' : this.taskOverviewOpen || this.taskWorkspacesOpen ? 'tasks' : 'world'; }
@@ -606,11 +609,15 @@ export class OmoWorldWidget extends ReactWidget {
     private sceneButton(testid: string): void { this.node.querySelector<HTMLElement>(`[data-testid="${testid}"]`)?.click(); }
     private bindPaletteKeys(): void {
         const key = (event: KeyboardEvent): void => {
-            if (!this.room || this.configuring || this.isDisposed || !this.isVisible) return;
+            // r5 (personas l1 + p1): the editor has the keys while seated, when this widget is hidden.
+            // Ctrl+K there must still open the Omo palette (it was a VS Code chord, and the typed
+            // search text landed in the source file). In a terminal screen Ctrl+K stays the shell's.
+            const fromEditor = inMonacoEditor(event.target);
+            if (!this.room || this.configuring || this.isDisposed || (!this.isVisible && !fromEditor)) return;
             const c = this.focusMode.controls;
-            if (!isPaletteKey(event, !!c && (c.typing || c.attached))) return;
+            if (!isPaletteKey(event, !fromEditor && !!c && (c.typing || c.attached))) return;
             event.preventDefault(); event.stopImmediatePropagation();
-            if (this.paletteOpen) this.closePalette(); else this.openPalette();
+            if (this.paletteOpen) this.closePalette(); else this.openPalette(fromEditor);
         };
         const toggle = (): void => { if (this.paletteOpen) this.closePalette(); else this.openPalette(); };
         window.addEventListener('keydown', key, true); window.addEventListener(PALETTE_TOGGLE_EVENT, toggle);
@@ -760,7 +767,7 @@ export class OmoWorldWidget extends ReactWidget {
             { id: 'open-project', group: 'Go to', label: 'Open project…', hint: 'Open folder, clone or sample', icon: 'monitor', run: () => { this.closePalette(); window.dispatchEvent(new CustomEvent(HOME_SHOW_EVENT)); } }, // ide-home
             { id: 'view-tasks', group: 'Go to', label: 'Tasks', hint: 'Task overview', icon: 'check', run: () => this.chooseView('tasks') },
             { id: 'view-task-workspaces', group: 'Go to', label: 'Task workspaces', icon: 'split', disabled: !this.project, run: () => this.openTaskWorkspaces() },
-            { id: 'view-code', group: 'Go to', label: 'Code', hint: 'Review project changes', icon: 'terminal', run: () => this.chooseView('code') });
+            { id: 'view-code', group: 'Go to', label: 'Code review', hint: 'Review project changes', icon: 'terminal', run: () => this.chooseView('code') });
         for (const info of this.stationList) out.push({ id: `desk-${info.id}`, group: 'Desks', label: info.name, hint: this.stations.locked(info.id) ? 'Locked' : 'Walk to its screen',
             keys: info.slot <= 9 && !this.worldHasFloors() ? `Ctrl+${info.slot}` : undefined, icon: 'monitor', // r3: with floors, Ctrl+n is the floor
             run: () => { this.closeWorkspacePanels(); this.chooseStation(info.id); this.focusMode.attachTo(info.id as TerminalWorkstation); } });

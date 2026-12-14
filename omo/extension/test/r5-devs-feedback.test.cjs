@@ -9,7 +9,7 @@ const proto = fs.readFileSync(path.join(__dirname, '../src/common/home-protocol.
 const node = fs.readFileSync(path.join(__dirname, '../src/node/home-service.ts'), 'utf8');
 
 test('feedbackMailto prefills support@omo.space with the app version and OS; nothing is sent by the app', () => {
-    const url = logic.feedbackMailto('0.14.0-test1', 'darwin', 'arm64');
+    const url = logic.feedbackMailto('0.14.0-test1', 'darwin arm64');
     assert.ok(url.startsWith('mailto:support@omo.space?subject='), url);
     const decoded = decodeURIComponent(url);
     assert.match(decoded, /0\.14\.0-test1/);
@@ -29,7 +29,7 @@ test('Help > Send feedback opens that mailto, and the backend reports app versio
 
 test('the packaging stamps the release version into the payload package.json the app reads', () => {
     const pkg = fs.readFileSync(path.join(__dirname, '../../scripts/package-release.cjs'), 'utf8');
-    assert.match(pkg, /stage', 'package\.json'/, 'the staged package.json is rewritten with the release version');
+    assert.match(pkg, /path\.join\(stage, 'package\.json'\)/, 'the staged package.json is rewritten with the release version');
 });
 
 test('home screen: what to try in 5 minutes, and the sample button names what it makes', () => {

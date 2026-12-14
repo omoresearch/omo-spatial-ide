@@ -16,5 +16,6 @@ test('walking aim falls back to the floor ahead; overview aiming is unchanged', 
     assert.match(buildMode, /walkAimFallback/, 'build-mode uses the fallback');
     const aim = buildMode.slice(buildMode.indexOf('private aim('), buildMode.indexOf('// ------------------------------------------------------------------ w3:build Room tool'));
     assert.match(aim, /navigation === 'walk' \? walkAimFallback/, 'the fallback is walking-only');
-    assert.match(aim, /getWorldDirection/, 'the fallback direction is where the person looks');
+    const scene = fs.readFileSync(path.join(__dirname, '../src/browser/build-scene.ts'), 'utf8');
+    assert.match(scene, /cameraForward\(camera[^)]*\)[^\n]*getWorldDirection/, 'the look direction comes from the camera itself');
 });

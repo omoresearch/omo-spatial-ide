@@ -67,3 +67,24 @@ export function shortPath(full: string, home: string | undefined): string {
     if (home && (full === home || full.startsWith(home.endsWith('/') ? home : `${home}/`))) return `~${full.slice(home.replace(/\/+$/, '').length)}`;
     return full;
 }
+
+/**
+ * r5 (Kaviru, for the real developers trying the IDE): Help > Send feedback opens the person's own mail
+ * app with a prefilled email to support@omo.space carrying the app version and OS. Nothing is sent by
+ * the app itself; the person writes the message and presses send in their mail client.
+ */
+export function feedbackMailto(appVersion: string, appPlatform: string): string {
+    const version = (appVersion || 'unknown').trim() || 'unknown';
+    const system = (appPlatform || 'unknown').trim() || 'unknown';
+    const subject = encodeURIComponent(`Omo Spatial IDE feedback (${version})`);
+    const body = encodeURIComponent([
+        `App version: ${version}`,
+        `System: ${system}`,
+        '',
+        'What happened:',
+        '',
+        'What I expected:',
+        ''
+    ].join('\n'));
+    return `mailto:support@omo.space?subject=${subject}&body=${body}`;
+}

@@ -133,6 +133,7 @@ _bridge_tab_env = ob.tab_env
 if HERE not in sys.path:
     sys.path.insert(0, HERE)  # final:fix — the host runs with python -I, which leaves its own folder off sys.path
 from prompt_env import prompt_safe as _prompt_safe  # noqa: E402 — final:fix, see prompt_env.py
+from desk_commands import DeskCommandTracker  # noqa: E402 — r5: last submitted shell line per desk tab
 
 
 def _tab_env(ws, tab, autorun=True):
@@ -612,6 +613,10 @@ def describe(ws_id):
         if state == "running" and t.get("sleeping"):
             state = "sleeping"
         tab = {"id": t["id"], "name": t["name"], "kind": t["kind"], "state": state, "busy": bool(t["busy"])}
+        if t["kind"] == "shell":  # r5: the last command this desk ran, for the one-click re-run
+            raw_tab = next((x for x in raw.get("tabs", []) if x.get("id") == t["id"]), {})
+            if raw_tab.get("last_command"):
+                tab["lastCommand"] = str(raw_tab["last_command"])[:512]
         if t["kind"] == "hermes":
             # The captured profile that start/revive/resume/wake will use.
             tab["profile"] = launch_identity.selected_tab_profile(raw, t["id"]) or "default"
@@ -1230,6 +1235,38 @@ def op_tab_revive(a):
     return describe(ws_id)
 
 
+def op_tab_rerun(a):
+    """r5 (persona p1): re-run a shell tab's last submitted command in one click.
+
+    Refuses a busy tab (a running command is never typed over), a non-shell tab (agents Resume) and a
+    tab that is not running. The line goes to the pane literally (`send-keys -l`), never through a shell.
+    """
+    ws_id = check_ws(a.get("workspaceId"))
+    tab = tab_of(ws_id, str(a.get("tabId") or ""))
+    if tab["kind"] != "shell":
+        raise HostError("only a shell tab re-runs its last command; agent tabs use Resume")
+    command = str(tab.get("last_command") or "").strip()
+    if not command or "\n" in command or "\r" in command:
+        raise HostError("this tab has no command to re-run yet")
+    current = next((t for t in describe(ws_id)["tabs"] if t["id"] == tab["id"]), None)
+    if current is None or current["state"] != "running":
+        raise HostError("revive this tab first, then re-run its last command")
+    if current["busy"]:
+        raise HostError(f"'{command[:40]}' is running in this tab; finish or interrupt it first")
+    ensure_server()
+    with WS.lock:
+        ws = ob.META.workspaces[ws_id]
+        win = WS._windows_locked(ws, ob.TM.server_id()).get(tab["id"])
+    if not win:
+        raise HostError("this tab is not running; revive it first")
+    target = win["id"]  # the tmux window id (@N) of this tab's pane
+    sent = ob.TM.run("send-keys", "-t", target, "-l", command)
+    if sent.returncode != 0:
+        raise HostError("the command could not be sent to this tab")
+    ob.TM.run("send-keys", "-t", target, "Enter")
+    return describe(ws_id)
+
+
 # --------------------------------------------------------------------------- workspace management
 def op_ws_list(_a):
     """Every workspace, from live metadata (state and busy come from tmux, never guessed)."""
@@ -1370,6 +1407,7 @@ class SpatialView:
         self.pending_clipboard = None
         self.find_at, self.find_mark = None, None
         self.bracketed, self.modes_at = False, 0.0
+        self.desk_cmds = DeskCommandTracker()  # r5: lines submitted on this screen (shell tabs re-run them)
 
     def _on_clipboard(self, text):
         """Store a bounded pane write. Never reads or writes an OS clipboard."""
@@ -1394,6 +1432,7 @@ class SpatialView:
             old = self.view
             self.view = replacement
             self.tab_id = tab["id"]
+            self.desk_cmds = DeskCommandTracker()  # r5: a half-typed line belongs to the old tab, not this one
             self.sequence, self.digest = 0, ""
             self.changed.set()
             old.close()
@@ -1659,6 +1698,17 @@ def op_input(a):
                 raise HostError("input could not be delivered: the view is closed")
             if part != "\r":
                 v.last_text = time.monotonic()
+    # r5 (persona p1): remember the last line a person submitted in a shell tab, so a desk whose loop
+    # died in a restart can re-run it in one click. Only delivered input counts; agent tabs keep Resume.
+    submitted = v.desk_cmds.feed(data)
+    if submitted:
+        try:
+            tab = tab_of(v.ws_id, v.tab_id)
+        except Exception:
+            tab = None
+        if tab is not None and tab.get("kind") == "shell" and tab.get("last_command") != submitted[-1]:
+            tab["last_command"] = submitted[-1]
+            ob.META.save()
     return None
 
 
@@ -1849,7 +1899,7 @@ OPS = {
     "status": op_status, "sleep_configure": lambda a: configure_idle_sleep(a.get("authorized") is True, a.get("afterSeconds")),
     "open": op_open, "get": lambda a: describe(check_ws(a.get("workspaceId"))),
     "tab_new": op_tab_new, "tab_rename": op_tab_rename, "tab_close": op_tab_close,
-    "tab_revive": op_tab_revive, "attach": op_attach, "clipboard_pending": op_clipboard_pending,
+    "tab_revive": op_tab_revive, "tab_rerun": op_tab_rerun, "attach": op_attach, "clipboard_pending": op_clipboard_pending,
     "poll": op_poll, "input": op_input,
     "resize": op_resize, "detach": op_detach,
     "ws_list": op_ws_list, "ws_rename": op_ws_rename, "ws_delete": op_ws_delete, "station_bind": op_station_bind,

@@ -22,8 +22,8 @@ class DeskCommandTrackerTest(unittest.TestCase):
 
     def test_backspace_edits_the_line(self):
         t = DeskCommandTracker()
-        t.feed("pmig")
-        self.assertEqual(t.feed("\x7f\x7fng example.com\r"), ["ping example.com"])
+        t.feed("pig")
+        self.assertEqual(t.feed("\x7fng example.com\r"), ["ping example.com"])
 
     def test_ctrl_u_cleared_line_is_not_the_command(self):
         t = DeskCommandTracker()

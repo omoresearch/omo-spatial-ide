@@ -42,7 +42,58 @@ export class HomeBackend implements OmoHomeService {
 
     async describe(input: { root?: string }): Promise<HomeInfo> {
         const root = typeof input?.root === 'string' ? input.root : undefined;
-        return { isHome: this.isLauncherFolder(root), homeFolder: this.homeFolder, home: this.home, projects: this.findProjects(root) };
+        return { isHome: this.isLauncherFolder(root), homeFolder: this.homeFolder, home: this.home, projects: this.findProjects(root), appVersion: this.appVersion(), appPlatform: `${process.platform} ${process.arch}` };
+    }
+
+    /** The packaged app's version: packaging stamps the release version into the payload package.json beside this file's tree. */
+    private appVersion(): string {
+        try {
+            const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', 'package.json'), 'utf8'));
+            return typeof pkg?.version === 'string' && pkg.version.trim() ? pkg.version : 'unknown';
+        } catch { return 'unknown'; }
+    }
+
+    /**
+     * r5 (personas s1): Claude Code keeps folder trust in its own config (`projects[<real folder>].hasTrustDialogAccepted`
+     * in `.claude.json` under $CLAUDE_CONFIG_DIR, else ~/.claude.json). The folder here is already trusted in the IDE
+     * (the caller only seeds then), so record the same trust there and Claude stops asking a second time — in the panel,
+     * at a desk, and after a restart. Existing config is preserved; the write is atomic (temp file + rename, mode 0600
+     * because the file can hold an API-key response). Best-effort: false on any problem, never throws.
+     */
+    async ensureClaudeTrust(input: { root: string }): Promise<boolean> {
+        const root = typeof input?.root === 'string' ? input.root : '';
+        if (!root || !path.isAbsolute(root)) return false;
+        let real: string;
+        try {
+            if (!fs.statSync(root).isDirectory()) return false;
+            real = fs.realpathSync(root);
+        } catch { return false; }
+        const cfgDir = this.env.CLAUDE_CONFIG_DIR && path.isAbsolute(this.env.CLAUDE_CONFIG_DIR) ? this.env.CLAUDE_CONFIG_DIR : this.home;
+        const file = path.join(cfgDir, '.claude.json');
+        try {
+            let data: Record<string, unknown> = {};
+            if (fs.existsSync(file)) {
+                // An existing but unreadable config is the person's own Claude state: never clobber it.
+                try {
+                    const parsed: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+                    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return false;
+                    data = parsed as Record<string, unknown>;
+                } catch { return false; }
+            }
+            const rawProjects = data.projects;
+            const projects: Record<string, unknown> = rawProjects && typeof rawProjects === 'object' && !Array.isArray(rawProjects) ? rawProjects as Record<string, unknown> : {};
+            const current = projects[real];
+            const entry: Record<string, unknown> = current && typeof current === 'object' && !Array.isArray(current) ? current as Record<string, unknown> : {};
+            if (entry.hasTrustDialogAccepted === true) return true;
+            entry.hasTrustDialogAccepted = true;
+            projects[real] = entry;
+            data.projects = projects;
+            fs.mkdirSync(cfgDir, { recursive: true });
+            const tmp = `${file}.tmp-${process.pid}`;
+            fs.writeFileSync(tmp, JSON.stringify(data, null, 2) + '\n', { mode: 0o600 });
+            fs.renameSync(tmp, file);
+            return true;
+        } catch { return false; }
     }
 
     async trustFor(input: { root: string }): Promise<HomeTrust> {
@@ -178,6 +229,7 @@ export function homeConnection(backend: OmoHomeService): OmoHomeService {
     return Object.freeze(Object.assign(Object.create(null), {
         describe: (input: { root?: string }) => backend.describe(input),
         trustFor: (input: { root: string }) => backend.trustFor(input),
+        ensureClaudeTrust: (input: { root: string }) => backend.ensureClaudeTrust(input),
         createSample: () => backend.createSample(),
         clone: (input: { url: string }) => backend.clone(input),
         claude: () => backend.claude()

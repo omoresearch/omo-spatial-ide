@@ -167,6 +167,12 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         });
     }
 
+    async rerunTab(input: { workspaceId: string; tabId: string }): Promise<SessionWorkspace> {
+        return this.host.request('tab_rerun', {
+            workspaceId: requireString(input?.workspaceId, 'workspaceId', 64), tabId: requireString(input.tabId, 'tabId', 64)
+        });
+    }
+
     async attach(input: { workspaceId: string; tabId: string; cols: number; rows: number; stationId?: string }): Promise<{ viewId: string; stationId?: string; tabId: string }> {
         const stationId = input?.stationId === undefined ? undefined : requireString(input.stationId, 'stationId', 128);
         const result = await this.host.request<{ viewId: string; stationId?: string; tabId: string }>('attach', {

@@ -658,6 +658,24 @@ export class RuntimeConsoleController {
         await this.attachActive(this.epoch);
     }
 
+    /** r5 (persona p1): one click re-runs this shell tab's last submitted command (loops lost in a restart). */
+    async rerunTab(tabId: string): Promise<boolean> {
+        const workspace = this.current.workspace;
+        const tab = workspace?.tabs.find(t => t.id === tabId);
+        if (this.disposed || this.current.acting || !workspace || !tab || tab.kind !== 'shell' || !tab.lastCommand || tab.busy || tab.state !== 'running') return false;
+        const epoch = this.epoch;
+        this.set({ acting: true, error: '', notice: '' });
+        try {
+            const next = await this.service.rerunTab({ workspaceId: workspace.id, tabId });
+            if (epoch !== this.epoch || this.disposed) return false;
+            if (next.id !== workspace.id) throw new Error('The runtime did not confirm the re-run.');
+            this.set({ workspace: next, acting: false, notice: `Re-running “${tab.lastCommand}” in ${tab.name}.` });
+            return true;
+        } catch (error) {
+            if (epoch === this.epoch && !this.disposed) this.set({ acting: false, error: error instanceof Error ? error.message : String(error) });
+            return false;
+        }
+    }
     /** Rename metadata only: keep the existing attached view and process. */
     async renameTab(tabId: string, name: string): Promise<boolean> {
         const workspace = this.current.workspace;

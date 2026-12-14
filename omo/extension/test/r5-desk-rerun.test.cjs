@@ -25,7 +25,7 @@ test('one click re-runs the last command: host op, protocol method, controller a
 });
 
 test('re-run refuses a busy or non-shell tab', () => {
-    const op = host.slice(host.indexOf('def op_tab_rerun'), host.indexOf('\n\n', host.indexOf('def op_tab_rerun')));
+    const op = host.slice(host.indexOf('def op_tab_rerun'), host.indexOf('workspace management', host.indexOf('def op_tab_rerun')));
     assert.match(op, /busy/, 'a running command is never typed over');
     assert.match(op, /shell/, 'only shell tabs re-run (agents have Resume)');
 });

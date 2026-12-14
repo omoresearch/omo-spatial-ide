@@ -158,3 +158,16 @@ export function clearOfCentre(panel: { left: number; top: number; right: number;
     const hitsMonitor = panel.left < zone.right && panel.right > zone.left && panel.top < zone.bottom && panel.bottom > zone.top;
     return !hitsCentre && !hitsMonitor;
 }
+
+/**
+ * r5 (persona p1): walking placement aim when the crosshair hits no floor (looking level, the ray
+ * runs into the windows). The ghost then sits on the floor a few metres ahead, where the person is
+ * looking — never past the aim reach, and undefined when there is no usable look direction.
+ */
+export function walkAimFallback(camera: { x: number; z: number }, direction: { x: number; z: number }, reach = 14): { x: number; z: number } | undefined {
+    const len = Math.hypot(direction.x, direction.z);
+    if (!Number.isFinite(len) || len < 1e-6) return undefined;
+    const step = Math.min(4, Math.max(0, reach));
+    if (step <= 0) return undefined;
+    return { x: camera.x + direction.x / len * step, z: camera.z + direction.z / len * step };
+}
