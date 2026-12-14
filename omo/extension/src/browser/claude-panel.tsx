@@ -19,25 +19,37 @@ import { OmoHomeService } from '../common/home-protocol';
 import { claudePanelWidth } from './home-logic';
 
 // r4 (personas n1 + s1, ~5 min lost): after quitting and reopening the app the Claude panel came back as a blank launcher and
-// the conversation was gone (only a manual /resume inside Claude found it). The panel remembers, per project, that it
-// started Claude there, and the launcher then offers "Continue it": `claude <mode> --continue`, Claude Code's own
-// "most recent conversation in this folder". Nothing starts by itself; only the project path and a time are stored.
+// the conversation was gone. The panel now starts Claude with its OWN session id (`--session-id <uuid>`, like the desks) and
+// remembers that id per project; after a restart the launcher offers "Continue it" = `claude --resume <uuid>`. Review r4:
+// `--continue` (newest conversation in the folder) could pick a desk agent's live conversation instead. Only the project
+// path and the session id are stored; nothing starts by itself.
 const LAST_KEY = 'omo.claude.last:';
-export function markLastConversation(root: string, store: Pick<Storage, 'setItem'> | undefined = safeLocal()): void {
-    try { store?.setItem(LAST_KEY + root, String(Date.now())); } catch { /* storage full or blocked: no Continue offer */ }
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export function markLastConversation(root: string, sessionId: string, store: Pick<Storage, 'setItem'> | undefined = safeLocal()): void {
+    if (!UUID_RE.test(sessionId)) return;
+    try { store?.setItem(LAST_KEY + root, sessionId); } catch { /* storage full or blocked: no Continue offer */ }
 }
-export function hasLastConversation(root: string | undefined, store: Pick<Storage, 'getItem'> | undefined = safeLocal()): boolean {
-    if (!root) return false;
-    try { return !!store?.getItem(LAST_KEY + root); } catch { return false; }
+/** The panel's last Claude session id for this project, or undefined. */
+export function lastConversation(root: string | undefined, store: Pick<Storage, 'getItem'> | undefined = safeLocal()): string | undefined {
+    if (!root) return undefined;
+    try { const v = store?.getItem(LAST_KEY + root) ?? ''; return UUID_RE.test(v) ? v : undefined; } catch { return undefined; }
 }
-/** Mode args first, then `--continue` (resume) or the first question. A resume never carries a question. */
-export function claudeArgs(mode: string[] | undefined, question: string, resume: boolean): string[] {
-    return [...(mode ?? []), ...(resume ? ['--continue'] : question ? [question] : [])];
+export function hasLastConversation(root: string | undefined, store: Pick<Storage, 'getItem'> | undefined = safeLocal()): boolean { return !!lastConversation(root, store); }
+/**
+ * A new conversation: the mode, its own session id, then the first question. A resume: `--resume <id>` only; it keeps the
+ * conversation's own mode (as claude_session.sh does for desks) and never carries a question.
+ */
+export function claudeArgs(mode: string[] | undefined, question: string, session: { id: string; resume: boolean }): string[] {
+    if (session.resume) return ['--resume', session.id];
+    return [...(mode ?? []), '--session-id', session.id, ...(question ? [question] : [])];
 }
 function safeLocal(): Storage | undefined { try { return typeof localStorage === 'undefined' ? undefined : localStorage; } catch { return undefined; } }
 
 export const CLAUDE_LAUNCHER_ID = 'omo-claude';
 export const CLAUDE_TERMINAL_ID = 'omo-claude-session';
+/** Not 'user': Theia never starts a NEW process when re-attaching this terminal fails (r4 review). */
+export const CLAUDE_TERMINAL_KIND = 'omo-claude';
+function newSessionId(): string { return crypto.randomUUID(); }
 
 @injectable()
 export class OmoClaudeLauncher extends ReactWidget {
@@ -112,6 +124,7 @@ export class OmoClaudePanel {
 
     /** Show Claude in the right panel: the running session if there is one, else the launcher. Starts nothing. */
     async reveal(activate = false): Promise<void> {
+        this.adoptRestored();
         const target = this.session && !this.session.isDisposed ? this.session : this.launcher;
         if (!target.isAttached) this.shell.addWidget(target, { area: 'right', rank: 100 });
         if (!this.shell.isExpanded('right')) this.shell.expandPanel('right');
@@ -119,7 +132,26 @@ export class OmoClaudePanel {
     }
 
     /** The person asked (Enter / Ask / palette): start Claude Code at the project with the question as its first prompt. */
+    /** r4 review: after a page reload Theia restores the Claude terminal by itself; use it (it re-attached to the live Claude). */
+    private adoptRestored(): void {
+        if (this.session && !this.session.isDisposed) return;
+        const restored = this.terminals.getById(CLAUDE_TERMINAL_ID);
+        if (!restored || restored.isDisposed) return;
+        // After a backend restart the old process is gone: the re-attach fails (terminalId -1), so drop the widget and the
+        // launcher offers "Continue it". A failure that already happened before we looked counts the same.
+        const failed = (): void => { if (!restored.isDisposed) restored.dispose(); };
+        if (typeof restored.terminalId === 'number' && restored.terminalId < 0) { failed(); return; }
+        this.adopt(restored);
+        restored.onDidOpenFailure(failed);
+        if (this.launcher.isAttached) this.launcher.close();
+    }
+    private adopt(widget: TerminalWidget): void {
+        this.session = widget;
+        widget.onDidDispose(() => { if (this.session === widget) { this.session = undefined; if (this.workspace.tryGetRoots().length) void this.reveal(false); } });
+    }
+
     async start(question: string, resume = false): Promise<void> {
+        this.adoptRestored();
         if (this.session && !this.session.isDisposed) {
             await this.shell.activateWidget(this.session.id);
             if (question) this.session.sendText(question); // typed, not sent: the person presses Enter in Claude
@@ -128,19 +160,22 @@ export class OmoClaudePanel {
         const root = (await this.workspace.roots)[0]?.resource;
         const claude = await this.home.claude();
         if (!root || !claude.path) { await this.reveal(true); return; }
+        const last = resume ? lastConversation(root.toString()) : undefined;
+        if (resume && !last) { await this.reveal(true); return; }
+        const session = { id: last ?? newSessionId(), resume: !!last };
         this.launcher.setStarting(true);
         try {
             const widget = await this.terminals.newTerminal({
-                // r4: transient: Theia must not restore this terminal after a restart. Restoring it re-ran the first question
-                // in a NEW Claude (persona s1: "this is the start of our exchange"); the launcher's "Continue it" resumes instead.
-                id: CLAUDE_TERMINAL_ID, title: 'Claude', cwd: root.toString(), destroyTermOnClose: true, useServerTitle: false, isTransient: true,
-                iconClass: 'codicon codicon-sparkle', shellPath: claude.path, shellArgs: claudeArgs(claude.args, question, resume)
+                // r4 review: NOT transient and not kind 'user'. A page reload (F5, or opening a folder) re-attaches this widget to
+                // the live Claude; after a backend restart the re-attach fails (no new process: 'user' would start one and re-run
+                // the question) and the launcher offers "Continue it" instead.
+                id: CLAUDE_TERMINAL_ID, title: 'Claude', cwd: root.toString(), destroyTermOnClose: true, useServerTitle: false, kind: CLAUDE_TERMINAL_KIND,
+                iconClass: 'codicon codicon-sparkle', shellPath: claude.path, shellArgs: claudeArgs(claude.args, question, session)
             });
             widget.title.caption = 'Claude Code in this project';
             await widget.start();
-            markLastConversation(root.toString()); // r4: after a restart the launcher offers Continue
-            this.session = widget;
-            widget.onDidDispose(() => { if (this.session === widget) { this.session = undefined; if (this.workspace.tryGetRoots().length) void this.reveal(false); } });
+            markLastConversation(root.toString(), session.id); // r4: after a restart the launcher offers Continue
+            this.adopt(widget);
             this.shell.addWidget(widget, { area: 'right', rank: 100 });
             if (this.launcher.isAttached) this.launcher.close();
             await this.shell.activateWidget(widget.id);

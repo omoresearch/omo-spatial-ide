@@ -156,7 +156,7 @@ test('HomeBackend: Claude in the IDE starts in manual mode (asks before edits) u
     assert.deepEqual((await new HomeBackend({ home, env: { PATH: bin, CLAUDE_CONFIG_DIR: other } }).claude()).args, []);
     assert.equal((await new HomeBackend({ home: tmp(), env: { PATH: path.join(home, 'none') } }).claude()).args, undefined, 'not installed: nothing to start');
     // The panel puts the mode before the question: `claude --permission-mode manual "<question>"`.
-    assert.match(src('claude-panel.tsx'), /return \[\.\.\.\(mode \?\? \[\]\), \.\.\.\(resume \? \['--continue'\] : question \? \[question\] : \[\]\)\];/); // r4: claudeArgs
+    assert.match(src('claude-panel.tsx'), /return \[\.\.\.\(mode \?\? \[\]\), '--session-id', session\.id, \.\.\.\(question \? \[question\] : \[\]\)\];/); // r4: claudeArgs
 });
 
 test('RPC: only the five home methods reach the peer', () => {
@@ -185,7 +185,7 @@ test('Claude panel: nothing starts until the person asks; the question goes in a
     assert.match(s, /the launcher\. Starts nothing\. \*\/\n    async reveal\(activate = false\)/);
     const reveal = s.slice(s.indexOf('async reveal('), s.indexOf('async start('));
     assert.doesNotMatch(reveal, /newTerminal/, 'revealing the panel never starts Claude');
-    assert.match(s, /shellPath: claude\.path, shellArgs: claudeArgs\(claude\.args, question, resume\)/); // r4
+    assert.match(s, /shellPath: claude\.path, shellArgs: claudeArgs\(claude\.args, question, session\)/); // r4
     assert.match(s, /if \(question\) this\.session\.sendText\(question\); \/\/ typed, not sent/);
     // first-5-minutes persona a-n3: a suggestion chip started Claude in one click. A chip only fills the box; Enter / Ask starts.
     const chip = s.slice(s.indexOf('data-testid="claude-chip"'), s.indexOf('</button>', s.indexOf('data-testid="claude-chip"')));

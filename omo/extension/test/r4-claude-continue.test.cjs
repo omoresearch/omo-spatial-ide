@@ -2,43 +2,50 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const src = fs.readFileSync(path.join(__dirname, '../src/browser/claude-panel.tsx'), 'utf8');
 
-function load() { // claude-panel.tsx pulls in Theia; test its three pure helpers from the compiled file in isolation.
+function load() { // claude-panel.tsx pulls in Theia; test its pure helpers from the compiled file in isolation.
     const lib = fs.readFileSync(path.join(__dirname, '../lib/browser/claude-panel.js'), 'utf8');
     const pick = name => { const i = lib.indexOf(`function ${name}(`); assert.ok(i >= 0, name); let d = 0, j = lib.indexOf('{', i); for (; j < lib.length; j++) { if (lib[j] === '{') d++; else if (lib[j] === '}' && --d === 0) break; } return lib.slice(i, j + 1); };
     // eslint-disable-next-line no-new-func
-    return new Function(`const LAST_KEY = 'omo.claude.last:'; ${pick('safeLocal')} ${pick('markLastConversation')} ${pick('hasLastConversation')} ${pick('claudeArgs')} return { markLastConversation, hasLastConversation, claudeArgs };`)();
+    return new Function(`const LAST_KEY = 'omo.claude.last:'; const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/; ${pick('safeLocal')} ${pick('markLastConversation')} ${pick('lastConversation')} ${pick('hasLastConversation')} ${pick('claudeArgs')} return { markLastConversation, lastConversation, hasLastConversation, claudeArgs };`)();
 }
+const ID = '11111111-2222-4333-8444-555555555555';
 
-test('after Claude was started in a project, the launcher knows a conversation exists there (and only there)', () => {
+test('the panel remembers ITS OWN Claude session id per project (not a folder-wide "newest conversation")', () => {
     const h = load(), mem = new Map(), store = { setItem: (k, v) => mem.set(k, v), getItem: k => mem.get(k) ?? null };
     assert.equal(h.hasLastConversation('file:///p/a', store), false);
-    h.markLastConversation('file:///p/a', store);
-    assert.equal(h.hasLastConversation('file:///p/a', store), true);
-    assert.equal(h.hasLastConversation('file:///p/b', store), false);
-    assert.equal(h.hasLastConversation(undefined, store), false);
-    assert.deepEqual([...mem.values()].every(v => /^\d+$/.test(v)), true, 'only a time is stored, never the conversation');
+    h.markLastConversation('file:///p/a', ID, store);
+    assert.equal(h.lastConversation('file:///p/a', store), ID);
+    assert.equal(h.lastConversation('file:///p/b', store), undefined);
+    h.markLastConversation('file:///p/c', 'not-a-uuid; rm -rf', store);
+    assert.equal(h.lastConversation('file:///p/c', store), undefined, 'only a uuid is stored or used');
+    mem.set('omo.claude.last:file:///p/d', '--dangerous'); assert.equal(h.lastConversation('file:///p/d', store), undefined);
 });
 
-test('Continue starts `claude <mode> --continue`, never with a question; Ask keeps the question as the first prompt', () => {
+test('a new conversation gets --session-id <own id> after the mode; Continue is `--resume <id>` with no question and no mode', () => {
     const h = load();
-    assert.deepEqual(h.claudeArgs(['--permission-mode', 'manual'], '', true), ['--permission-mode', 'manual', '--continue']);
-    assert.deepEqual(h.claudeArgs(['--permission-mode', 'manual'], 'hi', true), ['--permission-mode', 'manual', '--continue']);
-    assert.deepEqual(h.claudeArgs(['--permission-mode', 'manual'], 'hi', false), ['--permission-mode', 'manual', 'hi']);
-    assert.deepEqual(h.claudeArgs(undefined, '', false), []);
+    assert.deepEqual(h.claudeArgs(['--permission-mode', 'manual'], 'hi', { id: ID, resume: false }), ['--permission-mode', 'manual', '--session-id', ID, 'hi']);
+    assert.deepEqual(h.claudeArgs(['--permission-mode', 'manual'], '', { id: ID, resume: true }), ['--resume', ID]);
+    assert.deepEqual(h.claudeArgs(['--permission-mode', 'manual'], 'hi', { id: ID, resume: true }), ['--resume', ID]);
+    assert.ok(!src.includes("'--continue'"), 'never --continue (it can pick a desk agent\'s live conversation)');
+});
+
+test('the panel terminal re-attaches on a page reload (not transient, kind not "user") and is dropped when the re-attach fails', () => {
+    assert.match(src, /export const CLAUDE_TERMINAL_KIND = 'omo-claude';/);
+    assert.match(src, /destroyTermOnClose: true, useServerTitle: false, kind: CLAUDE_TERMINAL_KIND,/);
+    assert.doesNotMatch(src, /isTransient: true/);
+    assert.match(src, /if \(typeof restored\.terminalId === 'number' && restored\.terminalId < 0\) \{ failed\(\); return; \}/);
+    assert.match(src, /restored\.onDidOpenFailure\(failed\);/);
 });
 
 test('the launcher offers "Continue it" only on a click; the panel marks the project when Claude starts', () => {
     assert.match(src, /data-testid="claude-continue" disabled=\{this\.starting\} onClick=\{\(\) => this\.onContinue\(\)\}/);
     assert.match(src, /this\.launcher\.onContinue = \(\) => \{ void this\.start\('', true\); \}/);
     const start = src.slice(src.indexOf('async start('));
-    assert.match(start, /await widget\.start\(\);\n\s+markLastConversation\(root\.toString\(\)\);/);
+    assert.match(start, /await widget\.start\(\);\n\s+markLastConversation\(root\.toString\(\), session\.id\);/);
     const reveal = src.slice(src.indexOf('async reveal('), src.indexOf('async start('));
     assert.doesNotMatch(reveal, /newTerminal|start\(/, 'revealing still starts nothing');
 });
 
-test('the panel terminal is transient: a restart never re-runs the old question in a new Claude (persona s1)', () => {
-    assert.match(src, /id: CLAUDE_TERMINAL_ID, title: 'Claude', cwd: root\.toString\(\), destroyTermOnClose: true, useServerTitle: false, isTransient: true,/);
-});
 
 test('the seated desk opens its bottom terminal in the bottom panel itself, not after the last used (maybe discarded) terminal', () => {
     const seat = fs.readFileSync(path.join(__dirname, '../src/browser/seat-service.ts'), 'utf8');

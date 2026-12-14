@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /*
  * r4 real-app check: the round-4 persona fixes in the real built app (owned server, fixture CLIs, GPU Chrome).
- *   1. A project opens seated; Claude asked once -> after a reload the Claude launcher offers "Continue it", and a click
- *      starts `claude <mode> --continue` (no question); nothing starts before the click.
+ *   1. A project opens seated; Claude asked once (own --session-id). A page reload re-attaches to the same Claude. After quit +
+ *      reopen the launcher offers "Continue it"; a click runs `claude --resume <that id>` (no question); nothing starts before.
  *   2. Ctrl+O in the editor opens a folder dialog (not the '#' workspace-symbol picker).
  *   3. Stand up -> the world top bar shows "‹ My code"; a click sits you back down.
  *   4. Ctrl+K lists "Open starter world: Open campus"; it opens as a preview named "Open campus"; the Apply tray says the
@@ -79,13 +79,22 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
         // 1. Claude: ask once, reload, Continue it
         await page.click('[data-testid="claude-ask"]'); await page.keyboard.type('hello', { delay: 10 }); await page.keyboard.press('Enter');
         for (let i = 0; i < 40 && !fs.existsSync(claudeLog); i++) await pause(250);
-        check('1 Ask starts Claude with the question', fs.existsSync(claudeLog) && /\|.*hello$/.test(fs.readFileSync(claudeLog, 'utf8').trim()), fs.existsSync(claudeLog) ? fs.readFileSync(claudeLog, 'utf8') : 'none');
+        const lines = () => fs.existsSync(claudeLog) ? fs.readFileSync(claudeLog, 'utf8').trim().split('\n') : [];
+        const first = lines()[0] || '';
+        const sid = (first.match(/--session-id ([0-9a-f-]{36}) hello$/) || [])[1];
+        check('1 Ask starts Claude in manual mode with its own session id and the question', /\|--permission-mode manual --session-id [0-9a-f-]{36} hello$/.test(first), first);
+        // a plain page reload (F5 / open folder) re-attaches to the live Claude: no second process, panel still there
+        await page.reload({ waitUntil: 'domcontentloaded' }); await ready(); await seated(); await pause(4000);
+        const reattached = await page.evaluate(() => !!document.querySelector('#omo-claude-session') && !document.querySelector('[data-testid="claude-continue-row"]'));
+        check('1 a page reload keeps the same Claude (re-attached, no new process, no Continue offer)', reattached && lines().length === 1, { reattached, runs: lines().length });
         await pause(1500); console.log('claude log before restart:', JSON.stringify(fs.readFileSync(claudeLog, 'utf8'))); await restartServer();
         await page.reload({ waitUntil: 'domcontentloaded' }); await ready(); await seated(); await pause(4000);
         const before = fs.readFileSync(claudeLog, 'utf8').trim().split('\n').length;
         await page.waitForSelector('[data-testid="claude-continue"]', { timeout: 20000 }).catch(() => undefined);
         const offer = await page.evaluate(() => document.querySelector('[data-testid="claude-continue-row"]')?.textContent || '');
         check('1 after quitting and reopening the app the Claude launcher offers to continue the saved conversation', /Continue it/.test(offer), offer);
+        const toasts = await page.evaluate(() => [...document.querySelectorAll('.theia-notification-list-item, .theia-notification-message')].map(e => e.textContent.trim()).filter(Boolean));
+        check('1 no error toast after the reopen (the stale Claude terminal is dropped quietly)', !toasts.some(t => /fail|error/i.test(t)), toasts);
         check('1 nothing started Claude by itself after the reopen (no re-run of the old question)', fs.readFileSync(claudeLog, 'utf8').trim().split('\n').length === before);
         await shot('1-claude-continue');
         const right = await page.evaluate(() => [...document.querySelectorAll('#theia-right-content-panel .lm-TabBar-tab, #theia-right-content-panel .p-TabBar-tab')].map(t => t.textContent.trim() + (t.classList.contains('lm-mod-current') ? '*' : '')));
@@ -93,7 +102,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
         if (offer) await realClick('[data-testid="claude-continue"]');
         for (let i = 0; i < 40 && fs.readFileSync(claudeLog, 'utf8').trim().split('\n').length === before; i++) await pause(250);
         const last = fs.readFileSync(claudeLog, 'utf8').trim().split('\n').pop();
-        check('1 Continue starts `claude --permission-mode manual --continue` in the project, no question', last.startsWith(fs.realpathSync(project) + '|') && last.endsWith('--permission-mode manual --continue'), last);
+        check('1 Continue resumes THE PANEL\'s conversation: `claude --resume <its session id>` in the project, no question', !!sid && last === `${fs.realpathSync(project)}|--resume ${sid}`, last);
 
         // 2. Ctrl+O at the desk opens a folder dialog, not the '#' symbol picker
         // a real click in the code editor (the person's own action), then Ctrl+O
@@ -157,7 +166,9 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
         const ph = await page.evaluate(() => ({ phase: document.querySelector('[data-testid="presence-bar"]')?.dataset.phase, err: document.querySelector('[data-testid="presence-bar"] .omo-error')?.textContent || '' }));
         check('5 Join room works far out in a big world and stays joined (was: Invalid room position)', ph.phase === 'joined' && !ph.err, ph);
         await shot('5-joined');
-        check('no page errors', errors.length === 0, errors.slice(0, 3));
+        // Expected once: Theia's own rejection when the restored Claude terminal cannot re-attach after the backend restart.
+        const unexpected = errors.filter(e => !/^Error: Failed to start terminal for id: \d+\./.test(e));
+        check('no unexpected page errors', unexpected.length === 0, unexpected.slice(0, 3));
     } catch (error) {
         check('run completed', false, String(error && error.stack || error).slice(0, 600));
     } finally {
