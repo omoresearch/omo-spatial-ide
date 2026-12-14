@@ -35,3 +35,15 @@ test('the launcher offers "Continue it" only on a click; the panel marks the pro
     const reveal = src.slice(src.indexOf('async reveal('), src.indexOf('async start('));
     assert.doesNotMatch(reveal, /newTerminal|start\(/, 'revealing still starts nothing');
 });
+
+test('the panel terminal is transient: a restart never re-runs the old question in a new Claude (persona s1)', () => {
+    assert.match(src, /id: CLAUDE_TERMINAL_ID, title: 'Claude', cwd: root\.toString\(\), destroyTermOnClose: true, useServerTitle: false, isTransient: true,/);
+});
+
+test('the seated desk opens its bottom terminal in the bottom panel itself, not after the last used (maybe discarded) terminal', () => {
+    const seat = fs.readFileSync(path.join(__dirname, '../src/browser/seat-service.ts'), 'utf8');
+    assert.match(seat, /if \(!this\.shell\.getWidgets\('bottom'\)\.length\) await this\.openBottomTerminal\(\)\.catch\(\(\) => run\('terminal:new'\)\);/);
+    const desk = seat.slice(seat.indexOf('async openDesk('));
+    assert.ok(desk.indexOf("await this.appState.reachedState('initialized_layout')") < desk.indexOf("getWidgets('bottom')"), 'waits for the restored layout before adding a terminal');
+    assert.match(seat, /this\.shell\.addWidget\(t, \{ area: 'bottom' \}\);\n\s+await this\.shell\.revealWidget\(t\.id\);\n\s+await t\.start\(\);/);
+});

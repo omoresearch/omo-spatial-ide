@@ -131,7 +131,9 @@ export class OmoClaudePanel {
         this.launcher.setStarting(true);
         try {
             const widget = await this.terminals.newTerminal({
-                id: CLAUDE_TERMINAL_ID, title: 'Claude', cwd: root.toString(), destroyTermOnClose: true, useServerTitle: false,
+                // r4: transient: Theia must not restore this terminal after a restart. Restoring it re-ran the first question
+                // in a NEW Claude (persona s1: "this is the start of our exchange"); the launcher's "Continue it" resumes instead.
+                id: CLAUDE_TERMINAL_ID, title: 'Claude', cwd: root.toString(), destroyTermOnClose: true, useServerTitle: false, isTransient: true,
                 iconClass: 'codicon codicon-sparkle', shellPath: claude.path, shellArgs: claudeArgs(claude.args, question, resume)
             });
             widget.title.caption = 'Claude Code in this project';
