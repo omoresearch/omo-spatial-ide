@@ -31,6 +31,12 @@ test('the packaging stamps the release version into the payload package.json the
     const pkg = fs.readFileSync(path.join(__dirname, '../../scripts/package-release.cjs'), 'utf8');
     assert.match(pkg, /path\.join\('browser-app', 'package\.json'\)/, 'the staged browser-app/package.json is rewritten with the release version (the bundled backend reads it)');
     assert.match(pkg, /'package\.json', path\.join\('browser-app', 'package\.json'\)/, 'both payload layouts are stamped');
+    const { parseArgs } = require('../../scripts/package-release.cjs');
+    assert.equal(parseArgs(['out', '--version', '0.14.0-test1']).version, '0.14.0-test1');
+    assert.equal(parseArgs(['out']).version, undefined, 'no --version: package.json version as before');
+    assert.throws(() => parseArgs(['out', '--version', '../evil']), /Invalid --version/);
+    const yml = fs.readFileSync(path.join(__dirname, '../../../.github/workflows/omo-macos-release.yml'), 'utf8');
+    assert.match(yml, /--version "\$VER"/, 'the workflow passes the release tag version to the packager');
 });
 
 test('home screen: what to try in 5 minutes, and the sample button names what it makes', () => {

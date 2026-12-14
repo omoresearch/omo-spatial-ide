@@ -29,10 +29,16 @@ const APP_NAME = 'Omo Spatial IDE';
 const BUNDLE_ID = 'space.omo.spatial-ide';
 
 function parseArgs(argv) {
-    const out = { outDir: undefined, formats: undefined, node: true, tmux: true };
+    const out = { outDir: undefined, formats: undefined, node: true, tmux: true, version: undefined };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (a === '--formats' && argv[i + 1]) out.formats = argv[++i].split(',').map(s => s.trim()).filter(Boolean);
+        else if (a === '--version' && argv[i + 1]) {
+            out.version = argv[++i];
+            // r5: the release workflow passes the tag version (e.g. 0.14.0-test1) so artifact names, the
+            // app bundle version and the in-app Send-feedback stamp all carry the real release version.
+            if (!/^[0-9A-Za-z][0-9A-Za-z.+_-]*$/.test(out.version)) throw new Error(`Invalid --version: ${out.version}`);
+        }
         else if (a === '--no-node') out.node = false;
         else if (a === '--no-tmux') out.tmux = false;
         else if (!a.startsWith('-') && out.outDir === undefined) out.outDir = a;
@@ -343,7 +349,7 @@ function buildAppImage(out, stage, version, icons) {
 async function main() {
     const opts = parseArgs(process.argv.slice(2));
     const out = path.resolve(opts.outDir || path.join(ROOT, 'dist'));
-    const version = require(path.join(ROOT, 'package.json')).version;
+    const version = opts.version || require(path.join(ROOT, 'package.json')).version;
     const platformArch = `${process.platform}-${process.arch}`;
     const name = `omo-spatial-ide-${version}-${platformArch}`;
     const stage = path.join(out, name);
