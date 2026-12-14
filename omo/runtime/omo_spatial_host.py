@@ -1691,25 +1691,24 @@ def op_input(a):
         raise HostError("view is not live")
     if FAULT_NOOP_INPUT:
         return None
-    # r5 review B3: only lines submitted at an idle shell prompt may be recorded as the tab's last
-    # command (a password at a sudo/ssh prompt, or REPL/vim input, must never be saved or re-run).
-    # Busy is sampled BEFORE this input lands — after Enter the new command is already running.
-    record_ok = False
-    if "\r" in data or "\n" in data:
-        try:
-            with WS.lock:
+    submitted: list[str] = []
+    tab_id = v.tab_id
+    # r5 review B3/S1: the gate is taken FIRST (inside _input_delivery's lock order), and the
+    # idle-prompt snapshot runs while the gate is held — a pending transition cannot complete
+    # mid-delivery, and no lock order is inverted (the snapshot reads tmux directly, no WS.lock).
+    with v.lock, _input_delivery(v):
+        record_ok = False
+        if "\r" in data or "\n" in data:
+            try:
                 ws = ob.META.workspaces.get(v.ws_id)
                 raw_tab = next((t for t in (ws or {}).get("tabs", []) if t["id"] == v.tab_id), None)
                 if raw_tab is not None and raw_tab.get("kind") == "shell":
-                    win = WS._windows_locked(ws, ob.TM.server_id()).get(v.tab_id)
+                    win = next((w for w in ob.TM.windows(ob.ws_session(v.ws_id)) if w["tab"] == v.tab_id), None)
                     if win:
                         _cmd, busy = ob.foreground(win["cmd"], win["pid"])
                         record_ok = not busy
-        except Exception:
-            record_ok = False
-    submitted: list[str] = []
-    tab_id = v.tab_id
-    with v.lock, _input_delivery(v):
+            except Exception:
+                record_ok = False
         v.view.live_again()
         for part in (p for p in re.split(r"(\r)", data) if p):
             if part == "\r":
