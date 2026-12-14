@@ -219,19 +219,19 @@ export function worldMover(world: WorldSpec, extra: readonly Footprint[] = []): 
             return { x, z };
         };
         let { x, z } = axisMove(dx, dz);
-        // r4 (persona l1, 3 min lost, Space station): against the edge of a TURNED desk both axis steps end inside it, so
-        // W and S did nothing. Then slide: try the step turned 45° and 90° either way (shorter), never into a footprint.
+        // r4 (persona l1, 3 min lost, Space station): wedged between the centre console and a turned console, both axis steps
+        // ended inside a desk, so W and S did nothing. Then slide: the step turned 45° one way (0.7x). Review r4 S3: only when
+        // that step AND the next are free (no shudder in corners), and only when exactly ONE side is free: walking dead-on
+        // into a flat wall frees both sides alike, and then you stay put instead of being dragged along the wall.
         if (!trapped && x === player.x && z === player.z && (dx || dz)) {
-            // Prefer the slide whose NEXT step is free too, so the walker follows the edge instead of rocking back and forth.
-            let fallback: { x: number; z: number } | undefined;
-            for (const [a, k] of [[Math.PI / 4, 0.7], [-Math.PI / 4, 0.7], [Math.PI / 2, 0.5], [-Math.PI / 2, 0.5]] as const) {
-                const c = Math.cos(a), sn = Math.sin(a), sx = (dx * c - dz * sn) * k, sz = (dx * sn + dz * c) * k;
-                const nx = Math.max(b.minX, Math.min(b.maxX, player.x + sx)), nz = Math.max(b.minZ, Math.min(b.maxZ, player.z + sz));
-                if ((nx === player.x && nz === player.z) || blocked(nx, nz)) continue;
-                if (!blocked(nx + sx, nz + sz) && (nx + sx >= b.minX && nx + sx <= b.maxX && nz + sz >= b.minZ && nz + sz <= b.maxZ)) { fallback = undefined; x = nx; z = nz; break; }
-                fallback ??= { x: nx, z: nz };
-            }
-            if (fallback && x === player.x && z === player.z) { x = fallback.x; z = fallback.z; }
+            const slide = (a: number): { x: number; z: number } | undefined => {
+                const c = Math.cos(a), sn = Math.sin(a), sx = (dx * c - dz * sn) * 0.7, sz = (dx * sn + dz * c) * 0.7;
+                const ok = (px: number, pz: number): boolean => px >= b.minX && px <= b.maxX && pz >= b.minZ && pz <= b.maxZ && !blocked(px, pz);
+                return ok(player.x + sx, player.z + sz) && ok(player.x + 2 * sx, player.z + 2 * sz) ? { x: player.x + sx, z: player.z + sz } : undefined;
+            };
+            const l = slide(Math.PI / 4), r = slide(-Math.PI / 4);
+            const one = l && !r ? l : r && !l ? r : undefined;
+            if (one) { x = one.x; z = one.z; }
         }
         return { ...player, x, z };
     };
