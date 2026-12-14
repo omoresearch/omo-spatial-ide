@@ -613,7 +613,7 @@ export class OmoWorldWidget extends ReactWidget {
             // Ctrl+K there must still open the Omo palette (it was a VS Code chord, and the typed
             // search text landed in the source file). In a terminal screen Ctrl+K stays the shell's.
             const fromEditor = inMonacoEditor(event.target);
-            if (!this.room || this.configuring || this.isDisposed || (!this.isVisible && !fromEditor)) return;
+            if (!this.room || this.configuring || this.isDisposed || (!this.isVisible && !fromEditor && !this.paletteOpen)) return;
             const c = this.focusMode.controls;
             if (!isPaletteKey(event, !fromEditor && !!c && (c.typing || c.attached))) return;
             event.preventDefault(); event.stopImmediatePropagation();

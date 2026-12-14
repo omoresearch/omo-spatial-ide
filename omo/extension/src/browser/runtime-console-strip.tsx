@@ -158,7 +158,7 @@ export function FocusTabs(props: { state: RuntimeConsoleState; controller?: Runt
             onClick={() => controller?.requestRevive(t.id)}><Icon name="refresh" size={13} /><span className="omo-focus-tab-label">Resume {t.name}</span></button>)}
         {/* r5 (persona p1): a shell desk whose loop died in a restart re-runs its last command in one click. */}
         {ws.tabs.filter(t => t.kind === 'shell' && t.lastCommand && !t.busy && t.state === 'running').slice(0, 2).map(t => <button key={`rerun-${t.id}`} type="button"
-            className="omo-focus-tab-new is-revive" data-testid={`focus-rerun-${t.id}`} disabled={locked}
+            className="omo-focus-tab-new is-agent is-revive" data-testid={`focus-rerun-${t.id}`} disabled={locked}
             title={`Re-run in ${t.name}: ${t.lastCommand}`}
             onClick={() => { void controller?.rerunTab(t.id); }}><Icon name="refresh" size={13} /><span className="omo-focus-tab-label">Re-run {t.name}</span></button>)}
         {repeat && <button type="button" className="omo-focus-tab-new is-repeat" data-testid="focus-new-last" data-kind={repeat.kind} disabled={locked || !repeat.available}

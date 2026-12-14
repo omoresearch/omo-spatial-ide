@@ -33,7 +33,22 @@ test('ensureClaudeTrust without CLAUDE_CONFIG_DIR uses ~/.claude.json, creates t
     assert.equal(await be.ensureClaudeTrust({ root: '' }), false);
 });
 
-test('trust given in the IDE reaches Claude: the trust service seeds Claude trust when it grants', () => {
+test('ensureClaudeTrust follows a symlinked config (dotfile managers) and never clobbers invalid JSON', async () => {
+    const { home, proj } = fixture();
+    const cfg = path.join(home, 'claude-cfg'); fs.mkdirSync(cfg);
+    const target = path.join(home, 'real-claude.json');
+    fs.writeFileSync(target, JSON.stringify({ theme: 'dark' }));
+    fs.symlinkSync(target, path.join(cfg, '.claude.json'));
+    const be = new HomeBackend({ home, env: { HOME: home, CLAUDE_CONFIG_DIR: cfg } });
+    assert.equal(await be.ensureClaudeTrust({ root: proj }), true);
+    assert.ok(fs.lstatSync(path.join(cfg, '.claude.json')).isSymbolicLink(), 'the symlink itself is preserved');
+    assert.equal(JSON.parse(fs.readFileSync(target, 'utf8')).projects[fs.realpathSync(proj)].hasTrustDialogAccepted, true, 'the target carries the entry');
+    fs.writeFileSync(target, '{not json');
+    assert.equal(await be.ensureClaudeTrust({ root: proj }), false, 'invalid existing config is never clobbered');
+    assert.equal(fs.readFileSync(target, 'utf8'), '{not json');
+});
+
+test('trust given in the IDE reaches Claude: the trust service seeds Claude trust when it grants (prompt yes or Omo sample only)', () => {
     const trust = src('home-trust.ts');
     assert.match(trust, /ensureClaudeTrust/, 'home-trust seeds Claude trust');
     const proto = fs.readFileSync(path.join(__dirname, '../src/common/home-protocol.ts'), 'utf8');

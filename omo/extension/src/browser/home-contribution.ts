@@ -41,7 +41,7 @@ export class OmoHomeContribution implements CommandContribution, KeybindingContr
             const mq = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
             const onChange = (): void => { window.dispatchEvent(new Event('resize')); watchDpr(); };
             if (typeof mq.addEventListener === 'function') mq.addEventListener('change', onChange, { once: true });
-            else if (typeof mq.addListener === 'function') mq.addListener(onChange);
+            else if (typeof mq.addListener === 'function') { const once = (): void => { mq.removeListener?.(once); onChange(); }; mq.addListener(once); }
         };
         watchDpr();
         // Alt+Shift+D anywhere (also on the world canvas, which keeps most keys for itself): sit / stand.

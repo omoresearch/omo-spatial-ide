@@ -1248,22 +1248,26 @@ def op_tab_rerun(a):
     command = str(tab.get("last_command") or "").strip()
     if not command or "\n" in command or "\r" in command:
         raise HostError("this tab has no command to re-run yet")
-    current = next((t for t in describe(ws_id)["tabs"] if t["id"] == tab["id"]), None)
-    if current is None or current["state"] != "running":
-        raise HostError("revive this tab first, then re-run its last command")
-    if current["busy"]:
-        raise HostError(f"'{command[:40]}' is running in this tab; finish or interrupt it first")
     ensure_server()
+    # r5 review S1: the busy check and the send are one locked step (no keystroke can interleave),
+    # and a half-typed line is killed with C-u first so the stored command runs on its own line.
     with WS.lock:
         ws = ob.META.workspaces[ws_id]
-        win = WS._windows_locked(ws, ob.TM.server_id()).get(tab["id"])
-    if not win:
-        raise HostError("this tab is not running; revive it first")
-    target = win["id"]  # the tmux window id (@N) of this tab's pane
-    sent = ob.TM.run("send-keys", "-t", target, "-l", command)
-    if sent.returncode != 0:
-        raise HostError("the command could not be sent to this tab")
-    ob.TM.run("send-keys", "-t", target, "Enter")
+        server = ob.TM.server_id()
+        current = next((t for t in WS._describe_locked(ws, server)["tabs"] if t["id"] == tab["id"]), None)
+        if current is None or current["state"] != "live":
+            raise HostError("revive this tab first, then re-run its last command")
+        if current["busy"]:
+            raise HostError(f"'{command[:40]}' is running in this tab; finish or interrupt it first")
+        win = WS._windows_locked(ws, server).get(tab["id"])
+        if not win:
+            raise HostError("this tab is not running; revive it first")
+        target = win["id"]  # the tmux window id (@N) of this tab's pane
+        ob.TM.run("send-keys", "-t", target, "C-u")
+        sent = ob.TM.run("send-keys", "-t", target, "-l", command)
+        if sent.returncode != 0:
+            raise HostError("the command could not be sent to this tab")
+        ob.TM.run("send-keys", "-t", target, "Enter")
     return describe(ws_id)
 
 
@@ -1687,6 +1691,24 @@ def op_input(a):
         raise HostError("view is not live")
     if FAULT_NOOP_INPUT:
         return None
+    # r5 review B3: only lines submitted at an idle shell prompt may be recorded as the tab's last
+    # command (a password at a sudo/ssh prompt, or REPL/vim input, must never be saved or re-run).
+    # Busy is sampled BEFORE this input lands — after Enter the new command is already running.
+    record_ok = False
+    if "\r" in data or "\n" in data:
+        try:
+            with WS.lock:
+                ws = ob.META.workspaces.get(v.ws_id)
+                raw_tab = next((t for t in (ws or {}).get("tabs", []) if t["id"] == v.tab_id), None)
+                if raw_tab is not None and raw_tab.get("kind") == "shell":
+                    win = WS._windows_locked(ws, ob.TM.server_id()).get(v.tab_id)
+                    if win:
+                        _cmd, busy = ob.foreground(win["cmd"], win["pid"])
+                        record_ok = not busy
+        except Exception:
+            record_ok = False
+    submitted: list[str] = []
+    tab_id = v.tab_id
     with v.lock, _input_delivery(v):
         v.view.live_again()
         for part in (p for p in re.split(r"(\r)", data) if p):
@@ -1698,17 +1720,21 @@ def op_input(a):
                 raise HostError("input could not be delivered: the view is closed")
             if part != "\r":
                 v.last_text = time.monotonic()
+        submitted = v.desk_cmds.feed(data)  # under v.lock, so a tab switch cannot reattribute the line
+        tab_id = v.tab_id
     # r5 (persona p1): remember the last line a person submitted in a shell tab, so a desk whose loop
     # died in a restart can re-run it in one click. Only delivered input counts; agent tabs keep Resume.
-    submitted = v.desk_cmds.feed(data)
-    if submitted:
+    # The META mutate+save runs under WS.lock (META is saved from many threads), and a save failure here
+    # must never turn already-delivered input into an error the person is told to retype (review S2).
+    if submitted and record_ok:
         try:
-            tab = tab_of(v.ws_id, v.tab_id)
-        except Exception:
-            tab = None
-        if tab is not None and tab.get("kind") == "shell" and tab.get("last_command") != submitted[-1]:
-            tab["last_command"] = submitted[-1]
-            ob.META.save()
+            with WS.lock:
+                tab = tab_of(v.ws_id, tab_id)
+                if tab.get("kind") == "shell" and tab.get("last_command") != submitted[-1]:
+                    tab["last_command"] = submitted[-1]
+                    ob.META.save()
+        except Exception as exc:
+            ob.log(f"desk last_command not saved: {exc}")
     return None
 
 

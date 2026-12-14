@@ -82,14 +82,18 @@ function stagePayload(stage, version, platformArch) {
     for (const rel of ['scripts/start.cjs', 'scripts/runtime-ide-plugins.cjs', 'scripts/doctor.cjs', 'scripts/prepare-ide.cjs', 'ide-extensions.lock.json', 'package.json', 'README.md', 'MAC-SETUP.md', 'SETUP.md']) {
         if (fs.existsSync(path.join(ROOT, rel))) copy(rel);
     }
-    // r5: stamp the release version into the staged payload package.json, so the running app can report
-    // its real version (Help > Send feedback). The repo package.json keeps its own version untouched.
-    try {
-        const stagedPkg = path.join(stage, 'package.json');
-        const pkg = JSON.parse(fs.readFileSync(stagedPkg, 'utf8'));
-        pkg.version = version;
-        fs.writeFileSync(stagedPkg, JSON.stringify(pkg, null, 2) + '\n');
-    } catch { /* an unstamped payload still packages; the app reports "unknown" */ }
+    // r5: stamp the release version into the staged payload package.json files, so the running app can report
+    // its real version (Help > Send feedback). Both layouts the backend may resolve __dirname against are
+    // stamped: the payload root and browser-app/ (where the bundled backend's ../../package.json lands).
+    // The repo package.json files keep their own version untouched.
+    for (const rel of ['package.json', path.join('browser-app', 'package.json')]) {
+        try {
+            const stagedPkg = path.join(stage, rel);
+            const pkg = JSON.parse(fs.readFileSync(stagedPkg, 'utf8'));
+            pkg.version = version;
+            fs.writeFileSync(stagedPkg, JSON.stringify(pkg, null, 2) + '\n');
+        } catch { /* an unstamped payload still packages; the app reports "unknown" */ }
+    }
     // t2:pkg: the standalone room server (shared rooms) and its one dependency, ws, so the package can host rooms.
     for (const rel of ['server/omo-room-server.cjs', 'server/package.json', 'server/README.md', 'server/src', 'server/vendor', 'server/client']) copy(rel);
     const wsDir = path.dirname(require.resolve('ws/package.json', { paths: [path.join(ROOT, 'server'), ROOT] }));

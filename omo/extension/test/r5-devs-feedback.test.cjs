@@ -29,7 +29,8 @@ test('Help > Send feedback opens that mailto, and the backend reports app versio
 
 test('the packaging stamps the release version into the payload package.json the app reads', () => {
     const pkg = fs.readFileSync(path.join(__dirname, '../../scripts/package-release.cjs'), 'utf8');
-    assert.match(pkg, /path\.join\(stage, 'package\.json'\)/, 'the staged package.json is rewritten with the release version');
+    assert.match(pkg, /path\.join\('browser-app', 'package\.json'\)/, 'the staged browser-app/package.json is rewritten with the release version (the bundled backend reads it)');
+    assert.match(pkg, /'package\.json', path\.join\('browser-app', 'package\.json'\)/, 'both payload layouts are stamped');
 });
 
 test('home screen: what to try in 5 minutes, and the sample button names what it makes', () => {

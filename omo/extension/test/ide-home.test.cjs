@@ -218,10 +218,11 @@ test('the old first-run screens never show over the home screen or a seated proj
 
 test('trust: only folders Omo made skip the prompt (sample trusted, default folder restricted); everything else goes through Theia unchanged', () => {
     const s = src('home-trust.ts');
-    assert.match(s, /if \(kind === 'trust'\) \{ await this\.seedClaudeTrust\(onlyRoot\); return true; \}/);
+    assert.match(s, /if \(kind === 'trust'\) \{ await this\.seedClaudeTrust\(root\); return true; \}/);
     assert.match(s, /if \(kind === 'restricted'\) return false;/);
-    assert.match(s, /const trusted = await super\.calculateWorkspaceTrust\(\);/);
-    assert.match(s, /if \(trusted === true && onlyRoot\) await this\.seedClaudeTrust\(onlyRoot\);/, 'r5: IDE trust is carried to Claude Code');
+    assert.match(s, /return super\.calculateWorkspaceTrust\(\);/, 'no seeding on the inherited/disabled path (r5 review B2)');
+    assert.match(s, /override async showTrustPromptDialog\(\)[^\n]*\n[^\n]*super\.showTrustPromptDialog\(\)/);
+    assert.match(s, /if \(trusted === true\) \{ const root = this\.onlyRoot\(\); if \(root\) await this\.seedClaudeTrust\(root\); \}/, 'r5: an explicit prompt yes is carried to Claude Code');
     assert.match(src('omo-frontend-module.ts'), /rebind\(WorkspaceTrustService\)\.to\(OmoWorkspaceTrustService\)/);
 });
 

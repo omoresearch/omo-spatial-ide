@@ -35,9 +35,20 @@ class DeskCommandTrackerTest(unittest.TestCase):
 
     def test_escape_sequences_are_ignored_not_typed(self):
         t = DeskCommandTracker()
-        out = t.feed("\x1b[A")  # up arrow: no text
-        out += t.feed("\x1b[Bmake test\r")
-        self.assertEqual(out, ["make test"])
+        out = t.feed("\x1b[A")  # up arrow: history recall — the line is no longer certain (r5 review B3)
+        out += t.feed("make test\r")
+        self.assertEqual(out, [], "a line recalled/edited with arrows is never recorded as the last command")
+
+    def test_tab_completion_and_alt_edits_are_not_recorded(self):
+        t = DeskCommandTracker()
+        self.assertEqual(t.feed("mak\t te\t\r"), [])
+        t2 = DeskCommandTracker()
+        self.assertEqual(t2.feed("make\x1bb test\r"), [], "Alt+b moves the cursor: reconstructed line would be wrong")
+
+    def test_clean_lines_after_a_dirty_one_record_again(self):
+        t = DeskCommandTracker()
+        self.assertEqual(t.feed("pig\t\r"), [])
+        self.assertEqual(t.feed("echo ok\r"), ["echo ok"])
 
     def test_empty_enter_and_whitespace_submit_nothing(self):
         t = DeskCommandTracker()
