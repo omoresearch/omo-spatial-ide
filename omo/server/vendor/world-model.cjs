@@ -1,4 +1,4 @@
-// GENERATED from omo/extension/src/common/world-model.ts (sha256 ea143789b4d52fd7fe3717e036ee0d38d9d07e2f02241197bf60a955e951e9a8). Do not edit.
+// GENERATED from omo/extension/src/common/world-model.ts (sha256 462907f9e43f0c9bac3f488c8780860c0839f46793c5a87db1c7418c85a5038d). Do not edit.
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.worldStorageKey = exports.SLOT_RE = exports.PURPOSE_RE = exports.ASSET_ID_RE = exports.SITE_VISTAS = exports.SITE_WEATHERS = exports.SITE_TIMES = exports.WORLD_ID_RE = exports.WALL_SIDES = exports.ROOM_MAX = exports.ROOM_MIN = exports.SHELL_MAX = exports.SHELL_MIN = exports.WORLD_MAX_BYTES = exports.WORLD_MAX_STATIONS = exports.WORLD_MAX_ENTITIES = exports.WORLD_VERSION_V2 = exports.WORLD_VERSION = void 0;
@@ -267,6 +267,10 @@ function applyWorldOps(world, ops) {
                 break;
             }
             case 'site': {
+                if (o.site === null) {
+                    delete next.site;
+                    break;
+                } // r4: clear
                 if (!o.site || typeof o.site !== 'object' || Array.isArray(o.site))
                     return { ok: false, error: 'site needs fields.' };
                 const site = { ...(next.site ?? {}), ...o.site };
@@ -350,6 +354,11 @@ function shellToFit(shell, point, margin = 2) {
  * undefined when the world cannot grow enough (SHELL_MAX). Prepend the result to the add/move op.
  */
 function growOpsFor(world, entity, transform = entity.transform, margin = 2) {
+    // r4 (persona p1, 3 min lost): HQ floors stand far off the ground shell on purpose (x 200-320 m; the validator allows
+    // them anywhere within SHELL_MAX / 2). Adding desks on a floor grew the ground to 658 m. A floor room, and anything
+    // standing inside one, never grows the shell; the floor room itself bounds it (reshape grows the floor instead).
+    if ((entity.kind === 'room' && entity.floor) || (entity.kind !== 'room' && floorAt(world, transform)))
+        return [];
     const r = entity.kind === 'room' ? roomRect({ ...entity, transform }) : undefined;
     const reach = entity.kind === 'room' ? 0 : entityRadius(entity);
     const corners = r ? [{ x: r.minX, z: r.minZ }, { x: r.maxX, z: r.maxZ }, { x: r.minX, z: r.maxZ }, { x: r.maxX, z: r.minZ }]

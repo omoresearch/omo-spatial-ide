@@ -18,6 +18,8 @@ import { hqFloorOps, railEntries } from '../common/hq-floors'; // HQ floors
 import { addFloorOps, MAX_FLOORS, railKeyTarget } from '../common/floor-size'; /* space:rooms C */
 import { floorRooms } from '../common/world-model'; /* space:rooms C */
 import { WorldPresetPanel } from './world-preset-panel'; // w2:templates
+import { starterWorldEntries, starterWorld as starterTemplateWorld } from '../common/starter-worlds'; // r4
+import { worldUndoEntries } from './world-undo-palette'; // r4
 import { ROOM_LAYOUTS, ROOM_KITS } from '../common/player-state';
 import type { RoomLayoutId, RoomKitId, PlayerPose } from '../common/player-state';
 import { OmoRuntimeService } from '../common/runtime-protocol';
@@ -571,6 +573,27 @@ export class OmoWorldWidget extends ReactWidget {
             this.proposeNewWorld(worldFromPack(pack), `the generated world “${pack.prompt.slice(0, 60)}”`, `Generated world “${pack.prompt.slice(0, 60)}” (${Math.round(pack.walkable_m2 ?? 0)} m² walkable)`);
         } catch (error) { this.error = error instanceof Error ? error.message : 'That generated world could not be opened.'; this.update(); }
     };
+    /** r4 (persona n1, 3 min lost): undo an applied world change (a generated world, a template, an arrange) from Ctrl+K. */
+    private undoWorldChange = (): void => {
+        const store = this.currentWorldStore(); if (!store) return;
+        const label = store.undoLabel, r = store.undo();
+        if (r.ok) { this.error = ''; this.feedback = `Undone: ${label ?? 'the last change'}. Ctrl+K → Redo puts it back.`; } else this.error = r.error;
+        this.update();
+    };
+    private redoWorldChange = (): void => {
+        const store = this.currentWorldStore(); if (!store) return;
+        const r = store.redo();
+        if (r.ok) { this.error = ''; this.feedback = `Redone: ${store.undoLabel ?? 'the change'}.`; } else this.error = r.error;
+        this.update();
+    };
+    /** r4: a starter world (Open campus, NYC skyscraper, …) from Ctrl+K, as the same Apply/Discard preview as a generated world. */
+    private openStarterWorld = (templateId: string): void => {
+        this.closePalette();
+        const world = starterTemplateWorld(templateId);
+        if (!world) { this.error = 'That starter world could not be loaded.'; this.update(); return; }
+        if (this.worldView !== 'world') this.closeWorkspacePanels();
+        this.proposeNewWorld(world, `the starter world “${world.name}”`, `Starter world “${world.name}”`);
+    };
     private closePalette = (): void => { this.paletteOpen = false; this.update(); if (!this.sheet) this.refocusWorld(); };
     private openSheet = (section: SheetSection = 'share'): void => { this.worldScene?.releaseTyping(); this.paletteOpen = false; this.sheet = section; this.update(); };
     private closeSheet = (): void => { this.sheet = undefined; this.update(); this.refocusWorld(); };
@@ -635,6 +658,9 @@ export class OmoWorldWidget extends ReactWidget {
                 if (!desk || !this.room || this.configuring || (c && (c.attached || c.typing)) || !this.isVisible || !this.node.contains(document.activeElement)) return;
                 event.preventDefault(); event.stopImmediatePropagation(); this.closeWorkspacePanels(); this.chooseStation(desk.id); this.focusMode.attachTo(desk.id as TerminalWorkstation); return;
             }
+            // r4 (persona p1, 2 min lost): at a desk the desk bar says Ctrl+1..9 = desk n, but the floor key won and moved your
+            // body to another floor while the desk kept the keys. Attached or typing, Ctrl+n is the desk switch (focus lane).
+            { const c = this.focusMode.controls; if (c && (c.attached || c.typing)) return; }
             event.preventDefault(); event.stopImmediatePropagation(); this.worldScene?.goFloor(id);
         };
         window.addEventListener('keydown', key, true); this.toDispose.push({ dispose: () => window.removeEventListener('keydown', key, true) });
@@ -750,6 +776,7 @@ export class OmoWorldWidget extends ReactWidget {
             out.push({ id: 'world-share', group: 'World', label: 'Share this world', hint: 'Download a .omo-world.json file', icon: 'users', run: this.shareThisWorld },
                 { id: 'world-open', group: 'World', label: 'Open a world file', hint: why ?? 'Import as a new world (Apply keeps it)', icon: 'window', disabled: !edit, run: this.openWorldFilePicker },
                 { id: 'world-from-data', group: 'World', label: 'Build a world from data', hint: why ?? 'CSV file or repo folder', icon: 'plus', disabled: !edit, run: this.openDataDialog });
+            for (const s of starterWorldEntries()) out.push({ id: s.id, group: 'World', label: s.label, hint: why ?? `${s.hint} (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => this.openStarterWorld(s.templateId) }); /* r4: starter worlds in Ctrl+K */
             for (const p of this.worldPacks) out.push({ id: `world-pack-${p.id}`, group: 'World', label: `Open generated world: ${p.prompt.slice(0, 48)}`, hint: why ?? `${p.walkable ? `${Math.round(p.walkable)} m² walkable, ` : ''}baked on this PC (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => { void this.openWorldPack(p.id); } }); /* World Director */ }
         { const w = this.currentWorldStore()?.world; // HQ floors: seed the HQ floors; 'Go to <room>' for each floor
             if (w) out.push({ id: 'hq-floors', group: 'World', label: 'Make HQ floors', hint: 'Library, Lounge and Studio, each its own floor above the city', icon: 'plus', disabled: !this.canEditWorld() || !hqFloorOps(w).length, run: this.makeHqFloors });
@@ -765,6 +792,7 @@ export class OmoWorldWidget extends ReactWidget {
                 run: () => { if (voiceOn) this.voiceHub?.voice?.toggleMuted(); else void this.voiceHub?.voice?.enable(); } },
             { id: 'voice-settings', group: 'Voice', label: 'Voice and speech settings', hint: 'Speech download, voice check, read aloud', icon: 'volume', run: () => this.openSheet('voice') },
             { id: 'build', group: 'Room', label: this.buildMode.active ? 'Leave build mode' : 'Build mode', keys: 'B', icon: 'plus', run: () => { this.closeWorkspacePanels(); this.buildMode.toggle(); } },
+            ...worldUndoEntries(this.currentWorldStore(), this.canEditWorld(), () => { this.closePalette(); this.undoWorldChange(); }, () => { this.closePalette(); this.redoWorldChange(); }), /* r4 */
             { id: 'auto-arrange', group: 'Room', label: 'Auto-arrange room', hint: 'Clear walkways and tidy desk rows. Ctrl+Z puts it back', keys: 'Shift+A', icon: 'refresh', disabled: !this.currentWorldStore() || !this.canEditWorld(), run: () => this.autoArrangeRoom() }, /* space:arrange B */
             { id: 'admin', group: 'Room', label: 'World admin', keys: 'H', icon: 'pencil', disabled: !this.admin, run: () => this.admin?.toggle() },
             { id: 'full-screen-terminal', group: 'Desks', label: 'Full-screen terminal', keys: 'F', hint: 'The nearest desk, full window', icon: 'maximize', disabled: !this.room || this.configuring, run: () => this.focusMode.fullScreenActive() }, // world-ui r4/4: was a chip in the view
@@ -1366,7 +1394,8 @@ export class OmoWorldWidget extends ReactWidget {
             {/* ide-home (mount hook): the open-project home screen */}{home.homeShown && <HomeScreen {...home.homeProps()} />}
             {/* world-ui (mount hook): immersive = the ONE slim floating top bar, ⌘K palette and settings sheet. */}
             {this.room && !this.configuring && this.immersive.mode.active && <WorldTopBar roomName={this.shownWorldName()} view={this.worldView} presence={this.presenceState} hud={this.hudHub} voice={this.voiceHub}
-                error={this.error} onView={this.chooseView} onShare={() => this.openSheet('share')} onPalette={this.openPalette} onSettings={() => this.openSheet('room')}/>}
+                error={this.error} onView={this.chooseView} onShare={() => this.openSheet('share')} onPalette={this.openPalette} onSettings={() => this.openSheet('room')}
+                onSit={this.seat.available ? () => this.seat.sit() : undefined} /* r4: back to my code */ />}
             {this.room && !this.configuring && <CommandPalette open={this.paletteOpen} commands={this.paletteOpen ? this.paletteCommands() : []} onClose={this.closePalette}/>}
             {this.room && !this.configuring && this.dataDialogOpen && <DataWorldDialog folderHint={this.project?.path.fsPath()} theme={this.currentWorldStore()?.world.shell.theme} openFolder={this.openDataFolder} onBuild={this.buildFromData} onClose={this.closeDataDialog}/>}{/* promise:share (L7) */}
             {this.room && !this.configuring && this.immersive.mode.active && this.sheet && <SettingsSheet section={this.sheet} onSection={section => { this.sheet = section; this.update(); }} onClose={this.closeSheet}>{this.sheetSections(taskSourceUri)}</SettingsSheet>}

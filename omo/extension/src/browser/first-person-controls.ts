@@ -39,6 +39,8 @@ const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const LOOK_SPEED = 0.004, LOCKED_LOOK_SPEED = 0.0024;
 /** w4:big — Shift+WASD runs at this multiple of walking speed (2.7 m/s -> ~8 m/s). */
+/** r4: held-arrow turn rate, rad/s (90° in about 0.9 s, like a game's keyboard turn). */
+export const TURN_RATE = 1.75;
 const SPRINT = 3;
 const POINTER_LOOK_KEY = 'omo.pointerLook';
 const WALK_HINT = 'Walking · WASD to move (hold Shift to run). Drag to look. Click a monitor to use it.';
@@ -278,8 +280,10 @@ export class FirstPersonControls {
             if(key==='l'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.repeat){event.preventDefault();const was=this.lookEnabled;this.setPointerLook(!was);noteKeyCommand(event,()=>this.setPointerLook(was));return;}
             if(['w','a','s','d'].includes(key)){event.preventDefault();this.keys.add(key);}
             this.sprint=event.shiftKey; // w4:big — hold Shift to run (big worlds)
-            if(event.key==='ArrowLeft'){event.preventDefault();this.pose.yaw+=0.07;}
-            if(event.key==='ArrowRight'){event.preventDefault();this.pose.yaw-=0.07;}
+            // r4 (persona l1, 3 min lost): a held arrow turned only 0.07 rad per key repeat (~40 s of holds for 90° on a
+            // laptop). The first press still turns 0.07 rad at once; while held, step() turns at TURN_RATE rad/s.
+            if(event.key==='ArrowLeft'){event.preventDefault();if(!event.repeat)this.pose.yaw+=0.07;this.keys.add('arrowleft');}
+            if(event.key==='ArrowRight'){event.preventDefault();if(!event.repeat)this.pose.yaw-=0.07;this.keys.add('arrowright');}
             if(event.key==='ArrowUp'){event.preventDefault();this.pose.pitch=Math.min(1.2,this.pose.pitch+0.05);}
             if(event.key==='ArrowDown'){event.preventDefault();this.pose.pitch=Math.max(-1.2,this.pose.pitch-0.05);}
         });
@@ -450,6 +454,7 @@ export class FirstPersonControls {
         if(!this.enabled)return;
         if(!this.typing&&this.focusState.phase==='walk'){
             const k=this.keys;
+            const turn=Number(k.has('arrowleft'))-Number(k.has('arrowright')); if(turn)this.pose.yaw+=turn*TURN_RATE*Math.min(seconds,0.1); // r4
             const speed=this.velocity.step(Number(k.has('w'))-Number(k.has('s')),Number(k.has('d'))-Number(k.has('a')),seconds);
             // advancePlayer moves at full speed along the input direction; eased speed scales the time step.
             if(speed>0){const input={forward:this.velocity.forward,right:this.velocity.right},time=seconds*Math.min(1,speed);for(let i=0;i<(this.sprint?SPRINT:1);i++)this.pose=this.mover?this.mover(this.pose,input,time):advancePlayer(this.pose,input,time,this.layout); /* w4:big: running = several normal steps, so thin walls still block */} // w2:render

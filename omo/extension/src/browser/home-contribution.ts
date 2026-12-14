@@ -19,6 +19,8 @@ export const OPEN_FOLDER_COMMAND = { id: 'omo.openFolder', label: 'File: Open Fo
 export const OPEN_PROJECT_COMMAND = { id: 'omo.openProject', label: 'Omo: Open project… (home screen)' };
 export const CLAUDE_REVEAL_COMMAND = { id: 'omo.claude.reveal' };
 export const HOME_SHOW_EVENT = 'omo:home-show';
+/** Theia's "Go to Symbol in Workspace…" (monaco workspace-symbol-command). */
+export const WORKSPACE_SYMBOLS_COMMAND_ID = 'languages.workspace.symbol';
 
 @injectable()
 export class OmoHomeContribution implements CommandContribution, KeybindingContribution, MenuContribution, FrontendApplicationContribution {
@@ -63,6 +65,12 @@ export class OmoHomeContribution implements CommandContribution, KeybindingContr
     }
     registerKeybindings(keybindings: KeybindingRegistry): void {
         keybindings.registerKeybinding({ command: ASK_CLAUDE_COMMAND.id, keybinding: 'ctrlcmd+alt+i' });
+        // r4 (persona n1, 1.5 min lost): the home screen says Ctrl/Cmd+O opens a folder, as in VS Code, but in the browser build
+        // Theia gives Ctrl+O to "Go to symbol in workspace" (a '#' picker). Ctrl/Cmd+O opens a folder; symbols move to
+        // Ctrl/Cmd+T (VS Code's key for it). Runs after Theia's own contributions, so the unregister finds them.
+        keybindings.unregisterKeybinding('ctrlcmd+o');
+        keybindings.registerKeybinding({ command: OPEN_FOLDER_COMMAND.id, keybinding: 'ctrlcmd+o' });
+        keybindings.registerKeybinding({ command: WORKSPACE_SYMBOLS_COMMAND_ID, keybinding: 'ctrlcmd+t' });
     }
     registerMenus(menus: MenuModelRegistry): void {
         menus.registerMenuAction(CommonMenus.FILE_OPEN, { commandId: OPEN_FOLDER_COMMAND.id, label: 'Open Folder…', order: 'a0' });

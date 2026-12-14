@@ -71,6 +71,38 @@ const DESK_STANDOFF = 1.1;
  * is open ground inside it), one station per terminal anchor (desk facing the anchor's wall, so its monitor sits where
  * the generated screen is), one web wall per web anchor. Pure and deterministic: same pack -> same world.
  */
+/**
+ * r4 (persona n1 12.5 min; r3 personas C + D, 5 min lost): the World Director bakes desks with TWO monitors side by side
+ * (0.92 m apart, same room, same facing). Each screen became its own IDE desk, so two desks overlapped, their monitors hid
+ * each other and a click opened the wrong one. Terminal screens closer than PAIR_M in the same room facing the same way are
+ * one desk, standing in front of their middle. Screens further apart stay separate desks.
+ */
+const PAIR_M = 0.95;
+const angleGap = (a: number, b: number): number => { const d = a - b; return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); };
+/**
+ * r4 review: each kept screen carries `ordinal`, the 1-based number of its FIRST screen among the pack's terminal screens. Desk
+ * ids use it, so a merged pack keeps every surviving desk's old id (wd-<pack>-desk-<n>) and the tmux session bound to it: a
+ * renumbering would put one desk's live shell on another desk after re-opening the pack.
+ */
+export function mergeScreenPairs<S extends WorldPack['screens'][number]>(screens: readonly S[]): Array<S & { ordinal: number }> {
+    const out: Array<S & { ordinal: number }> = [];
+    const used = new Set<number>();
+    const ordinal = new Map<number, number>();
+    screens.forEach((s, i) => { if (s.kind === 'terminal') ordinal.set(i, ordinal.size + 1); });
+    screens.forEach((s, i) => {
+        if (used.has(i)) return;
+        const o = ordinal.get(i) ?? 0;
+        if (s.kind !== 'terminal') { out.push({ ...s, ordinal: o }); return; }
+        const j = screens.findIndex((t, k) => k > i && !used.has(k) && t.kind === 'terminal' && t.room === s.room && angleGap(t.rotY, s.rotY) < 0.05
+            && Math.hypot(t.pos[0] - s.pos[0], t.pos[2] - s.pos[2]) < PAIR_M);
+        if (j < 0) { out.push({ ...s, ordinal: o }); return; }
+        used.add(j);
+        const t = screens[j];
+        out.push({ ...s, ordinal: o, pos: [(s.pos[0] + t.pos[0]) / 2, s.pos[1], (s.pos[2] + t.pos[2]) / 2] as S['pos'] });
+    });
+    return out;
+}
+
 export function worldFromPack(pack: WorldPack, name = pack.prompt.slice(0, 60) || pack.id): WorldSpec {
     const [x0, y0, x1, y1] = pack.bounds;
     const width = Math.ceil(x1 - x0 + 12), depth = Math.ceil(y1 - y0 + 12);
@@ -80,8 +112,9 @@ export function worldFromPack(pack: WorldPack, name = pack.prompt.slice(0, 60) |
     let n = 0;
     // r2 (persona C): two desks in one room both read "Moss Garden Tea Hall" in the palette and the focus switcher.
     // A room with more than one desk numbers them ("... 1", "... 2"), kept inside the 26-char station name.
+    const screens = mergeScreenPairs(pack.screens); // r4: a dual-monitor desk is one desk, not two desks 0.92 m apart
     const perRoom = new Map<string, number>(), seenInRoom = new Map<string, number>();
-    for (const s of pack.screens) if (s.kind === 'terminal') perRoom.set(s.room, (perRoom.get(s.room) ?? 0) + 1);
+    for (const s of screens) if (s.kind === 'terminal') perRoom.set(s.room, (perRoom.get(s.room) ?? 0) + 1);
     const deskName = (room: string, fallback: string): string => {
         const base = roomName(pack, room, fallback);
         if ((perRoom.get(room) ?? 0) < 2) return base;
@@ -89,16 +122,16 @@ export function worldFromPack(pack: WorldPack, name = pack.prompt.slice(0, 60) |
         const tail = ` ${k}`;
         return (base.length + tail.length > 26 ? base.slice(0, 26 - tail.length).trimEnd() : base) + tail;
     };
-    for (const s of pack.screens) {
+    for (const s of screens) {
         // three.js pack space -> Blender: x = pos.x, y = -pos.z
         const bx = s.pos[0], by = -s.pos[2];
         const p = packToWorld(pack, bx, by);
         if (s.kind === 'terminal') {
-            n++;
+            n++; // label numbering (Desk n) stays by position in the merged list
             // the screen faces into the room along +Z rotated by rotY; the desk stands DESK_STANDOFF in front of it and faces it
             const fx = Math.sin(s.rotY), fz = Math.cos(s.rotY);
             const label = deskName(s.room, `Desk ${n}`);
-            const d: StationEntity = { id: `${pre}-desk-${n}`, kind: 'station', label,
+            const d: StationEntity = { id: `${pre}-desk-${s.ordinal}`, kind: 'station', label, // r4 review: the original desk number
                 transform: { x: round(p.x + fx * DESK_STANDOFF), z: round(p.z + fz * DESK_STANDOFF), rotation: round(s.rotY) },
                 station: { name: label.slice(0, 26), kind: 'shell', tabs: [{ name: 'Shell', kind: 'shell' }], locked: false } };
             entities.push(d);
@@ -194,7 +227,7 @@ export function packArrival(pack: WorldPack): { x: number; z: number; yaw: numbe
     const s0 = packToWorld(pack, pack.spawn.x, pack.spawn.y), yaw0 = round(pack.spawn.yaw * Math.PI / 180);
     // facings: towards every desk and towards the middle of each room's desks
     const groups = new Map<string, Array<{ x: number; z: number }>>();
-    pack.screens.filter(s => s.kind === 'terminal').forEach((s, i) => { const g = groups.get(s.room) ?? []; g.push(monitors[i]); groups.set(s.room, g); });
+    mergeScreenPairs(pack.screens).filter(s => s.kind === 'terminal') /* r4: same desks as worldFromPack */.forEach((s, i) => { const g = groups.get(s.room) ?? []; g.push(monitors[i]); groups.set(s.room, g); });
     const targets = [...monitors, ...[...groups.values()].map(g => ({ x: g.reduce((a, m) => a + m.x, 0) / g.length, z: g.reduce((a, m) => a + m.z, 0) / g.length }))];
     let best = { x: s0.x, z: s0.z, yaw: yaw0, desksInSight: -1 }, bestKey = [Infinity, Infinity];
     for (const r of pack.rooms) {

@@ -26,6 +26,8 @@ export type WorldView = 'world' | 'tasks' | 'code';
 export function WorldTopBar(props: {
     roomName: string; view: WorldView; presence: PresenceState; hud?: HudHub; voice?: VoiceHub; error?: string;
     onView(view: WorldView): void; onShare(): void; onPalette(): void; onSettings(): void;
+    /** r4 (persona n1, 3 min lost): the visible way back to the IDE layout (the person's code). Absent when no project is open. */
+    onSit?(): void;
 }): React.ReactElement {
     const { hud, voice } = props;
     const unread = hud?.state.unreadNotices ?? 0;
@@ -56,6 +58,8 @@ export function WorldTopBar(props: {
             </button>
         </div>
         <div className="omo-topbar-views" role="tablist" aria-label="View">
+            {props.onSit && <button type="button" className="omo-topbar-sit" data-testid="topbar-sit" onMouseDown={keepKeys} onClick={props.onSit}
+                title="Back to my code: sit at your desk (Alt+Shift+D)" aria-label="Back to my code (Alt+Shift+D)">‹ My code</button>}
             {views.map(item => <button type="button" role="tab" key={item.id} data-testid={item.testid} aria-selected={props.view === item.id}
                 onMouseDown={keepKeys} onClick={() => props.onView(item.id)}>{item.label}</button>)}
         </div>
