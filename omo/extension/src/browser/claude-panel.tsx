@@ -18,6 +18,24 @@ import type { ClaudeCommand } from '../common/home-protocol';
 import { OmoHomeService } from '../common/home-protocol';
 import { claudePanelWidth } from './home-logic';
 
+// r4 (personas n1 + s1, ~5 min lost): after quitting and reopening the app the Claude panel came back as a blank launcher and
+// the conversation was gone (only a manual /resume inside Claude found it). The panel remembers, per project, that it
+// started Claude there, and the launcher then offers "Continue it": `claude <mode> --continue`, Claude Code's own
+// "most recent conversation in this folder". Nothing starts by itself; only the project path and a time are stored.
+const LAST_KEY = 'omo.claude.last:';
+export function markLastConversation(root: string, store: Pick<Storage, 'setItem'> | undefined = safeLocal()): void {
+    try { store?.setItem(LAST_KEY + root, String(Date.now())); } catch { /* storage full or blocked: no Continue offer */ }
+}
+export function hasLastConversation(root: string | undefined, store: Pick<Storage, 'getItem'> | undefined = safeLocal()): boolean {
+    if (!root) return false;
+    try { return !!store?.getItem(LAST_KEY + root); } catch { return false; }
+}
+/** Mode args first, then `--continue` (resume) or the first question. A resume never carries a question. */
+export function claudeArgs(mode: string[] | undefined, question: string, resume: boolean): string[] {
+    return [...(mode ?? []), ...(resume ? ['--continue'] : question ? [question] : [])];
+}
+function safeLocal(): Storage | undefined { try { return typeof localStorage === 'undefined' ? undefined : localStorage; } catch { return undefined; } }
+
 export const CLAUDE_LAUNCHER_ID = 'omo-claude';
 export const CLAUDE_TERMINAL_ID = 'omo-claude-session';
 
@@ -27,6 +45,8 @@ export class OmoClaudeLauncher extends ReactWidget {
     @inject(OmoHomeService) protected readonly home!: OmoHomeService;
     @inject(WorkspaceService) protected readonly workspace!: WorkspaceService;
     onAsk: (question: string) => void = () => undefined;
+    /** r4: continue this project's last conversation (`claude --continue`). Only on the person's click. */
+    onContinue: () => void = () => undefined;
     private claude?: ClaudeCommand;
     private text = '';
     private starting = false;
@@ -67,6 +87,10 @@ export class OmoClaudeLauncher extends ReactWidget {
                         <button type="button" className="theia-button main" data-testid="claude-ask-go" disabled={this.starting} onClick={send}>Ask Claude</button>
                         <span>Enter to ask</span>
                     </div>
+                    {hasLastConversation(this.workspace.tryGetRoots()[0]?.resource.toString()) && <div className="omo-claude-continue" data-testid="claude-continue-row">
+                        <span>Your last Claude conversation in this project is saved.</span>
+                        <button type="button" className="theia-button secondary" data-testid="claude-continue" disabled={this.starting} onClick={() => this.onContinue()}>Continue it</button>
+                    </div>}
                     <div className="omo-claude-chips">{['Explain this project', 'Find a bug', 'Write a test'].map(q => <button type="button" key={q} data-testid="claude-chip" disabled={this.starting} onClick={() => { this.text = q; this.update(); window.setTimeout(() => this.box.current?.focus(), 0); }}>{q}</button>)}</div>
                     <p className="omo-claude-note">Claude Code starts here, in your project folder, only when you ask. It uses your own Claude account.</p>
                 </>}
@@ -84,7 +108,7 @@ export class OmoClaudePanel {
     private session?: TerminalWidget;
 
     @postConstruct()
-    protected init(): void { this.launcher.onAsk = question => { void this.start(question); }; }
+    protected init(): void { this.launcher.onAsk = question => { void this.start(question); }; this.launcher.onContinue = () => { void this.start('', true); }; }
 
     /** Show Claude in the right panel: the running session if there is one, else the launcher. Starts nothing. */
     async reveal(activate = false): Promise<void> {
@@ -95,7 +119,7 @@ export class OmoClaudePanel {
     }
 
     /** The person asked (Enter / Ask / palette): start Claude Code at the project with the question as its first prompt. */
-    async start(question: string): Promise<void> {
+    async start(question: string, resume = false): Promise<void> {
         if (this.session && !this.session.isDisposed) {
             await this.shell.activateWidget(this.session.id);
             if (question) this.session.sendText(question); // typed, not sent: the person presses Enter in Claude
@@ -108,10 +132,11 @@ export class OmoClaudePanel {
         try {
             const widget = await this.terminals.newTerminal({
                 id: CLAUDE_TERMINAL_ID, title: 'Claude', cwd: root.toString(), destroyTermOnClose: true, useServerTitle: false,
-                iconClass: 'codicon codicon-sparkle', shellPath: claude.path, shellArgs: [...(claude.args ?? []), ...(question ? [question] : [])]
+                iconClass: 'codicon codicon-sparkle', shellPath: claude.path, shellArgs: claudeArgs(claude.args, question, resume)
             });
             widget.title.caption = 'Claude Code in this project';
             await widget.start();
+            markLastConversation(root.toString()); // r4: after a restart the launcher offers Continue
             this.session = widget;
             widget.onDidDispose(() => { if (this.session === widget) { this.session = undefined; if (this.workspace.tryGetRoots().length) void this.reveal(false); } });
             this.shell.addWidget(widget, { area: 'right', rank: 100 });
