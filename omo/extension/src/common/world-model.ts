@@ -390,6 +390,10 @@ export function shellToFit(shell: WorldShell, point: { x: number; z: number }, m
  * undefined when the world cannot grow enough (SHELL_MAX). Prepend the result to the add/move op.
  */
 export function growOpsFor(world: WorldSpec, entity: WorldEntity, transform: Transform = entity.transform, margin = 2): WorldOp[] | undefined {
+    // r4 (persona p1, 3 min lost): HQ floors stand far off the ground shell on purpose (x 200-320 m; the validator allows
+    // them anywhere within SHELL_MAX / 2). Adding desks on a floor grew the ground to 658 m. A floor room, and anything
+    // standing inside one, never grows the shell; the floor room itself bounds it (reshape grows the floor instead).
+    if ((entity.kind === 'room' && entity.floor) || (entity.kind !== 'room' && floorAt(world, transform))) return [];
     const r = entity.kind === 'room' ? roomRect({ ...entity, transform }) : undefined;
     const reach = entity.kind === 'room' ? 0 : entityRadius(entity);
     const corners = r ? [{ x: r.minX, z: r.minZ }, { x: r.maxX, z: r.maxZ }, { x: r.minX, z: r.maxZ }, { x: r.maxX, z: r.minZ }]
