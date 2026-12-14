@@ -22,9 +22,15 @@ case "$mode" in
     *) exec "$bin" "${extra[@]}" "$@" ;;
 esac
 shift 2
+# Kaviru's pick ("manual"): a NEW conversation starts in manual mode, so Claude asks before every edit.
+# A resumed conversation keeps its own mode, and a person who set permissions.defaultMode keeps theirs.
+new_mode=(--permission-mode manual)
+settings="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+if [ -f "$settings" ] && grep -Eq '"defaultMode"[[:space:]]*:[[:space:]]*"[^"[:space:]][^"]*"' "$settings" 2>/dev/null; then new_mode=(); fi
+first=("${extra[@]}"); [ "$mode" = --session-id ] && first+=("${new_mode[@]}")
 limit=${OMO_CLAUDE_FALLBACK_SECONDS:-8}
 start=$SECONDS
-"$bin" "${extra[@]}" "$mode" "$sid" "$@"
+"$bin" "${first[@]}" "$mode" "$sid" "$@"
 rc=$?
 # Only Claude Code's own refusal (plain exit 1 within seconds): never a Ctrl-C / signal death (rc >= 128) or a crash code.
 if [ "$rc" -eq 1 ] && [ -n "$sid" ] && [ $((SECONDS - start)) -lt "$limit" ]; then
@@ -33,6 +39,7 @@ if [ "$rc" -eq 1 ] && [ -n "$sid" ] && [ $((SECONDS - start)) -lt "$limit" ]; th
     else
         printf '\033[2mClaude Code: no saved conversation for this tab yet; starting it\033[0m\n'
     fi
+    [ "$other" = --session-id ] && extra+=("${new_mode[@]}")
     exec "$bin" "${extra[@]}" "$other" "$sid" "$@"
 fi
 exit "$rc"

@@ -116,6 +116,30 @@ class ClaudeRestartTests(unittest.TestCase):
         self.assertNotIn("CLAUDE-LIKE", out.stdout)
         self.assertEqual(out.returncode, 1)
 
+    def test_wrapper_starts_a_new_conversation_in_manual_mode(self):
+        """Kaviru's pick ("manual"): a desk's Claude asks before edits. Only a NEW conversation gets the mode;
+        a resumed one keeps its own; the person's own permissions.defaultMode wins."""
+        import subprocess
+        self.install_claude(["known-id"])
+        cfg = self.h.root / "cfg-manual"; cfg.mkdir()
+        env = {"PATH": "/usr/bin:/bin", "OMO_CLAUDE_REAL_BIN": str(self.h.bin / "claude"), "OMO_CLAUDE_FALLBACK_SECONDS": "8",
+               "CLAUDE_CONFIG_DIR": str(cfg), "HOME": str(self.h.root)}
+        wrapper = str(Path(__file__).resolve().parents[1] / "claude_session.sh")
+        def argv_of(*args, extra_env=None):
+            before = len(self.starts())
+            subprocess.run([wrapper, *args], env={**env, **(extra_env or {})}, input="/exit\n", capture_output=True, text=True, timeout=20)
+            return [s["argv"] for s in self.starts()[before:]]
+        self.assertEqual(argv_of("--session-id", "fresh-id"), [["--permission-mode", "manual", "--session-id", "fresh-id"]])
+        self.assertEqual(argv_of("--resume", "known-id"), [["--resume", "known-id"]], "a resumed conversation keeps its mode")
+        # a --resume guess that falls back to a new conversation starts that one in manual mode
+        self.assertEqual(argv_of("--resume", "new-id"), [["--resume", "new-id"], ["--permission-mode", "manual", "--session-id", "new-id"]])
+        # a --session-id guess that falls back to resume: the resume carries no mode
+        self.assertEqual(argv_of("--session-id", "known-id"), [["--permission-mode", "manual", "--session-id", "known-id"], ["--resume", "known-id"]])
+        (cfg / "settings.json").write_text(json.dumps({"permissions": {"defaultMode": "acceptEdits"}}))
+        self.assertEqual(argv_of("--session-id", "fresh-2"), [["--session-id", "fresh-2"]], "their own default wins")
+        (cfg / "settings.json").write_text("{ not json")
+        self.assertEqual(argv_of("--session-id", "fresh-3"), [["--permission-mode", "manual", "--session-id", "fresh-3"]])
+
 
 if __name__ == "__main__":
     unittest.main()
