@@ -658,6 +658,9 @@ export class OmoWorldWidget extends ReactWidget {
                 if (!desk || !this.room || this.configuring || (c && (c.attached || c.typing)) || !this.isVisible || !this.node.contains(document.activeElement)) return;
                 event.preventDefault(); event.stopImmediatePropagation(); this.closeWorkspacePanels(); this.chooseStation(desk.id); this.focusMode.attachTo(desk.id as TerminalWorkstation); return;
             }
+            // r4 (persona p1, 2 min lost): at a desk the desk bar says Ctrl+1..9 = desk n, but the floor key won and moved your
+            // body to another floor while the desk kept the keys. Attached or typing, Ctrl+n is the desk switch (focus lane).
+            { const c = this.focusMode.controls; if (c && (c.attached || c.typing)) return; }
             event.preventDefault(); event.stopImmediatePropagation(); this.worldScene?.goFloor(id);
         };
         window.addEventListener('keydown', key, true); this.toDispose.push({ dispose: () => window.removeEventListener('keydown', key, true) });
