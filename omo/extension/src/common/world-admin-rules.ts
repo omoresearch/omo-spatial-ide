@@ -1520,6 +1520,7 @@ export function planDataWorld(world: WorldSpec, target: WorldSpec, prompt: strin
     if (world.name !== target.name) ops.push({ op: 'name', name: target.name });
     ops.push({ op: 'shell', shell: { theme: target.shell.theme, width: target.shell.width, depth: target.shell.depth, open: !!target.shell.open } });
     if (target.site && JSON.stringify(target.site) !== JSON.stringify(world.site)) ops.push({ op: 'site', site: { ...target.site } }); // World Director: a pack world keeps its site (the baked pack draws)
+    else if (!target.site && world.site) ops.push({ op: 'site', site: null }); // r4 review: a world without scenery clears the old one (no campus inside the Mars pack)
     // Mirrors go first (removing a desk would take its mirrors with it), then everything else.
     const order = [...world.entities.filter(e => e.kind === 'mirror'), ...world.entities.filter(e => e.kind !== 'mirror')];
     for (const e of order) ops.push({ op: 'remove', id: e.id });
