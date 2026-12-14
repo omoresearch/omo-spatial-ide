@@ -18,6 +18,7 @@ import { hqFloorOps, railEntries } from '../common/hq-floors'; // HQ floors
 import { addFloorOps, MAX_FLOORS, railKeyTarget } from '../common/floor-size'; /* space:rooms C */
 import { floorRooms } from '../common/world-model'; /* space:rooms C */
 import { WorldPresetPanel } from './world-preset-panel'; // w2:templates
+import { starterWorldEntries, starterWorld as starterTemplateWorld } from '../common/starter-worlds'; // r4
 import { ROOM_LAYOUTS, ROOM_KITS } from '../common/player-state';
 import type { RoomLayoutId, RoomKitId, PlayerPose } from '../common/player-state';
 import { OmoRuntimeService } from '../common/runtime-protocol';
@@ -571,6 +572,14 @@ export class OmoWorldWidget extends ReactWidget {
             this.proposeNewWorld(worldFromPack(pack), `the generated world “${pack.prompt.slice(0, 60)}”`, `Generated world “${pack.prompt.slice(0, 60)}” (${Math.round(pack.walkable_m2 ?? 0)} m² walkable)`);
         } catch (error) { this.error = error instanceof Error ? error.message : 'That generated world could not be opened.'; this.update(); }
     };
+    /** r4: a starter world (Open campus, NYC skyscraper, …) from Ctrl+K, as the same Apply/Discard preview as a generated world. */
+    private openStarterWorld = (templateId: string): void => {
+        this.closePalette();
+        const world = starterTemplateWorld(templateId);
+        if (!world) { this.error = 'That starter world could not be loaded.'; this.update(); return; }
+        if (this.worldView !== 'world') this.closeWorkspacePanels();
+        this.proposeNewWorld(world, `the starter world “${world.name}”`, `Starter world “${world.name}”`);
+    };
     private closePalette = (): void => { this.paletteOpen = false; this.update(); if (!this.sheet) this.refocusWorld(); };
     private openSheet = (section: SheetSection = 'share'): void => { this.worldScene?.releaseTyping(); this.paletteOpen = false; this.sheet = section; this.update(); };
     private closeSheet = (): void => { this.sheet = undefined; this.update(); this.refocusWorld(); };
@@ -750,6 +759,7 @@ export class OmoWorldWidget extends ReactWidget {
             out.push({ id: 'world-share', group: 'World', label: 'Share this world', hint: 'Download a .omo-world.json file', icon: 'users', run: this.shareThisWorld },
                 { id: 'world-open', group: 'World', label: 'Open a world file', hint: why ?? 'Import as a new world (Apply keeps it)', icon: 'window', disabled: !edit, run: this.openWorldFilePicker },
                 { id: 'world-from-data', group: 'World', label: 'Build a world from data', hint: why ?? 'CSV file or repo folder', icon: 'plus', disabled: !edit, run: this.openDataDialog });
+            for (const s of starterWorldEntries()) out.push({ id: s.id, group: 'World', label: s.label, hint: why ?? `${s.hint} (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => this.openStarterWorld(s.templateId) }); /* r4: starter worlds in Ctrl+K */
             for (const p of this.worldPacks) out.push({ id: `world-pack-${p.id}`, group: 'World', label: `Open generated world: ${p.prompt.slice(0, 48)}`, hint: why ?? `${p.walkable ? `${Math.round(p.walkable)} m² walkable, ` : ''}baked on this PC (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => { void this.openWorldPack(p.id); } }); /* World Director */ }
         { const w = this.currentWorldStore()?.world; // HQ floors: seed the HQ floors; 'Go to <room>' for each floor
             if (w) out.push({ id: 'hq-floors', group: 'World', label: 'Make HQ floors', hint: 'Library, Lounge and Studio, each its own floor above the city', icon: 'plus', disabled: !this.canEditWorld() || !hqFloorOps(w).length, run: this.makeHqFloors });
