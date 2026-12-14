@@ -57,6 +57,14 @@ export function diffSummary(before: WorldSpec, after: WorldSpec): string {
     return parts.join(', ');
 }
 
+/** r4: the plain-words answer to "does Apply delete my desks?" when a change removes desks. '' when none go. */
+export function removedDeskNote(before: WorldSpec, after: WorldSpec): string {
+    const n = diffCounts(before, after).removed.filter(e => e.kind === 'station').length;
+    if (!n) return '';
+    return n === 1 ? '1 desk leaves this world. Its terminal keeps running on this computer, and nothing in your project changes.'
+        : `${n} desks leave this world. Their terminals keep running on this computer, and nothing in your project changes.`;
+}
+
 /** Ids the proposal adds or edits: what the 3D ghost preview outlines (the `data-ghost-preview` hook). */
 export function ghostIds(before: WorldSpec, after: WorldSpec): string[] {
     const d = diffCounts(before, after);
