@@ -156,6 +156,11 @@ export function FocusTabs(props: { state: RuntimeConsoleState; controller?: Runt
             className="omo-focus-tab-new is-agent is-revive" data-testid={`focus-revive-${t.id}`} disabled={locked}
             title={`Start ${t.name} again${t.kind === 'claude' ? ' with its conversation history' : ''} (asks first)`}
             onClick={() => controller?.requestRevive(t.id)}><Icon name="refresh" size={13} /><span className="omo-focus-tab-label">Resume {t.name}</span></button>)}
+        {/* r5 (persona p1): a shell desk whose loop died in a restart re-runs its last command in one click. */}
+        {ws.tabs.filter(t => t.kind === 'shell' && t.lastCommand && !t.busy && t.state === 'running').slice(0, 2).map(t => <button key={`rerun-${t.id}`} type="button"
+            className="omo-focus-tab-new is-agent is-revive" data-testid={`focus-rerun-${t.id}`} disabled={locked}
+            title={`Re-run in ${t.name}: ${t.lastCommand}`}
+            onClick={() => { void controller?.rerunTab(t.id); }}><Icon name="refresh" size={13} /><span className="omo-focus-tab-label">Re-run {t.name}</span></button>)}
         {repeat && <button type="button" className="omo-focus-tab-new is-repeat" data-testid="focus-new-last" data-kind={repeat.kind} disabled={locked || !repeat.available}
             title={repeat.available ? `New ${repeat.label} tab, like the last one${repeat.kind === 'shell' ? '' : ' (asks first)'}` : repeat.reason}
             onClick={() => { void controller?.requestNewTab(repeat.kind); if (repeat.kind === 'shell') done(); }}><Icon name="plus" size={13} className="omo-tab-plus" />{repeat.kind === 'shell' ? <Icon name="terminal" size={13} className="omo-tab-shell" /> : <AgentGlyph kind={repeat.kind} size={13} />}<span className="omo-focus-tab-label">{repeat.label}</span></button>}
@@ -200,6 +205,7 @@ export function RuntimeConsoleStrip(props: { state: RuntimeConsoleState; control
                     {tab.name}{tab.busy && <i className="omo-console-busy" aria-label="Process active"> ●</i>}
                     {tab.state !== 'running' && <small> {STATE_LABEL[tab.state]}</small>}
                 </button>
+                {(tab.kind === 'shell' && tab.lastCommand && !tab.busy && tab.state === 'running') && <button className="omo-console-mini" disabled={locked} data-testid={`runtime-rerun-${tab.id}`} onClick={() => void controller?.rerunTab(tab.id)} title={`Re-run last command in ${tab.name}: ${tab.lastCommand}`} aria-label={`Re-run ${tab.lastCommand} in ${tab.name}`}><Icon name="refresh" size={13} /></button>}
                 {(tab.state === 'interrupted' || tab.state === 'exited') && <button className="omo-console-mini" disabled={locked} data-testid={`runtime-revive-${tab.id}`} onClick={() => controller?.requestRevive(tab.id)} title="Start this tab again" aria-label={`Start ${tab.name} again`}><Icon name="refresh" size={13} /></button>}
                 <button className="omo-console-mini" aria-label={`Rename ${tab.name}`} disabled={locked} data-testid={`runtime-rename-${tab.id}`} onClick={() => setEditing({ tabId: tab.id, name: tab.name })} title="Rename tab"><Icon name="pencil" size={13} /></button>
                 <button className="omo-console-mini" aria-label={`Close ${tab.name}`} disabled={locked || !!state.stationLocked} data-testid={`runtime-close-${tab.id}`} onClick={() => controller?.requestClose(tab.id)} title={state.stationLocked ? 'Desk is locked: unlock it in Station recipes to close tabs' : 'Close tab'}><Icon name="x" size={13} /></button>

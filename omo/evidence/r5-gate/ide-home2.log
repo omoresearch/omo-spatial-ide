@@ -1,0 +1,31 @@
+PASS 1 first launch: the home screen offers Open folder, Clone, Sample and Explore — ["home-open-folder","home-clone","home-sample","home-explore"]
+PASS 1 "Your projects" lists the git project found on this computer — ["/home/harry/.hermes/cache/scratch/omo-home-s622IJ/home/code/tiny-notes"]
+PASS 1 no world wizard over the home screen
+PASS 1 no trust prompt on the default folder — 0
+PASS 2 seated: the file tree shows the project files — ["notes.py","README.md"]
+PASS 2 seated: you land in the code file (notes.py active), README open beside it — {"editor":"notes.py","tabs":["World","notes.py","README.md"]}
+PASS 2 seated: the keys go to the editor (type straight away) — "DIV.native-edit-context @ code-editor-opener:file:///home/harry/.h"
+PASS 2 seated: a terminal is open at the bottom
+PASS 2 seated: the Claude panel is on the right
+PASS 2 seated: the world draws behind the workbench (full window, behind, no input) — {"files":["notes.py","README.md"],"editor":"notes.py","terminal":true,"tabs":["World","notes.py","README.md"],"editorFocus":true,"active":"DIV.native-edit-context @ code-editor-opener:file:///home/harry/.h","claude":true,"canvas":[1440,900],"z":"-1","pe":"none","wizard":false,"status":"Stand up\nmas
+PASS 2 no world wizard: the project got the starter room straight away — "tiny-notes"
+PASS 2 status bar: Stand up — "Stand up\nmaster\n0\n0\n3.14.9 64-bit\nLn 1, Col 1\nLF\nUTF-8\nSpaces: 4\nPython"
+PASS 2 project open in under 60 s from launch — 15
+PASS 3 edit + Ctrl+S in the editor changes the file on disk — "print(\"notes\")\n\nprint(\"home\")"
+PASS 3 a click on the terminal panel gives it the keys — "TEXTAREA.xterm-helper-textarea"
+PASS 3 the bottom terminal runs the program in the project folder — "notes\nhome\n"
+PASS 4 nothing started Claude before the person asked
+PASS 4 Ask with an empty box starts nothing and says to type first
+PASS 4 Ask starts Claude Code in the project folder with the question — "/home/harry/.hermes/cache/scratch/omo-home-s622IJ/home/code/tiny-notes|--permission-mode manual --session-id ef0c16ee-ee7f-4305-9d28-5a8765f78a91 what does notes.py do?"
+PASS 4 Claude starts in manual mode, asking before edits (Kaviru: "manual") — "/home/harry/.hermes/cache/scratch/omo-home-s622IJ/home/code/tiny-notes|--permission-mode manual --session-id ef0c16ee-ee7f-4305-9d28-5a8765f78a91 what does notes.py do?"
+PASS 4 the Claude session is a terminal in the right panel
+PASS 4 the right panel widens for Claude's answers (>= 480 px at 1440) — 560
+PASS 5 Alt+Shift+D stands up: the world is in front — {"seated":false,"immersive":true,"focus":false}
+PASS 5 standing: W walks — ["-1.40,4.90,0.00","-1.40,2.54,0.00"]
+PASS 5 Alt+Shift+D again sits: IDE layout back
+PASS 6 reload: the same project opens seated again
+PASS 6 a real project asked for trust once (Theia, unchanged), never again — 0
+PASS 7 sample: ~/Omo/hello-omo exists with hello.py, opened seated
+PASS 7 sample: no trust prompt — 0
+PASS no page errors — []
+30/30 passed

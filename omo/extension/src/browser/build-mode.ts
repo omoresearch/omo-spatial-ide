@@ -22,6 +22,7 @@ import { entityTitle, describeChange } from './world-store';
 import type { WorldEntity, WorldOp, WorldSpec, StationConfig, Transform, RoomEntity, WallSide } from '../common/world-model';
 import { applyWorldOps, roomRect, ROOM_MIN, ROOM_MAX, WORLD_VERSION } from '../common/world-model';
 import { BuildLayer, GhostSpec, rendererApi, hasWorldRenderer, threeOf } from './build-scene';
+import { walkAimFallback } from './builder-helpers'; // r5: walking placement aim fallback
 import { PaletteId, paletteItem, makeEntity, placement, footprint, normalizeRotation, defaultLinkTarget } from './build-catalog';
 import { growFor, roomFromDrag, quarterTurn, roomWalls, polygonHitsWalls, shrinkProblem, shellSizeOps } from './build-room'; // w3:build
 import { autoArrange, sharedRoomRefusal } from '../common/auto-arrange'; /* space:arrange B */
@@ -452,7 +453,8 @@ export class BuildMode {
         if (tool === 'place' && this.state.item === 'room' && !this.roomAnchor) { // w3:build: walking — the first click sets a corner
             this.lastAim.key = ''; this.aim();
             const t = threeOf(this.bound?.scene), r = t.canvas?.getBoundingClientRect();
-            const p = t.camera && t.canvas && r ? this.layer.floorPoint(t.camera, t.canvas, r.left + r.width / 2, r.top + r.height / 2) : undefined;
+            const p0 = t.camera && t.canvas && r ? this.layer.floorPoint(t.camera, t.canvas, r.left + r.width / 2, r.top + r.height / 2) : undefined;
+            const p = p0 ?? (t.camera ? walkAimFallback({ x: t.camera.position.x, z: t.camera.position.z }, this.layer.cameraForward(t.camera)) : undefined); // r5: level gaze aims at the windows
             if (!p) { this.note('Aim at the floor to set the first corner.'); return; }
             this.roomAnchor = { x: Math.round(p.x * 2) / 2, z: Math.round(p.z * 2) / 2 }; this.lastAim.key = ''; this.aim();
             this.note('First corner set · Aim at the opposite corner and click · Esc to cancel.'); return;
@@ -531,7 +533,10 @@ export class BuildMode {
             return;
         }
         // t2:worldui — the overview camera orbits ~24-40 m out; the 14 m walking reach made every overview aim miss the floor.
-        const floor = this.layer.floorPoint(t.camera, t.canvas, x, y, t.navigation === 'overview' ? 2500 : undefined); // w4:big
+        const exact = this.layer.floorPoint(t.camera, t.canvas, x, y, t.navigation === 'overview' ? 2500 : undefined); // w4:big
+        // r5 (persona p1): walking with a level gaze aims the crosshair at the windows, so no floor point
+        // exists and clicks did nothing. The ghost then sits on the floor ahead, where the person looks.
+        const floor = exact ?? (t.navigation === 'walk' ? walkAimFallback({ x: t.camera.position.x, z: t.camera.position.z }, this.layer.cameraForward(t.camera)) : undefined);
         const key = floor ? `${Math.round(floor.x * 8)}:${Math.round(floor.z * 8)}:${this.state.rotation}:${tool}:${this.state.item}:${this.state.selected}:${store.preview.revision}:${store.proposal?.steps.length ?? 0}:${this.roomAnchor ? `${this.roomAnchor.x},${this.roomAnchor.z}` : ''}` : 'none';
         if (key === this.lastAim.key) return;
         this.lastAim.key = key;

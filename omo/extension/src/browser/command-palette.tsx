@@ -9,11 +9,12 @@
  * one or starts an agent.
  */
 import * as React from 'react';
+import { createPortal } from 'react-dom';
 import { Icon } from './icons';
 import '../../src/browser/world-tokens.css'; // world-ui: the one overlay token file
 import '../../src/browser/world-chrome.css';
 
-export { filterCommands, isPaletteKey, PALETTE_TOGGLE_EVENT } from './command-palette-core';
+export { filterCommands, isPaletteKey, inMonacoEditor, PALETTE_TOGGLE_EVENT } from './command-palette-core';
 export type { PaletteCommand } from './command-palette-core';
 import { filterCommands } from './command-palette-core';
 import type { PaletteCommand } from './command-palette-core';
@@ -41,7 +42,10 @@ export function CommandPalette(props: { open: boolean; commands: readonly Palett
         if (event.key === 'Enter') { event.preventDefault(); run(shown[active]); }
     };
     let lastGroup = '';
-    return <div className="omo-palette-scrim" data-testid="command-palette-scrim" onMouseDown={event => { if (event.target === event.currentTarget) { event.preventDefault(); props.onClose(); } }}>
+    // r5 review B1: portal to <body>. While seated, seated.css hides every .omo-root child except the
+    // body, so a palette rendered inside the world widget was display:none, its input could not take
+    // focus, and the typed search text landed in the editor instead.
+    return createPortal(<div className="omo-palette-scrim" data-testid="command-palette-scrim" onMouseDown={event => { if (event.target === event.currentTarget) { event.preventDefault(); props.onClose(); } }}>
         <section className="omo-palette" role="dialog" aria-modal="true" aria-label="Command palette" data-testid="command-palette" onKeyDown={onKey}>
             <div className="omo-palette-search">
                 <Icon name="type" size={16} />
@@ -67,5 +71,5 @@ export function CommandPalette(props: { open: boolean; commands: readonly Palett
                 })}
             </ol>
         </section>
-    </div>;
+    </div>, document.body);
 }

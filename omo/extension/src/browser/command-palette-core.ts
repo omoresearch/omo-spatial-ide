@@ -30,4 +30,16 @@ export function isPaletteKey(event: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctr
     return event.ctrlKey && !event.metaKey && !typing;
 }
 
+/**
+ * r5 (personas l1 + p1): is this key event aimed at the code editor? Ctrl+K inside the editor was a
+ * VS Code chord, so the Omo palette never opened from code and the search text landed in the file.
+ * The palette handler may run while the world widget is hidden when the editor has the keys.
+ */
+export function inMonacoEditor(target: unknown): boolean {
+    try {
+        const el = target as { closest?: (selector: string) => unknown } | null;
+        return !!el?.closest?.('.monaco-editor');
+    } catch { return false; }
+}
+
 export const PALETTE_TOGGLE_EVENT = 'omo:palette-toggle';

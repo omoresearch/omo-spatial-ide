@@ -1,0 +1,20 @@
+{
+ "label": "base",
+ "tree": "/data/omo-r5-base/omo",
+ "port": 3845,
+ "still": {
+  "fps": 60,
+  "worstMs": 16.8,
+  "p95Ms": 16.8,
+  "frames": 300,
+  "walk": false
+ },
+ "walking": {
+  "fps": 59.4,
+  "worstMs": 50,
+  "p95Ms": 16.8,
+  "frames": 297,
+  "walk": true
+ },
+ "poseAfterWalk": "-1.40,2.01,0.00"
+}

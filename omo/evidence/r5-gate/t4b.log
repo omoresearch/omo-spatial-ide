@@ -1,0 +1,4 @@
+Error: No element found for selector: [data-testid="admin-toggle"]
+    at assert (file:///home/harry/dev/omo-ide-r4/omo/node_modules/puppeteer-core/lib/puppeteer/util/assert.js:15:15)
+    at CdpFrame.click (file:///home/harry/dev/omo-ide-r4/omo/node_modules/puppeteer-core/lib/puppeteer/api/Frame.js:748:17)
+    at async /home/harry/dev/omo-ide-r4/omo/extension/test/t4-focus-bar-real-app.cjs:47:9

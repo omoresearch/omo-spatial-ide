@@ -104,7 +104,7 @@ export class OmoClaudeLauncher extends ReactWidget {
                         <button type="button" className="theia-button secondary" data-testid="claude-continue" disabled={this.starting} onClick={() => this.onContinue()}>Continue it</button>
                     </div>}
                     <div className="omo-claude-chips">{['Explain this project', 'Find a bug', 'Write a test'].map(q => <button type="button" key={q} data-testid="claude-chip" disabled={this.starting} onClick={() => { this.text = q; this.update(); window.setTimeout(() => this.box.current?.focus(), 0); }}>{q}</button>)}</div>
-                    <p className="omo-claude-note">Claude Code starts here, in your project folder, only when you ask. It uses your own Claude account.</p>
+                    <p className="omo-claude-note">Claude Code starts here, in your project folder, only when you ask. It runs under your own Claude account and may use your plan subscription or API credits.</p>
                 </>}
         </div>;
     }
