@@ -17,7 +17,7 @@ import { STYLE_KITS } from './world-style-kits'; // sky:merge M1
 export type WorldTemplateId =
     | 'solo-builder' | 'classic-pair' | 'agent-lab' | 'research-library' | 'startup-war-room'
     | 'review-studio' | 'jungle-expedition' | 'space-station' | 'minimal-terminal-nook'
-    | 'open-campus' | 'mission-control-xl' | 'nyc-skyscraper'; // w3:admin; sky:render
+    | 'open-campus' | 'mission-control-xl' | 'nyc-skyscraper' | 'office-dusk'; // w3:admin; sky:render; office-proof
 
 export interface WorldTemplate {
     id: WorldTemplateId;
@@ -30,6 +30,7 @@ export interface WorldTemplate {
 
 const HALF_PI = Math.PI / 2;
 const SKY = STYLE_KITS[0]; // sky:merge M1 — skyline-penthouse
+const OFFICE = STYLE_KITS.find(k => k.id === 'office-dusk') ?? SKY; // office-proof — Harry's dusk-office as a kit
 
 const TAB_LABEL: Record<TabKind, string> = { hermes: 'Hermes', claude: 'Claude', codex: 'Codex', shell: 'Shell', dsh: 'DeepSeek Harness' };
 
@@ -185,6 +186,16 @@ const RAW_TEMPLATES: Array<Omit<WorldTemplate, 'summary'>> = [
             { id: 'web', kind: 'web-wall', label: 'Docs wall', transform: { ...SKY.webWall.transform }, width: SKY.webWall.width, height: SKY.webWall.height, elevation: SKY.webWall.elevation },
             decor('plant-1', 'plant', SKY.decorSlots[0].x, SKY.decorSlots[0].z, 0, 1.2),
             decor('plant-2', 'plant', SKY.decorSlots[3].x, SKY.decorSlots[3].z, 0, 1.2)
+        ])
+    },
+    {
+        id: 'office-dusk', // office-proof
+        label: 'Dusk office',
+        description: 'Harry\'s Blender-baked dusk office: six shell desks back to back on their real monitors and an east web wall, at dusk.',
+        // office-proof — the exact floor of the baked office-dusk kit: shell-only stations on its desk anchors (Office desks never start an agent), the web wall on its anchor.
+        world: world('Dusk office', 'skyline', OFFICE.shell.width, OFFICE.shell.depth, [
+            ...OFFICE.desks.map((d, i) => station(i === 0 ? 'terminal' : i === 1 ? 'terminal-2' : `desk-${i + 1}`, `Desk ${i + 1}`, d.x, d.z, d.rotation, setup(`Desk ${i + 1}`, 'shell'))),
+            { id: 'web', kind: 'web-wall', label: 'Web wall', transform: { ...OFFICE.webWall.transform }, width: OFFICE.webWall.width, height: OFFICE.webWall.height, elevation: OFFICE.webWall.elevation }
         ])
     },
     {

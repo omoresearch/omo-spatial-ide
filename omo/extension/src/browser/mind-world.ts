@@ -53,7 +53,7 @@ export interface MindStyle {
 }
 
 const THEME_OF: Record<WorldTemplateId, RoomTheme> = {
-    'nyc-skyscraper': 'skyline', 'jungle-expedition': 'jungle', 'space-station': 'station',
+    'nyc-skyscraper': 'skyline', 'office-dusk': 'skyline', 'jungle-expedition': 'jungle', 'space-station': 'station', // office-proof
     'solo-builder': 'station', 'classic-pair': 'station', 'agent-lab': 'station', 'research-library': 'station', 'startup-war-room': 'station',
     'review-studio': 'station', 'minimal-terminal-nook': 'station', 'open-campus': 'station', 'mission-control-xl': 'station'
 };

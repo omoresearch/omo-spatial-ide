@@ -15,7 +15,7 @@
 import type { DecorKind, Transform, WorldEntity, WorldSpec } from './world-model';
 import type { RoomTheme } from './room-state';
 
-export type StyleKitId = 'skyline-penthouse';
+export type StyleKitId = 'skyline-penthouse' | 'office-dusk'; // office-proof: dusk-office folded in as a kit
 export type PropCategory = 'plant' | 'seat' | 'table' | 'lamp' | 'shelf' | 'art' | 'storage';
 
 export interface StyleKitProp {
@@ -97,6 +97,8 @@ export interface StyleKit {
     decorProps: Partial<Record<DecorKind, string>>;
     props: readonly StyleKitProp[];
     render: { exposure: number; bloom: { strength: number; radius: number; threshold: number }; overviewBloom: { strength: number; radius: number; threshold: number }; eye: number };
+    /** office-proof: an Omo Office world (web-packed GLB + JPG lightmaps, no EXR/AO/probe). Lightmap group -> radiance scale from its web.json. */
+    officeScales?: Readonly<Record<string, number>>;
 }
 
 const P = (id: string, label: string, category: PropCategory, words: string[], hx: number, hz: number, fallback: DecorKind, scale?: number): StyleKitProp =>
@@ -192,7 +194,47 @@ export const STYLE_KITS: readonly StyleKit[] = [{
     decorProps: { plant: 'potted_plant_01', sofa: 'sofa_02', bookshelf: 'steel_frame_shelves_03' },
     props: KIT_PROPS,
     render: { exposure: 1, bloom: { strength: 0.22, radius: 0.35, threshold: 2.2 }, overviewBloom: { strength: 0.12, radius: 0.3, threshold: 3 }, eye: 1.5 } // world-ui (1): clamped (nothing clips to white)
-}];
+    },
+    // office-proof (Kaviru's ok): Harry's Omo Office `dusk-office` (worlds/dusk-office/r1 of omo-office, web-final)
+    // folded in as a style kit. Office space (x east 0..20, y north 0..12, z up) -> IDE world (x = ox - 10, z = 6 - oy):
+    // the baked GLB already sits in three.js axes (x, z_up, -y), so offset {x:-10, z:6} centres it.
+    // Desks are the back-to-back pairs from office.json (pos/seat_eye/screens), converted the same way; the baked
+    // Screen0..5 planes sit 0.178 m in front of each desk centre (desk-local z -0.178) at y 1.048, 0.6 x 0.3375 m.
+    // Web wall: office (19.865, 6.6, 1.55) facing -x -> world (9.865, -0.6), centre y 1.55, 3.2 x 1.8 m.
+    // Theme stays 'skyline' for the proof (no new theme gates); activeKit picks this kit by its exact 20x12 shell.
+    {
+        id: 'office-dusk',
+        label: 'Dusk office (Omo Office)',
+        description: 'Harry\'s Blender-baked dusk office (20x12 m, six desks back to back, east web wall) as an IDE style kit: shell-only stations on its physical monitors.',
+        theme: 'skyline',
+        shell: { width: 20, depth: 12, ceiling: 3.6 },
+        glass: ['north'],
+        offset: { x: -10, z: 6 },
+        desks: [
+            { x: -7.8, z: 1, rotation: 0 }, { x: -7.8, z: 0.2, rotation: Math.PI },
+            { x: -6, z: 1, rotation: 0 }, { x: -6, z: 0.2, rotation: Math.PI },
+            { x: -4.2, z: 1, rotation: 0 }, { x: -4.2, z: 0.2, rotation: Math.PI }
+        ],
+        webWall: { transform: { x: 9.865, z: -0.6, rotation: -Math.PI / 2 }, width: 3.2, height: 1.8, elevation: 0.65 },
+        spawn: { x: -8.6, z: 4.8, yaw: -0.838, pitch: -0.05 },
+        arrival: { x: -8.6, z: 4.8, yaw: -0.838, pitch: -0.05 }, // office spawn (1.4, 1.2) yaw -48 deg, converted
+        dais: { x: 6.9, z: -0.44, width: 3.4, depth: 3.2, height: 0 }, // lounge rug spot (no step in the bake)
+        deskScreen: { y: 1.048, z: -0.178, width: 0.6, height: 0.3375 },
+        // Baked furniture that never moves (world space): meeting table, lounge sofa/chairs, nook shelves — colliders only.
+        blocks: [
+            { x: 0.4, z: 3, hx: 1.1, hz: 0.85 },
+            { x: 5.1, z: -0.44, hx: 0.55, hz: 1.15 },
+            { x: 7.1, z: 1.16, hx: 0.55, hz: 0.55 },
+            { x: 7.1, z: -2.04, hx: 0.55, hz: 0.55 }
+        ],
+        groups: [],
+        decorSlots: [{ x: -1, z: 4.5 }, { x: 4, z: -4.5 }],
+        decorProps: {},
+        props: KIT_PROPS,
+        render: { exposure: 1, bloom: { strength: 0.18, radius: 0.35, threshold: 3 }, overviewBloom: { strength: 0.12, radius: 0.3, threshold: 3 }, eye: 1.6 },
+        officeScales: { arch: 18.6562, own: 1.3164, floor: 0.4973, cc0: 15.9141, sky: 3.3438 }
+    }
+];
 
 export const PROP_ID_RE = /^[A-Za-z0-9_]{1,48}$/;
 /** r2: the pose the walker arrives at in a kit world (arrival, else the spawn). */
@@ -211,8 +253,8 @@ export function kitShellFits(kit: StyleKit, world: Pick<WorldSpec, 'shell'> & { 
 }
 /** The kit that draws this world's shell (theme kit + exact fit), if any. */
 export function activeKit(world: Pick<WorldSpec, 'shell'> & { entities?: readonly WorldEntity[] }): StyleKit | undefined {
-    const kit = kitForTheme(world.shell.theme);
-    return kit && kitShellFits(kit, world) ? kit : undefined;
+    // office-proof: more than one kit may share a theme; the one whose baked shell fits this world's floor exactly draws it.
+    return STYLE_KITS.find(k => k.theme === world.shell.theme && kitShellFits(k, world));
 }
 /** Index of the kit desk anchor a transform stands on (within 5 cm, same facing), else -1. */
 export function kitDeskIndex(kit: StyleKit, t: Transform): number {

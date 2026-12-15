@@ -36,6 +36,7 @@ import { BEAM_CHEST_HEIGHT, POINT_MAX_REACH, pointerBeams, sharedPoint } from '.
 import type { SharedPoint } from '../common/shared-pointer';
 import { PRESENCE_COLOUR_HEX } from '../common/presence-protocol'; // promise:share
 import { SkylineKitLoader, buildKitStation } from './world-scene-skyline-baked'; // sky:merge M1
+import { OfficeKitLoader } from './world-scene-office-baked'; // office-proof
 import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGroupPlaces, kitArrival, styleKit } from '../common/world-style-kits'; // sky:merge M1; arrange-kit-furniture
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
 import { dressingBlocks, dressRoom, roomDressing } from './world-scene-dressing'; // beauty r2 (5): set-dressed rooms
@@ -889,7 +890,8 @@ export class RoomScene {
         if (!this.kitLoaders.has(kit.id)) {
             const loader = new SkylineKitLoader(this.renderer, kit);
             this.kitLoaders.set(kit.id, loader);
-            loader.shell().then(loaded => {
+            const load = kit.id === 'office-dusk' ? new OfficeKitLoader(this.renderer, kit).shell() : loader.shell(); // office-proof: Office-format bake (JPG lightmaps), same shell contract
+            load.then(loaded => {
                 if (this.disposed) return;
                 this.kitShells.set(kit.id, { root: loaded.root, env: loaded.env });
                 this.renderer.domElement.dataset.styleKitTriangles = String(loaded.triangles); this.renderer.domElement.dataset.styleKitMs = String(loaded.ms);
