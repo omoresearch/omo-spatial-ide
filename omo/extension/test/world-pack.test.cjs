@@ -101,7 +101,9 @@ test('r2: the arrival spot sees desks through open floor, never through a solid 
 
 {
   const dir = path.join(__dirname, '..', '..', 'kits', 'worlds');
-  const want = { 'kyoto-tea-house': 2, 'lighthouse-library': 2, 'mars-research-base': 4 }; // desks in sight with the screen turned to you
+  // desks in sight with the screen turned to you. r4: a dual-monitor desk is now ONE desk (it was two desks 0.92 m apart), so
+  // the same view counts lighthouse 2 monitors -> 1 desk and Mars 4 monitors -> 2 desks; the desks you see are unchanged.
+  const want = { 'kyoto-tea-house': 2, 'lighthouse-library': 1, 'mars-research-base': 2 };
   for (const [id, min] of Object.entries(want)) {
     const f = path.join(dir, id, 'pack.json');
     test(`r2: ${id} arrives with at least ${min} desk screens facing you in real sight (before: 0, the entrance hall facing a wall) and unique desk names`, { skip: !fs.existsSync(f) && 'pack not installed' }, () => {

@@ -43,6 +43,8 @@
 .omo-topbar-views button[aria-selected="true"] { background: var(--omo-w-raised, rgba(255, 255, 255, .1)); color: var(--omo-w-text, var(--omo-text)); }
 .omo-topbar-share { color: var(--omo-w-text) !important; background: var(--omo-w-raised) !important; border-color: var(--omo-w-line) !important; font-weight: 500 !important; margin: 0 4px; } /* world-ui 3e: secondary, not mint */
 .omo-topbar-share:hover { background: rgba(255, 255, 255, .12) !important; }
+.omo-topbar-sit { color: var(--omo-w-text) !important; background: rgba(110, 231, 183, .14) !important; border: 1px solid rgba(110, 231, 183, .35) !important; border-radius: 8px; height: 28px; padding: 0 12px; font-weight: 500 !important; margin: 0 6px 0 2px; cursor: pointer; } /* r4: back to my code */
+.omo-topbar-sit:hover { background: rgba(110, 231, 183, .22) !important; }
 .omo-topbar-k { gap: 2px !important; padding: 0 8px !important; }
 .omo-topbar kbd, .omo-palette kbd, .omo-sheet kbd {
     display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 4px; border-radius: 4px;

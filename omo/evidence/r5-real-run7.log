@@ -1,0 +1,42 @@
+PASS 1 home screen shows the first-5-minutes what-to-try hint — "Try in your first 5 minutesOpen the sample (or your folder) and make a small edit, then save — Ctrl+SRun it in the terminal at the bottom, and ask Claude (panel on the right) to explain or change itPr"
+PASS 1 sample button says it creates ~/Omo/hello-omo (hello.py) — "Try a sample projectCreates ~/Omo/hello-omo — a tiny Python app (hello.py) to try your first edit"
+PASS 1 sample opens seated and its IDE trust is seeded into Claude’s config (~/.claude.json) — {"codeFile":true,"seeded":true}
+focus before Ctrl+K: native-edit-context
+PASS 2 Ctrl+K inside the editor opens the Omo palette
+PASS 2 the palette is visible and its input holds the keys while seated (r5 review B1)
+PASS 2 the palette lists "Code review"
+buffer check: { hasShebang: true, hasCodeReview: false, len: 241 }
+PASS 2 Esc closes the palette, keys return to the editor, and neither the buffer nor the file changed — {"cls":"native-edit-context","inEd":true,"unchanged":true,"bufferClean":true,"editorText":"#!/usr/bin/env python3\"\"\"hello-omo: the smallest program to try your first edit on.\"\"\"import sysdef greet(name: str) -> "}
+Help menubar item: {"x":406.7578125,"y":16}
+Send Feedback menu item: {"x":496.359375,"y":68} menu items: [
+  'File',
+  'Edit',
+  'Selection',
+  'View',
+  'Go',
+  'Run',
+  'Terminal',
+  'Help',
+  'About',
+  'Send Feedback…',
+  'Welcome',
+  'Open Walkthrough...'
+]
+PASS 3 Help > Send feedback opens a prefilled mailto to support@omo.space with version + OS (nothing sent by the app) — {"helpBox":true,"fbBox":true,"mailto":"mailto:support@omo.space?subject=Omo%20Spatial%20IDE%20feedback%20(0.1.0)&body=App%20version%3A%200.1.0%0ASystem%3A%20linux%20x64%0A%0AWhat%20happened%3A%0A%0AWhat%20I%20expected%3A%0A"}
+palette opened: true desk command: desk-terminal
+after desk attach: { seated: false, active: '', focusTabs: 1, confirm: false }
+PASS 4 the desk loop runs in the desk shell (the command the host must remember) — {"ticks":2}
+palette opened: true desk command: desk-terminal
+after desk attach: {
+  seated: true,
+  active: 'monaco-enable-motion underline-links vs-dark dark-theia linux theia-dark omo-seated',
+  focusTabs: 1,
+  confirm: false
+}
+PASS 4 after the restart the loop is dead and the desk bar offers a one-click re-run — {"rerunSel":"focus-rerun-32725b81e2bc","ticksBefore":4}
+rerun hit-test: {"blocked":"1 match(es), none hit-testable; stack=[\"DIV.lm-Widget lm-Panel[pe=auto]\",\"DIV.lm-Widget theia-ApplicationShell monaco-[pe=auto]\",\"BODY.monaco-enable-motion underline-links vs-[pe=auto]\",\"HTML.notranslate[pe=auto]\"] rect={\"x\":438.5,\"y\":7.5,\"w\":108.28125,\"h\":28} btnPE=none siblingPE=none"}
+after rerun click: Live · Shell · Process activehello-omoAcknowledge bell (1)Shell ●NewShellHermesClaude CodeCodexProfiledefaultTaskNew agent taskManage Re-running “while true; do echo tick >> loop-marker.txt; sleep 1; done” in Shell.
+PASS 4 one click on Re-run brings the loop back (marker grows again) — {"before":4,"after":6}
+PASS 5 DPR-2 emulation applied and the app stayed alive (screenshots saved for the record) — {"dpr":2,"w":1440,"h":900}
+PASS no unexpected page errors — []
+13/13 passed

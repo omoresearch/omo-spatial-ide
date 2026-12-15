@@ -15,6 +15,8 @@ import { ApplicationShell } from '@theia/core/lib/browser/shell/application-shel
 import { CommandRegistry } from '@theia/core/lib/common/command';
 import { StatusBar, StatusBarAlignment } from '@theia/core/lib/browser/status-bar/status-bar';
 import { Emitter } from '@theia/core/lib/common/event';
+import { TerminalService } from '@theia/terminal/lib/browser/base/terminal-service';
+import { FrontendApplicationStateService } from '@theia/core/lib/browser/frontend-application-state';
 import { SEATED_BODY_CLASS } from './home-logic';
 import { OmoImmersiveService } from './immersive-service';
 import '../../src/browser/seated.css';
@@ -33,6 +35,8 @@ export class OmoSeatService {
     @inject(OmoImmersiveService) protected readonly immersive!: OmoImmersiveService;
     @inject(CommandRegistry) protected readonly commands!: CommandRegistry;
     @inject(StatusBar) protected readonly statusBar!: StatusBar;
+    @inject(TerminalService) protected readonly terminals!: TerminalService; // r4
+    @inject(FrontendApplicationStateService) protected readonly appState!: FrontendApplicationStateService; // r4
     private _seated = false;
     private _available = false;
     private readonly changed = new Emitter<boolean>();
@@ -101,11 +105,26 @@ export class OmoSeatService {
     /** Files left, a terminal below, Claude right: what an IDE shows on a project. Idempotent. */
     async openDesk(): Promise<void> {
         const run = async (id: string): Promise<void> => { try { if (this.commands.getCommand(id)) await this.commands.executeCommand(id); } catch { /* best effort */ } };
+        // r4: after a reopen Theia restores the saved layout (bottom terminal included). Opening the desk before that finished
+        // added a second terminal next to a restored widget that was not in the layout yet ("Reference widget is not in the
+        // layout", then "This API only accepts integers" from a terminal sized while detached).
+        await this.appState.reachedState('initialized_layout').catch(() => undefined);
         await run('workbench.files.action.focusFilesExplorer');
         if (!this.shell.isExpanded('left')) this.shell.expandPanel('left');
-        if (!this.shell.getWidgets('bottom').length) await run('terminal:new');
+        // r4: open the bottom terminal in the BOTTOM panel by itself. 'terminal:new' places the new tab after the last used
+        // terminal; after a reopen that is the (transient, discarded) Claude terminal, and Theia threw "Reference widget is
+        // not in the layout", leaving no terminal.
+        if (!this.shell.getWidgets('bottom').length) await this.openBottomTerminal().catch(() => run('terminal:new'));
         if (!this.shell.isExpanded('bottom')) this.shell.expandPanel('bottom');
         await run('omo.claude.reveal');
+    }
+
+    private async openBottomTerminal(): Promise<void> {
+        if (!this.shell.isExpanded('bottom')) this.shell.expandPanel('bottom'); // a sized panel first: xterm fits to it
+        const t = await this.terminals.newTerminal({});
+        this.shell.addWidget(t, { area: 'bottom' });
+        await this.shell.revealWidget(t.id);
+        await t.start();
     }
 
     private relayout(): void {

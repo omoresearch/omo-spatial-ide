@@ -152,6 +152,7 @@
 /* Shared proposal tray */
 .omo-wb-tray { margin-top: auto; border-top: 1px solid var(--omo-line-2); padding: var(--omo-sp-2) var(--omo-sp-3) var(--omo-sp-3); display: flex; flex-direction: column; gap: 6px; background: rgba(243, 189, 98, .05); max-height: 45%; overflow: hidden; }
 .omo-wb-summary { margin: 0; display: flex; align-items: center; gap: 8px; font: 500 var(--omo-fs-xs)/1.4 var(--omo-mono); color: #f3bd62; }
+.omo-wb-safe { margin: 4px 0 0; font: 400 12px/1.4 var(--omo-sans, inherit); color: #b9c2cf; } /* r4: removed desks keep running */
 .omo-wb-ghostdot { flex: 0 0 auto; width: 8px; height: 8px; border-radius: 50%; background: #f3bd62; box-shadow: 0 0 0 3px rgba(243, 189, 98, .2); }
 .omo-wb .omo-build-proposal { position: static; width: auto; padding: 0; background: none; backdrop-filter: none; border: 0; box-shadow: none; display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1 1 auto; }
 /* world-ui — Apply / Discard are always in view: only the change list scrolls. */

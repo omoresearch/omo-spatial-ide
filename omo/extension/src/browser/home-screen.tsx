@@ -61,8 +61,18 @@ export function HomeScreen(props: HomeScreenProps): React.ReactElement {
                     <button type="submit" data-testid="home-clone-go" disabled={!okUrl || busy}>Clone</button>
                 </form>}
                 <button type="button" className="omo-home-action" data-testid="home-sample" disabled={busy} onClick={props.onSample}>
-                    <span className="omo-home-ico codicon codicon-beaker" aria-hidden="true" /><span><strong>Try a sample project</strong><small>A tiny Python app to try your first edit</small></span>
+                    <span className="omo-home-ico codicon codicon-beaker" aria-hidden="true" /><span><strong>Try a sample project</strong><small>Creates ~/Omo/hello-omo — a tiny Python app (hello.py) to try your first edit</small></span>
                 </button>
+            </div>
+            {/* r5 (Kaviru, for the real developers invited to try the IDE): what to do in the first 5 minutes, in the app. */}
+            <div className="omo-home-try" data-testid="home-what-to-try">
+                <h2>Try in your first 5 minutes</h2>
+                <ol>
+                    <li>Open the sample (or your folder) and make a small edit, then save — <kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd></li>
+                    <li>Run it in the terminal at the bottom, and ask Claude (panel on the right) to explain or change it</li>
+                    <li>Press <kbd>Space</kbd> to stand up in your 3D desk room, click a screen to use it, <kbd>Esc</kbd> to come back</li>
+                </ol>
+                <p>Help → Send Feedback opens an email to us with the app version filled in.</p>
             </div>
             {projects.length > 0 && <div className="omo-home-recent" data-testid="home-projects">
                 <h2>Projects on this computer</h2>

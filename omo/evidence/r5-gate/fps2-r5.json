@@ -1,0 +1,20 @@
+{
+ "label": "r5",
+ "tree": "/home/harry/dev/omo-ide-r4/omo",
+ "port": 3843,
+ "still": {
+  "fps": 60,
+  "worstMs": 16.8,
+  "p95Ms": 16.7,
+  "frames": 301,
+  "walk": false
+ },
+ "walking": {
+  "fps": 58.6,
+  "worstMs": 66.8,
+  "p95Ms": 16.8,
+  "frames": 293,
+  "walk": true
+ },
+ "poseAfterWalk": "-1.40,2.00,0.00"
+}

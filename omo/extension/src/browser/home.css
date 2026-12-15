@@ -32,6 +32,11 @@
 .omo-home-clone button { height: 34px; padding: 0 14px; border-radius: 8px; border: 0; background: #6ee7b7; color: #062018; font-weight: 650; cursor: pointer; }
 .omo-home-clone button:disabled { opacity: .45; cursor: default; }
 .omo-home-recent { margin-top: 22px; }
+.omo-home-try { margin-top: 20px; padding: 12px 14px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 10px; background: rgba(255, 255, 255, 0.04); }
+.omo-home-try h2 { margin: 0 0 8px; color: #8d989f; font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.omo-home-try ol { margin: 0; padding-left: 18px; color: #c9d3d8; font-size: 12.5px; line-height: 1.65; }
+.omo-home-try p { margin: 8px 0 0; color: #8d989f; font-size: 12px; }
+.omo-home-try kbd { font: 600 11px var(--theia-code-font-family, monospace); color: #9aa6ad; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 5px; padding: 0 4px; }
 .omo-home-recent h2 { margin: 0 0 6px; color: #8d989f; font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
 .omo-home-recent ul { list-style: none; margin: 0; padding: 0; }
 .omo-home-recent button { margin-left: -10px; width: calc(100% + 20px) !important; display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent;

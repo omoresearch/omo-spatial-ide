@@ -150,7 +150,14 @@ jobs:
         run: npm run --silent doctor -- --json || true
 
       - name: Package ${{ matrix.formats }} (pinned Node.js and tmux bundled)
-        run: node scripts/package-release.cjs "$DIST" --formats "${{ matrix.formats }}"
+        run: |
+          TAG="${{ github.event_name == 'release' && github.event.release.tag_name || inputs.release_tag }}"
+          VER="${TAG#omo-v}"
+          if [ -n "$VER" ] && [ "$VER" != "$TAG" ]; then
+            node scripts/package-release.cjs "$DIST" --formats "${{ matrix.formats }}" --version "$VER"
+          else
+            node scripts/package-release.cjs "$DIST" --formats "${{ matrix.formats }}"
+          fi
 
       - name: Code-sign and notarize the macOS app and dmg
         if: runner.os == 'macOS' && env.HAS_MACOS_SIGNING == 'true' && github.event_name != 'pull_request'

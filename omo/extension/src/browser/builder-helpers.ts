@@ -57,6 +57,14 @@ export function diffSummary(before: WorldSpec, after: WorldSpec): string {
     return parts.join(', ');
 }
 
+/** r4: the plain-words answer to "does Apply delete my desks?" when a change removes desks. '' when none go. */
+export function removedDeskNote(before: WorldSpec, after: WorldSpec): string {
+    const n = diffCounts(before, after).removed.filter(e => e.kind === 'station').length;
+    if (!n) return '';
+    return n === 1 ? '1 desk leaves this world. Its terminal keeps running on this computer, and nothing in your project changes.'
+        : `${n} desks leave this world. Their terminals keep running on this computer, and nothing in your project changes.`;
+}
+
 /** Ids the proposal adds or edits: what the 3D ghost preview outlines (the `data-ghost-preview` hook). */
 export function ghostIds(before: WorldSpec, after: WorldSpec): string[] {
     const d = diffCounts(before, after);
@@ -149,4 +157,17 @@ export function clearOfCentre(panel: { left: number; top: number; right: number;
     const zone = { left: view.width / 3, right: view.width * 2 / 3, top: view.height * 0.7, bottom: view.height };
     const hitsMonitor = panel.left < zone.right && panel.right > zone.left && panel.top < zone.bottom && panel.bottom > zone.top;
     return !hitsCentre && !hitsMonitor;
+}
+
+/**
+ * r5 (persona p1): walking placement aim when the crosshair hits no floor (looking level, the ray
+ * runs into the windows). The ghost then sits on the floor a few metres ahead, where the person is
+ * looking — never past the aim reach, and undefined when there is no usable look direction.
+ */
+export function walkAimFallback(camera: { x: number; z: number }, direction: { x: number; z: number }, reach = 14): { x: number; z: number } | undefined {
+    const len = Math.hypot(direction.x, direction.z);
+    if (!Number.isFinite(len) || len < 1e-6) return undefined;
+    const step = Math.min(4, Math.max(0, reach));
+    if (step <= 0) return undefined;
+    return { x: camera.x + direction.x / len * step, z: camera.z + direction.z / len * step };
 }

@@ -29,10 +29,16 @@ const APP_NAME = 'Omo Spatial IDE';
 const BUNDLE_ID = 'space.omo.spatial-ide';
 
 function parseArgs(argv) {
-    const out = { outDir: undefined, formats: undefined, node: true, tmux: true };
+    const out = { outDir: undefined, formats: undefined, node: true, tmux: true, version: undefined };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (a === '--formats' && argv[i + 1]) out.formats = argv[++i].split(',').map(s => s.trim()).filter(Boolean);
+        else if (a === '--version' && argv[i + 1]) {
+            out.version = argv[++i];
+            // r5: the release workflow passes the tag version (e.g. 0.14.0-test1) so artifact names, the
+            // app bundle version and the in-app Send-feedback stamp all carry the real release version.
+            if (!/^[0-9A-Za-z][0-9A-Za-z.+_-]*$/.test(out.version)) throw new Error(`Invalid --version: ${out.version}`);
+        }
         else if (a === '--no-node') out.node = false;
         else if (a === '--no-tmux') out.tmux = false;
         else if (!a.startsWith('-') && out.outDir === undefined) out.outDir = a;
@@ -81,6 +87,18 @@ function stagePayload(stage, version, platformArch) {
     if (fs.existsSync(path.join(ROOT, 'style-kits.lock.json'))) copy('style-kits.lock.json');
     for (const rel of ['scripts/start.cjs', 'scripts/runtime-ide-plugins.cjs', 'scripts/doctor.cjs', 'scripts/prepare-ide.cjs', 'ide-extensions.lock.json', 'package.json', 'README.md', 'MAC-SETUP.md', 'SETUP.md']) {
         if (fs.existsSync(path.join(ROOT, rel))) copy(rel);
+    }
+    // r5: stamp the release version into the staged payload package.json files, so the running app can report
+    // its real version (Help > Send feedback). Both layouts the backend may resolve __dirname against are
+    // stamped: the payload root and browser-app/ (where the bundled backend's ../../package.json lands).
+    // The repo package.json files keep their own version untouched.
+    for (const rel of ['package.json', path.join('browser-app', 'package.json')]) {
+        try {
+            const stagedPkg = path.join(stage, rel);
+            const pkg = JSON.parse(fs.readFileSync(stagedPkg, 'utf8'));
+            pkg.version = version;
+            fs.writeFileSync(stagedPkg, JSON.stringify(pkg, null, 2) + '\n');
+        } catch { /* an unstamped payload still packages; the app reports "unknown" */ }
     }
     // t2:pkg: the standalone room server (shared rooms) and its one dependency, ws, so the package can host rooms.
     for (const rel of ['server/omo-room-server.cjs', 'server/package.json', 'server/README.md', 'server/src', 'server/vendor', 'server/client']) copy(rel);
@@ -154,7 +172,7 @@ Third-party licenses for bundled runtimes: vendor/node/LICENSE, vendor/tmux/LICE
 const PAYLOAD_REQUIRED = [
     'omo', 'omo-app', 'omo-room-server', 'scripts/start.cjs', 'scripts/desktop-launch.cjs', 'scripts/runtime-ide-plugins.cjs', 'ide-extensions.lock.json',
     'browser-app/lib/backend/main.js', 'browser-app/lib/frontend/index.html', 'browser-app/src-gen/backend/main.js',
-    'runtime/omo_spatial_host.py', 'runtime/prompt_env.py', 'runtime/claude_status_hook.py', 'runtime/claude_with_status.sh', 'runtime/claude_session.sh', 'runtime/dsh_web_launch.py',
+    'runtime/omo_spatial_host.py', 'runtime/prompt_env.py', 'runtime/desk_commands.py', 'runtime/claude_status_hook.py', 'runtime/claude_with_status.sh', 'runtime/claude_session.sh', 'runtime/dsh_web_launch.py',
     'runtime/guarded_hermes_exec.py', 'runtime/owned_agent_exec.py', 'runtime/owned_agent_launch.py', 'runtime/owned_pty_process.py', 'runtime/process_identity.py',
     'runtime/bridge/omobridge.py', 'runtime/bridge/tmux.conf',
     'server/omo-room-server.cjs', 'server/src/server.cjs', 'server/src/hub.cjs', 'server/vendor/world-model.cjs', 'server/vendor/presence-protocol.cjs',
@@ -331,7 +349,7 @@ function buildAppImage(out, stage, version, icons) {
 async function main() {
     const opts = parseArgs(process.argv.slice(2));
     const out = path.resolve(opts.outDir || path.join(ROOT, 'dist'));
-    const version = require(path.join(ROOT, 'package.json')).version;
+    const version = opts.version || require(path.join(ROOT, 'package.json')).version;
     const platformArch = `${process.platform}-${process.arch}`;
     const name = `omo-spatial-ide-${version}-${platformArch}`;
     const stage = path.join(out, name);

@@ -155,6 +155,8 @@ export class BuildLayer {
         if (!p || p.distanceTo(camera.position) > reach) return undefined;
         return { x: p.x, z: p.z };
     }
+    /** Where the camera looks, flattened to the floor plane (r5: the walking placement fallback). */
+    cameraForward(camera: THREE.PerspectiveCamera): { x: number; z: number } { const d = camera.getWorldDirection(this.hit); return { x: d.x, z: d.z }; }
     /** Fallback picking: the blueprint box under a client point. */
     pick(camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement, clientX: number, clientY: number): string | undefined {
         const r = canvas.getBoundingClientRect(); if (!r.width || !r.height) return undefined;

@@ -28,6 +28,9 @@ export interface HomeInfo {
     home: string;
     /** Git projects on this computer, newest first (at most MAX_PROJECTS). */
     projects: HomeProject[];
+    /** r5: the running app version (stamped into the packaged payload) and host platform, for Send feedback. */
+    appVersion: string;
+    appPlatform: string;
 }
 /** `args` go before the first prompt (the permission mode: manual unless the person set their own default). */
 export interface ClaudeCommand { path?: string; args?: string[]; hint: string }
@@ -41,6 +44,13 @@ export interface OmoHomeService {
      * 'ask' for everything else (Theia's own prompt, unchanged).
      */
     trustFor(input: { root: string }): Promise<HomeTrust>;
+    /**
+     * r5 (personas s1): the folder is trusted in the IDE already, so record that trust where Claude Code
+     * keeps its own (`projects[<folder>].hasTrustDialogAccepted` in the config file Claude reads), so
+     * Claude does not ask a second time. Only ever called for a folder the person trusted in the IDE.
+     * Best-effort: resolves false when seeding was not possible; never throws.
+     */
+    ensureClaudeTrust(input: { root: string }): Promise<boolean>;
     createSample(): Promise<{ path: string }>;
     clone(input: { url: string }): Promise<{ path: string }>;
     claude(): Promise<ClaudeCommand>;

@@ -79,8 +79,8 @@ function sanitizeOps(raw) {
         if (o.op === 'move' && !isObj(op.transform)) throw new Error('move needs a transform.');
         if (o.op === 'update-station' && !isObj(op.station)) throw new Error('update-station needs station fields.');
         if (o.op === 'shell' && !isObj(op.shell)) throw new Error('shell needs fields.');
-        if (o.op === 'site' && !isObj(op.site)) throw new Error('site needs fields.'); // foundation:v3
-        if (o.op === 'site') op.site = pick(op.site, SITE_KEYS);
+        if (o.op === 'site' && op.site !== null && !isObj(op.site)) throw new Error('site needs fields.'); // foundation:v3; r4: null clears
+        if (o.op === 'site' && op.site !== null) op.site = pick(op.site, SITE_KEYS);
         if (o.op === 'rename' && typeof op.label !== 'string') throw new Error('rename needs a label.');
         if (o.op === 'name' && typeof op.name !== 'string') throw new Error('name needs a name.');
         if (o.op === 'link' && op.to !== undefined && typeof op.to !== 'string') throw new Error('link target must be an id.');

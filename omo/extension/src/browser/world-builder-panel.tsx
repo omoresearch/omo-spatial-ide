@@ -25,7 +25,7 @@ import { entityTitle } from './world-store';
 import type { RoomEntity, TabKind, WallSide, WorldSpec } from '../common/world-model';
 import { applyWorldOps, stations, WALL_SIDES, ROOM_MIN, ROOM_MAX } from '../common/world-model';
 import { WORLD_ADMIN_PROMPT_MAX } from '../common/world-admin-protocol';
-import { diffSummary, ghostIds, jumpPose, nextTab, roomRows, talkChips } from './builder-helpers';
+import { diffSummary, removedDeskNote, ghostIds, jumpPose, nextTab, roomRows, talkChips } from './builder-helpers';
 import type { BuilderTab, RoomRow } from './builder-helpers';
 import { sceneControls } from './focus-screen';
 import { threeOf } from './build-scene';
@@ -108,6 +108,7 @@ export function WorldBuilder(props: WorldBuilderProps): React.ReactElement | nul
     const world = store.world, preview = store.preview;
     const ghosts = store.proposal ? ghostIds(world, preview) : [];
     const summary = store.proposal ? diffSummary(world, preview) : '';
+    const safeNote = store.proposal ? removedDeskNote(world, preview) : ''; // r4
     const sel = selected ? preview.entities.find(e => e.id === selected) : undefined;
     const roomCount = preview.entities.filter(e => e.kind === 'room').length;
     return <section ref={panelRef} className="omo-wb" data-testid="world-builder" data-view={view} data-ghost-preview={ghosts.join(',')} data-diff-summary={summary}
@@ -134,6 +135,7 @@ export function WorldBuilder(props: WorldBuilderProps): React.ReactElement | nul
         {props.notice && <div className="omo-wb-notice">{props.notice}</div>}
         {store.proposal && <div className="omo-wb-tray">
             {summary && <p className="omo-wb-summary" data-testid="builder-diff-summary"><span className="omo-wb-ghostdot" aria-hidden="true" />{summary}</p>}
+            {safeNote && <p className="omo-wb-safe" data-testid="builder-safe-note">{safeNote}</p>}
             {props.tray}
         </div>}
     </section>;

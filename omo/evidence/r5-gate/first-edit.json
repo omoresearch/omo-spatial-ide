@@ -1,0 +1,33 @@
+{
+ "runs": [
+  {
+   "run": 0,
+   "port": 3831,
+   "homeMs": 4036,
+   "seatedMs": 5673,
+   "firstEditSavedMs": 14858,
+   "saved": true,
+   "onDisk": true
+  },
+  {
+   "run": 1,
+   "port": 3833,
+   "homeMs": 4210,
+   "seatedMs": 5727,
+   "firstEditSavedMs": 14441,
+   "saved": true,
+   "onDisk": true
+  },
+  {
+   "run": 2,
+   "port": 3835,
+   "homeMs": 3981,
+   "seatedMs": 5505,
+   "firstEditSavedMs": 14273,
+   "saved": true,
+   "onDisk": true
+  }
+ ],
+ "medianMs": 14441,
+ "medianS": 14.4
+}

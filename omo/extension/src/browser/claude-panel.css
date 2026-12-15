@@ -3,6 +3,7 @@
 .omo-claude { padding: 14px 14px 18px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; color: var(--theia-foreground); }
 .omo-claude-head { margin: 0; color: var(--theia-descriptionForeground); font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .omo-claude-head b { color: var(--theia-foreground); font-weight: 600; }
+.omo-claude-continue { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(110, 231, 183, .08); font-size: 12px; } /* r4 */
 .omo-claude-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .omo-claude-chips button { height: 26px; padding: 0 10px; border-radius: 13px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.04);
     color: var(--theia-foreground); font: 12px var(--theia-ui-font-family); cursor: pointer; }

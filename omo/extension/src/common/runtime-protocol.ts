@@ -27,6 +27,8 @@ export interface SessionTab {
     profile?: string;
     /** w2:agents: dsh tabs: the loopback root `dsh web` listens on (http://127.0.0.1:<port>/). */
     webUrl?: string;
+    /** r5: shell tabs only — the last line submitted in this tab, for the one-click re-run. */
+    lastCommand?: string;
 }
 export interface SessionWorkspace {
     id: string;
@@ -117,6 +119,8 @@ export interface OmoRuntimeService {
     renameTab(input: { workspaceId: string; tabId: string; name: string }): Promise<SessionWorkspace>;
     closeTab(input: { workspaceId: string; tabId: string; confirmedClose: boolean }): Promise<SessionWorkspace>;
     reviveTab(input: { workspaceId: string; tabId: string; confirmedStart: boolean }): Promise<SessionWorkspace>;
+    /** r5: re-run a shell tab's last submitted command in that tab (one click; the host refuses busy tabs). */
+    rerunTab(input: { workspaceId: string; tabId: string }): Promise<SessionWorkspace>;
     attach(input: { workspaceId: string; tabId: string; cols: number; rows: number; stationId?: string }): Promise<{ viewId: string; stationId?: string; tabId: string }>;
     poll(input: { viewId: string; afterSequence: number }): Promise<RuntimePoll>;
     /** Consume one pane-originated OSC 52 write notification. This is not a clipboard read. */

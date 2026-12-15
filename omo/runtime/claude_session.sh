@@ -22,6 +22,21 @@ case "$mode" in
     *) exec "$bin" "${extra[@]}" "$@" ;;
 esac
 shift 2
+# r5 (persona s1): when this tab's conversation file already exists, resume it directly. Trying
+# --session-id first made Claude print a scary "Session ID ... is already in use" line before the
+# fast-refusal fallback below could help. Both config dirs Claude may be using are checked.
+cfg_dirs=()
+[ -n "${CLAUDE_CONFIG_DIR:-}" ] && cfg_dirs+=("$CLAUDE_CONFIG_DIR")
+cfg_dirs+=("$HOME/.claude")
+if [ "$mode" = --session-id ]; then
+    for d in "${cfg_dirs[@]}"; do
+        if ls "$d"/projects/*/"$sid".jsonl >/dev/null 2>&1; then
+            printf '\033[2mClaude Code: this tab already has a conversation; resuming it with its history\033[0m\n'
+            mode=--resume; other=--session-id
+            break
+        fi
+    done
+fi
 # Kaviru's pick ("manual"): a NEW conversation starts in manual mode, so Claude asks before every edit.
 # A resumed conversation keeps its own mode, and a person who set permissions.defaultMode keeps theirs.
 new_mode=(--permission-mode manual)
