@@ -17,7 +17,7 @@ import { STYLE_KITS } from './world-style-kits'; // sky:merge M1
 export type WorldTemplateId =
     | 'solo-builder' | 'classic-pair' | 'agent-lab' | 'research-library' | 'startup-war-room'
     | 'review-studio' | 'jungle-expedition' | 'space-station' | 'minimal-terminal-nook'
-    | 'open-campus' | 'mission-control-xl' | 'nyc-skyscraper'; // w3:admin; sky:render
+    | 'open-campus' | 'mission-control-xl' | 'nyc-skyscraper' | 'office-dusk' | 'office-lantern' | 'office-oak'; // w3:admin; sky:render; office-proof; office-next
 
 export interface WorldTemplate {
     id: WorldTemplateId;
@@ -30,6 +30,12 @@ export interface WorldTemplate {
 
 const HALF_PI = Math.PI / 2;
 const SKY = STYLE_KITS[0]; // sky:merge M1 — skyline-penthouse
+const OFFICE = STYLE_KITS.find(k => k.id === 'office-dusk') ?? SKY; // office-proof — Harry's dusk-office as a kit
+const officeKitOf = (id: string) => STYLE_KITS.find(k => k.id === id) ?? OFFICE; // office-next: the other Office worlds
+const officeTemplateWorld = (kitId: string, name: string) => { const K = officeKitOf(kitId); return world(name, 'skyline', K.shell.width, K.shell.depth, [
+    ...K.desks.map((d, i) => station(i === 0 ? 'terminal' : i === 1 ? 'terminal-2' : `desk-${i + 1}`, `Desk ${i + 1}`, d.x, d.z, d.rotation, setup(`Desk ${i + 1}`, 'shell'))),
+    { id: 'web', kind: 'web-wall', label: 'Web wall', transform: { ...K.webWall.transform }, width: K.webWall.width, height: K.webWall.height, elevation: K.webWall.elevation }
+]); }; // office-next: shared shape for the lantern/oak templates (identical construction to office-dusk above)
 
 const TAB_LABEL: Record<TabKind, string> = { hermes: 'Hermes', claude: 'Claude', codex: 'Codex', shell: 'Shell', dsh: 'DeepSeek Harness' };
 
@@ -186,6 +192,28 @@ const RAW_TEMPLATES: Array<Omit<WorldTemplate, 'summary'>> = [
             decor('plant-1', 'plant', SKY.decorSlots[0].x, SKY.decorSlots[0].z, 0, 1.2),
             decor('plant-2', 'plant', SKY.decorSlots[3].x, SKY.decorSlots[3].z, 0, 1.2)
         ])
+    },
+    {
+        id: 'office-dusk', // office-proof
+        label: 'Dusk office',
+        description: 'Harry\'s Blender-baked dusk office: six shell desks back to back on their real monitors and an east web wall, at dusk.',
+        // office-proof — the exact floor of the baked office-dusk kit: shell-only stations on its desk anchors (Office desks never start an agent), the web wall on its anchor.
+        world: world('Dusk office', 'skyline', OFFICE.shell.width, OFFICE.shell.depth, [
+            ...OFFICE.desks.map((d, i) => station(i === 0 ? 'terminal' : i === 1 ? 'terminal-2' : `desk-${i + 1}`, `Desk ${i + 1}`, d.x, d.z, d.rotation, setup(`Desk ${i + 1}`, 'shell'))),
+            { id: 'web', kind: 'web-wall', label: 'Web wall', transform: { ...OFFICE.webWall.transform }, width: OFFICE.webWall.width, height: OFFICE.webWall.height, elevation: OFFICE.webWall.elevation }
+        ])
+    },
+    {
+        id: 'office-lantern', // office-next
+        label: 'Lantern night studio',
+        description: 'Harry\'s Blender-baked lantern-night studio at night: four shell desks back to back on their real monitors and an east web wall under the city sky.',
+        world: officeTemplateWorld('office-lantern', 'Lantern night studio')
+    },
+    {
+        id: 'office-oak', // office-next — an 18x10 floor (its own kit shell, not the 20x12 dusk/lantern floor)
+        label: 'Oak Tide studio',
+        description: 'Harry\'s Blender-baked oak-tide studio at night (18x10 m): four shell desks back to back, a meeting table, and an east web wall.',
+        world: officeTemplateWorld('office-oak', 'Oak Tide studio')
     },
     {
         id: 'jungle-expedition',

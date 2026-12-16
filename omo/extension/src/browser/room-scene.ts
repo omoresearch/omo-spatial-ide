@@ -36,6 +36,7 @@ import { BEAM_CHEST_HEIGHT, POINT_MAX_REACH, pointerBeams, sharedPoint } from '.
 import type { SharedPoint } from '../common/shared-pointer';
 import { PRESENCE_COLOUR_HEX } from '../common/presence-protocol'; // promise:share
 import { SkylineKitLoader, buildKitStation } from './world-scene-skyline-baked'; // sky:merge M1
+import { OfficeKitLoader } from './world-scene-office-baked'; // office-proof
 import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGroupPlaces, kitArrival, styleKit } from '../common/world-style-kits'; // sky:merge M1; arrange-kit-furniture
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
 import { dressingBlocks, dressRoom, roomDressing } from './world-scene-dressing'; // beauty r2 (5): set-dressed rooms
@@ -157,23 +158,21 @@ interface ScreenSurface {
 }
 const SURFACE_W = 1024, SURFACE_H = 576;
 /**
- * world-ui (g) — the idle desk monitor: a calm card with the desk name in large type (legible from the spawn,
- * ~2 m away), its tabs and one call to action (Click to start <first tab>); the crosshair hint hides on a monitor.
+ * office-next (Kaviru) — the idle desk monitor: a clean dark screen (desk name + tabs flavour, small), never the
+ * old READY / Click-to-start card. Live desks paint their real terminal frame instead; this only shows before a
+ * desk is opened.
  */
 function paintIdleCard(c: CanvasRenderingContext2D, card: { name: string; tabs: string; start?: string }, status?: string): void {
-    const g = c.createLinearGradient(0, 0, 0, SURFACE_H); g.addColorStop(0, '#13212b'); g.addColorStop(1, '#0a1218');
+    const g = c.createLinearGradient(0, 0, 0, SURFACE_H); g.addColorStop(0, '#10161a'); g.addColorStop(1, '#0a0d0f');
     c.fillStyle = g; c.fillRect(0, 0, SURFACE_W, SURFACE_H);
     const font = (w: number, px: number): string => `${w} ${px}px Inter, "Segoe UI", system-ui, sans-serif`;
     c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-    c.fillStyle = '#7fd1b4'; c.beginPath(); c.arc(72, 96, 10, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#9fb4b2'; c.font = font(600, 30); c.fillText('READY', 98, 107);
-    c.fillStyle = '#f2f6f5'; c.font = font(700, 92); c.fillText(card.name, 56, 268, SURFACE_W - 112);
-    c.fillStyle = '#a9bcba'; c.font = font(500, 44); c.fillText(card.tabs, 58, 344, SURFACE_W - 116);
-    c.fillStyle = 'rgba(127,209,180,.35)'; c.fillRect(56, 404, 120, 4);
-    // world-ui r4/6: one call to action (the crosshair hint hides on a monitor); a real status sits small above it.
-    const note = status && !/click to use/i.test(status) ? status : '';
-    if (note) { c.fillStyle = '#6f8584'; c.font = font(500, 30); c.fillText(note.slice(0, 48), 58, 456, SURFACE_W - 116); }
-    c.fillStyle = '#7fd1b4'; c.font = font(600, 40); c.fillText(`Click to start ${card.start || 'Shell'}  →`.slice(0, 44), 58, 512, SURFACE_W - 116);
+    c.fillStyle = '#d7e0da'; c.font = font(600, 46); c.fillText(card.name, 56, 120, SURFACE_W - 112);
+    c.fillStyle = '#8fa39b'; c.font = font(400, 30); c.fillText(card.tabs, 56, 176, SURFACE_W - 116);
+    c.fillStyle = 'rgba(127,209,180,.28)'; c.fillRect(56, 214, 120, 3);
+    const note = status && !/click to use|click to start/i.test(status) ? status : '';
+    if (note) { c.fillStyle = '#6f8584'; c.font = font(400, 26); c.fillText(note.slice(0, 64), 56, 270, SURFACE_W - 116); }
+    c.fillStyle = '#5f7268'; c.font = font(400, 24); c.fillText('click to open', 56, SURFACE_H - 48);
 }
 /**
  * The station theme's back-wall orb (globe + ring), v1 room coordinates. Data-driven so a lane that moves
@@ -889,7 +888,8 @@ export class RoomScene {
         if (!this.kitLoaders.has(kit.id)) {
             const loader = new SkylineKitLoader(this.renderer, kit);
             this.kitLoaders.set(kit.id, loader);
-            loader.shell().then(loaded => {
+            const load = kit.officeScales ? new OfficeKitLoader(this.renderer, kit).shell() : loader.shell(); // office-next: Office-format bake (JPG lightmaps), same shell contract
+            load.then(loaded => {
                 if (this.disposed) return;
                 this.kitShells.set(kit.id, { root: loaded.root, env: loaded.env });
                 this.renderer.domElement.dataset.styleKitTriangles = String(loaded.triangles); this.renderer.domElement.dataset.styleKitMs = String(loaded.ms);

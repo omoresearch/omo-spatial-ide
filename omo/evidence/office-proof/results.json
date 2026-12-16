@@ -1,0 +1,107 @@
+{
+ "checks": [
+  {
+   "name": "office kit assets are served",
+   "pass": true
+  },
+  {
+   "name": "the world store key exists",
+   "pass": true,
+   "detail": "omo.world.v2:file:///home/harry/.hermes/cache/scratch/omo-officeproof-26ICyk/officeproof"
+  },
+  {
+   "name": "the office-dusk template instantiates",
+   "pass": true,
+   "detail": "7 entities"
+  },
+  {
+   "name": "the office-dusk kit draws the world",
+   "pass": true,
+   "detail": "office-dusk"
+  },
+  {
+   "name": "all six desks stand on kit anchors",
+   "pass": true,
+   "detail": [
+    "terminal",
+    "terminal-2",
+    "desk-3",
+    "desk-4",
+    "desk-5",
+    "desk-6"
+   ]
+  },
+  {
+   "name": "walking moves the player (6.6 m in 3 s)",
+   "pass": true,
+   "detail": {
+    "p0": [
+     -8.6,
+     4.8,
+     -0.84
+    ],
+    "p1": [
+     -2.6,
+     1.98,
+     -0.84
+    ]
+   }
+  },
+  {
+   "name": "fps idle >= 30 (61)",
+   "pass": true,
+   "detail": 61
+  },
+  {
+   "name": "fps while walking >= 30 (59)",
+   "pass": true,
+   "detail": 59
+  },
+  {
+   "name": "desk 1 monitor is on screen from its seat",
+   "pass": true,
+   "detail": {
+    "x": 720.0000000000007,
+    "y": 827.1439623625075,
+    "visible": true
+   }
+  },
+  {
+   "name": "typed echo shows on desk 1's physical monitor (office-proof-29058)",
+   "pass": true,
+   "detail": [
+    "officeproof:~/.../scratch/omo-officeproof-26ICyk/officeproof$ echo office-proof-",
+    "29058                                                                           ",
+    "office-proof-29058                                                              ",
+    "officeproof:~/.../scratch/omo-officeproof-26ICyk/officeproof$                   "
+   ]
+  },
+  {
+   "name": "no page errors",
+   "pass": true,
+   "detail": []
+  }
+ ],
+ "failed": 0,
+ "results": {
+  "kitLoadWallMs": 2240,
+  "kitLoadMs": 687,
+  "triangles": 90463,
+  "loadWallMs": 2240,
+  "kitStations": [
+   "terminal",
+   "terminal-2",
+   "desk-3",
+   "desk-4",
+   "desk-5",
+   "desk-6"
+  ],
+  "fpsIdle": 61,
+  "fpsWalk": 59,
+  "walkedM": 6.629660624798225,
+  "marker": "office-proof-29058",
+  "typedOnMonitor": true,
+  "frames": 211,
+  "videoSeconds": 28.441
+ }
+}

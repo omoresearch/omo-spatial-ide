@@ -58,6 +58,11 @@ const chrome = chromeArg || process.env.CHROME_PATH || (process.platform === 'da
             const kit = await page.evaluate(async () => { const r = await fetch('/omo-kits/skyline-penthouse/props.json'); const g = await fetch('/omo-kits/skyline-penthouse/room.glb', { method: 'HEAD' }); return { props: r.status, glb: g.status, len: Number(g.headers.get('content-length') || 0) }; });
             if (kit.props !== 200 || kit.glb !== 200 || kit.len < 1e6) throw new Error('packaged style kit not served: ' + JSON.stringify(kit));
             console.log(`PASS packaged skyline kit is served (room.glb ${(kit.len / 1e6).toFixed(1)} MB)`);
+            for (const ok of ['office-dusk', 'office-lantern', 'office-oak']) { // office-next: bundled office kits serve too (fetched only when picked)
+                const o = await page.evaluate(async k => { const g = await fetch(`/omo-kits/${k}/office.glb`, { method: 'HEAD' }); return { s: g.status, len: Number(g.headers.get('content-length') || 0) }; }, ok);
+                if (o.s !== 200 || o.len < 1e6) throw new Error(`packaged office kit ${ok} not served: ` + JSON.stringify(o));
+                console.log(`PASS packaged office kit ${ok} is served (office.glb ${(o.len / 1e6).toFixed(1)} MB)`);
+            }
         }
         // Walk to desk one (left desk): A then W, like the repo's world driver.
         // Hold <key> until dataset[field] passes goal. Re-focus the canvas when a dialog took focus (keys only reach a focused canvas).
