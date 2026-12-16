@@ -15,7 +15,7 @@
  *   spawn yaw is a three.js yaw in Office's walker too, so it carries over (degrees -> radians).
  *
  * Usage:
- *   node scripts/office-kit-export.cjs [--from <world rev dir>] [--sky <sky.jpg>] [--kits <dest dir>] [--check] [--json]
+ *   node scripts/office-kit-export.cjs [--from <world rev dir>] [--sky <sky.jpg>] [--kits <dest dir>] [--kit <id>] [--check] [--json]
  * Default source: the sibling omo-office checkout's worlds/dusk-office/r1 (override with --from).
  */
 'use strict';
@@ -91,7 +91,9 @@ function main() {
     const say = o => console.log(json ? JSON.stringify(o) : Object.entries(o).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`).join('\n'));
     const srcDir = path.resolve(arg('--from') || path.join(ROOT, '..', '..', 'omo-office', 'worlds', 'dusk-office', 'r1'));
     const kitsDir = path.resolve(arg('--kits') || process.env.OMO_SPATIAL_KITS || path.join(ROOT, 'kits'));
-    const destDir = path.join(kitsDir, KIT);
+    const kitId = arg('--kit') || KIT;
+    if (!/^[a-z0-9][a-z0-9-]{0,47}$/.test(kitId)) throw new Error(`bad --kit id ${kitId}`);
+    const destDir = path.join(kitsDir, kitId);
     const lockFile = path.join(destDir, 'office-kit.json');
 
     if (has('--check')) {
@@ -124,7 +126,7 @@ function main() {
     fs.writeFileSync(path.join(destDir, 'plants.json'), JSON.stringify(web.plants || []) + '\n');
     lockFiles['plants.json'] = { size: fs.statSync(path.join(destDir, 'plants.json')).size, sha256: sha256(path.join(destDir, 'plants.json')) };
     const lock = {
-        note: 'office-proof: Harry\'s Omo Office dusk-office (web-final bake) exported as the IDE office-dusk style kit. Installed (not committed) by scripts/office-kit-export.cjs into omo/kits/office-dusk/.',
+        note: `office-next: Harry's Omo Office world (web-final bake) exported as the IDE ${kitId} style kit. Installed (not committed) by scripts/office-kit-export.cjs into omo/kits/${kitId}/`,
         license: 'Baked shell: Omo Office (Blender/Cycles bake, Harry). Plants: CC0 Poly Haven (loaded from the skyline kit catalogue for the proof).',
         source: path.relative(ROOT, srcDir),
         anchors,

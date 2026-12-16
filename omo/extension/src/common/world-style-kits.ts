@@ -15,7 +15,7 @@
 import type { DecorKind, Transform, WorldEntity, WorldSpec } from './world-model';
 import type { RoomTheme } from './room-state';
 
-export type StyleKitId = 'skyline-penthouse' | 'office-dusk'; // office-proof: dusk-office folded in as a kit
+export type StyleKitId = 'skyline-penthouse' | 'office-dusk' | 'office-lantern' | 'office-oak'; // office-next: Omo Office worlds folded in as kits
 export type PropCategory = 'plant' | 'seat' | 'table' | 'lamp' | 'shelf' | 'art' | 'storage';
 
 export interface StyleKitProp {
@@ -233,6 +233,63 @@ export const STYLE_KITS: readonly StyleKit[] = [{
         props: KIT_PROPS,
         render: { exposure: 1, bloom: { strength: 0.18, radius: 0.35, threshold: 3 }, overviewBloom: { strength: 0.12, radius: 0.3, threshold: 3 }, eye: 1.6 },
         officeScales: { arch: 18.6562, own: 1.3164, floor: 0.4973, cc0: 15.9141, sky: 3.3438 }
+    },
+    // office-next (Kaviru): Harry's Omo Office `lantern-night-studio` r1 (the night rev; r2 is the "make it day" edit),
+    // converted by scripts/office-kit-export.cjs --kit office-lantern. Same 20x12x3.6 floor as office-dusk, so
+    // activeKit disambiguates by desk anchors. Four desks, east web wall at office y 5.5.
+    {
+        id: 'office-lantern',
+        label: 'Lantern night studio (Omo Office)',
+        description: 'Harry\'s Blender-baked lantern-night studio (20x12 m, four desks back to back, east web wall, night city sky) as an IDE style kit.',
+        theme: 'skyline',
+        shell: { width: 20, depth: 12, ceiling: 3.6 },
+        glass: ['north'],
+        offset: { x: -10, z: 6 },
+        desks: [{ x: -5.9, z: 0.4, rotation: 0 }, { x: -5.9, z: -0.4, rotation: Math.PI }, { x: -4.1, z: 0.4, rotation: 0 }, { x: -4.1, z: -0.4, rotation: Math.PI }],
+        webWall: { transform: { x: 9.865, z: 0.5, rotation: -Math.PI / 2 }, width: 3.2, height: 1.8, elevation: 0.65 },
+        spawn: { x: -8.6, z: 4.8, yaw: -0.838, pitch: -0.05 },
+        arrival: { x: -8.6, z: 4.8, yaw: -0.838, pitch: -0.05 },
+        dais: { x: 5.2, z: -0.5, width: 3.4, depth: 3.2, height: 0 },
+        deskScreen: { y: 1.048, z: -0.178, width: 0.6, height: 0.3375 },
+        blocks: [
+            { x: 5.2, z: -0.5, hx: 1.1, hz: 1.9 },
+            { x: 0, z: -4.4, hx: 1.2, hz: 0.6 },
+            { x: 0, z: 5.75, hx: 1.3, hz: 0.4 }
+        ],
+        groups: [],
+        decorSlots: [{ x: -1, z: 4.5 }, { x: 4, z: -4.5 }],
+        decorProps: {},
+        props: KIT_PROPS,
+        render: { exposure: 1, bloom: { strength: 0.18, radius: 0.35, threshold: 3 }, overviewBloom: { strength: 0.12, radius: 0.3, threshold: 3 }, eye: 1.6 },
+        officeScales: { arch: 30.8438, own: 1.8486, floor: 0.7021, cc0: 28.0625, sky: 8.5 }
+    },
+    // office-next (Kaviru): Harry's Omo Office `oak-tide-studio` r2 ("make it night"). Its floor is 18x10x3.4, NOT the
+    // 20x12 dusk/lantern shell, so it ships as its own exact-size kit (activeKit matches the floor exactly).
+    {
+        id: 'office-oak',
+        label: 'Oak Tide studio (Omo Office)',
+        description: 'Harry\'s Blender-baked oak-tide studio (18x10 m, four desks back to back, meeting table, east web wall, night sky) as an IDE style kit.',
+        theme: 'skyline',
+        shell: { width: 18, depth: 10, ceiling: 3.4 },
+        glass: ['north'],
+        offset: { x: -9, z: 5 },
+        desks: [{ x: -5.9, z: 0.4, rotation: 0 }, { x: -5.9, z: -0.4, rotation: Math.PI }, { x: -4.1, z: 0.4, rotation: 0 }, { x: -4.1, z: -0.4, rotation: Math.PI }],
+        webWall: { transform: { x: 8.865, z: 1, rotation: -Math.PI / 2 }, width: 3.2, height: 1.8, elevation: 0.65 },
+        spawn: { x: -7.6, z: 3.8, yaw: -0.876, pitch: -0.05 },
+        arrival: { x: -7.6, z: 3.8, yaw: -0.876, pitch: -0.05 },
+        dais: { x: 5.2, z: 1, width: 3.4, depth: 3.2, height: 0 },
+        deskScreen: { y: 1.048, z: -0.178, width: 0.6, height: 0.3375 },
+        blocks: [
+            { x: 0.45, z: 0.2, hx: 1.4, hz: 1.2 },
+            { x: 5.2, z: 1, hx: 1.2, hz: 1.8 },
+            { x: 0.5, z: -3.3, hx: 1.2, hz: 0.6 }
+        ],
+        groups: [],
+        decorSlots: [{ x: -1, z: 4.5 }, { x: 4, z: -4.5 }],
+        decorProps: {},
+        props: KIT_PROPS,
+        render: { exposure: 1, bloom: { strength: 0.18, radius: 0.35, threshold: 3 }, overviewBloom: { strength: 0.12, radius: 0.3, threshold: 3 }, eye: 1.6 },
+        officeScales: { arch: 31.5156, own: 2.2285, floor: 0.8848, cc0: 36.9375, sky: 8.5 }
     }
 ];
 
@@ -253,8 +310,18 @@ export function kitShellFits(kit: StyleKit, world: Pick<WorldSpec, 'shell'> & { 
 }
 /** The kit that draws this world's shell (theme kit + exact fit), if any. */
 export function activeKit(world: Pick<WorldSpec, 'shell'> & { entities?: readonly WorldEntity[] }): StyleKit | undefined {
-    // office-proof: more than one kit may share a theme; the one whose baked shell fits this world's floor exactly draws it.
-    return STYLE_KITS.find(k => k.theme === world.shell.theme && kitShellFits(k, world));
+    // office-next: more than one kit may share a theme AND a floor size (office-dusk and office-lantern are both
+    // 20x12 skyline), so among exact fits the kit whose desk anchors the world's stations stand on wins; with no
+    // anchored stations the first exact fit keeps the proof-era behaviour.
+    const fits = STYLE_KITS.filter(k => k.theme === world.shell.theme && kitShellFits(k, world));
+    if (fits.length <= 1) return fits[0];
+    const stations = (world.entities ?? []).filter(e => e.kind === 'station');
+    let best: StyleKit | undefined, bestScore = 0;
+    for (const k of fits) {
+        const score = stations.filter(st => kitDeskIndex(k, st.transform) >= 0).length;
+        if (score > bestScore) { best = k; bestScore = score; }
+    }
+    return best ?? fits[0];
 }
 /** Index of the kit desk anchor a transform stands on (within 5 cm, same facing), else -1. */
 export function kitDeskIndex(kit: StyleKit, t: Transform): number {

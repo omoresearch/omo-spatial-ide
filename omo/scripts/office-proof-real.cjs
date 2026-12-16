@@ -22,6 +22,8 @@ const OUT = path.resolve(process.argv[2] || path.join(ROOT, 'evidence', 'office-
 const PORT = Number(process.argv[3] || 3761);
 if (!(PORT >= 3760 && PORT <= 3769)) { console.error('Use a port from 3760 to 3769.'); process.exit(2); }
 const CANVAS = 'canvas[data-testid="omo-world-canvas"]';
+const OFFICE_TEMPLATE = process.env.OMO_OFFICE_TEMPLATE || 'office-dusk'; // office-next: office-lantern / office-oak run the same proof
+const OFFICE_KIT = process.env.OMO_OFFICE_KIT || OFFICE_TEMPLATE;
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const checks = []; let failed = 0;
 const check = (name, pass, detail) => { checks.push({ name, pass: !!pass, detail }); if (!pass) failed++; console.log(`${pass ? 'PASS' : 'FAIL'} ${name}${detail !== undefined ? ' — ' + JSON.stringify(detail).slice(0, 400) : ''}`); };
@@ -49,7 +51,7 @@ Module._extensions['.ts'] = originalTs; Module._resolveFilename = originalResolv
     let browser; const errors = []; const results = {};
     try {
         for (let i = 0; i < 400; i++) { try { if ((await fetch(`http://127.0.0.1:${PORT}/`)).ok) break; } catch {} await pause(300); }
-        check('office kit assets are served', (await fetch(`http://127.0.0.1:${PORT}/omo-kits/office-dusk/office.glb`)).ok);
+        check('office kit assets are served', (await fetch(`http://127.0.0.1:${PORT}/omo-kits/${OFFICE_KIT}/office.glb`)).ok);
         browser = await puppeteer.launch({ executablePath: '/opt/google/chrome/chrome', headless: true, protocolTimeout: 300000, userDataDir: path.join(S, 'chrome'),
             args: ['--no-sandbox', '--use-angle=gl-egl', '--enable-gpu', '--ignore-gpu-blocklist', '--window-size=1440,900', '--password-store=basic'], defaultViewport: { width: 1440, height: 900 } });
         const page = await browser.newPage(); page.setDefaultTimeout(60000);
@@ -71,23 +73,25 @@ Module._extensions['.ts'] = originalTs; Module._resolveFilename = originalResolv
         await page.waitForSelector('[data-testid="create-room"]', { timeout: 120000 });
         await page.$eval('[data-testid="create-room"]', b => b.click());
         await page.waitForFunction(c => !!document.querySelector(c)?.dataset.worldName, { timeout: 90000 }, CANVAS);
+        const lazyBefore = await page.evaluate(() => performance.getEntriesByType('resource').filter(r => /\/omo-kits\/office-/.test(r.name)).map(r => r.name));
+        check('office kits are lazy: none fetched for the default world', lazyBefore.length === 0, lazyBefore); // office-next
         const key = await page.evaluate(() => Object.keys(localStorage).find(k => k.startsWith('omo.world.v2:')));
         check('the world store key exists', !!key, key);
-        const world = templates.instantiateTemplate('office-dusk');
-        check('the office-dusk template instantiates', !!world, world && `${world.entities.length} entities`);
+        const world = templates.instantiateTemplate(OFFICE_TEMPLATE);
+        check(`the ${OFFICE_TEMPLATE} template instantiates`, !!world, world && `${world.entities.length} entities`);
         const t0 = Date.now();
         await page.evaluate((k, w) => localStorage.setItem(k, JSON.stringify(w)), key, world);
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.waitForFunction((c, id) => document.querySelector(c)?.dataset.styleKit === id, { timeout: 180000 }, CANVAS, 'office-dusk').catch(() => {});
+        await page.waitForFunction((c, id) => document.querySelector(c)?.dataset.styleKit === id, { timeout: 180000 }, CANVAS, OFFICE_KIT).catch(() => {});
         results.kitLoadWallMs = Date.now() - t0;
         await ready();
         await page.waitForFunction((c, n) => document.querySelector(c)?.dataset.worldName === n, { timeout: 90000 }, CANVAS, world.name).catch(() => {});
-        check('the office-dusk kit draws the world', await data('styleKit').catch(() => '') === 'office-dusk', await data('styleKit').catch(() => ''));
+        check(`the ${OFFICE_KIT} kit draws the world`, await data('styleKit').catch(() => '') === OFFICE_KIT, await data('styleKit').catch(() => ''));
         results.kitLoadMs = Number(await data('styleKitMs') || 0);
         results.triangles = Number(await data('styleKitTriangles') || 0);
         results.loadWallMs = results.kitLoadWallMs;
         results.kitStations = JSON.parse(await data('kitStations') || '[]');
-        check('all six desks stand on kit anchors', results.kitStations.length === 6, results.kitStations);
+        check(`all ${kits.styleKit(OFFICE_KIT).desks.length} desks stand on kit anchors`, results.kitStations.length === kits.styleKit(OFFICE_KIT).desks.length, results.kitStations); // office-next: count from the kit (lantern/oak have 4)
         // walk mode + doorway (kit arrival) shot
         await page.evaluate(() => document.querySelector('[data-testid="build-exit"]')?.click()).catch(() => {});
         await page.click('[data-testid="walk-mode"]').catch(() => page.evaluate(() => document.querySelector('[data-testid="walk-mode"]')?.click()));
@@ -126,10 +130,11 @@ Module._extensions['.ts'] = originalTs; Module._resolveFilename = originalResolv
                 await pause(66);
             }
         };
-        const kit = kits.styleKit('office-dusk');
+        const kit = kits.styleKit(OFFICE_KIT);
         await glide({ x: kit.arrival.x, z: kit.arrival.z, yaw: kit.arrival.yaw, pitch: kit.arrival.pitch }, 1500);
         await pause(2500); await shot('2-doorway.png');
-        await glide({ x: -7.8, z: 1.75, yaw: 0, pitch: -0.05 }, 4500); // desk 1 seat_eye, converted
+        const d0 = kit.desks[0];
+        await glide({ x: d0.x + Math.sin(d0.rotation) * 0.75, z: d0.z + Math.cos(d0.rotation) * 0.75, yaw: d0.rotation, pitch: -0.05 }, 4500); // desk 1 seat (0.75 m behind its anchor, facing its screen; office-next: from the kit, not dusk numbers)
         await pause(2000); await shot('3-at-desk.png');
         // click the physical monitor of desk 1 (station id 'terminal')
         const t = JSON.parse(await data('stationTargets') || '{}').terminal;
@@ -147,7 +152,7 @@ Module._extensions['.ts'] = originalTs; Module._resolveFilename = originalResolv
         await pause(2500); await shot('5-typed.png');
         const ex = await page.$('[data-testid="focus-exit"]'); if (ex) { await ex.click(); await pause(1500); }
         await shot('6-back-out.png');
-        await glide({ x: 4.5, z: -0.6, yaw: -Math.PI / 2, pitch: -0.08 }, 5000); // face the east web wall
+        await glide({ x: kit.webWall.transform.x - 5.4, z: kit.webWall.transform.z, yaw: -Math.PI / 2, pitch: -0.08 }, 5000); // face the east web wall (office-next: from the kit anchor)
         await pause(3000); await shot('7-webwall.png');
         await page.$eval('[data-testid="overview-mode"]', b => b.click()).catch(() => {}); await pause(3500); await shot('8-overview.png');
         recording = false;

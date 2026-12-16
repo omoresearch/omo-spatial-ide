@@ -15,6 +15,7 @@ Module._extensions['.ts'] = (module, filename) => module._compile(typescript.tra
 Module._resolveFilename = function (request, parent, ...rest) { try { return originalResolve.call(this, request, parent, ...rest); } catch (error) { if (request.startsWith('.')) return resolve.call(this, request, parent, ...rest); throw error; } };
 const kits = require('../src/common/world-style-kits.ts');
 const templates = require('../src/common/world-templates.ts');
+const { starterWorldEntries } = require('../src/common/starter-worlds.ts'); // office-next: Ctrl+K starters
 Module._extensions['.ts'] = originalTs; Module._resolveFilename = originalResolve;
 const { officeToKitAnchors } = require('../../scripts/office-kit-export.cjs');
 
@@ -79,4 +80,66 @@ test('the office-dusk template is six shell-only desks on the anchors plus the w
     const wall = w.entities.find(e => e.kind === 'web-wall');
     assert.ok(wall && kits.onKitWebWall(kit, wall.transform), 'web wall on the kit anchor');
     assert.equal(kits.activeKit(w)?.id, 'office-dusk');
+});
+
+// office-next (Kaviru): lantern-night (20x12, fits) and oak-tide (18x10, its own shell) kits + templates,
+// activeKit disambiguation between the two 20x12 skyline office kits, starter-palette presence, and the
+// clean idle monitor (no READY / Click-to-start card).
+
+test('the office-lantern kit pins the lantern-night anchors (r1, the night rev)', () => {
+    const kit = kits.styleKit('office-lantern');
+    assert.ok(kit, 'office-lantern kit exists');
+    assert.deepEqual([kit.shell.width, kit.shell.depth, kit.shell.ceiling], [20, 12, 3.6]);
+    assert.equal(kit.desks.length, 4);
+    assert.deepEqual(kit.desks[0], { x: -5.9, z: 0.4, rotation: 0 });
+    assert.equal(kit.officeScales.arch, 30.8438);
+});
+
+test('the office-oak kit pins the oak-tide anchors on its own 18x10 shell', () => {
+    const kit = kits.styleKit('office-oak');
+    assert.ok(kit, 'office-oak kit exists');
+    assert.deepEqual([kit.shell.width, kit.shell.depth, kit.shell.ceiling], [18, 10, 3.4]);
+    assert.equal(kit.desks.length, 4);
+    assert.deepEqual(kit.desks[0], { x: -5.9, z: 0.4, rotation: 0 });
+    assert.equal(kit.officeScales.arch, 31.5156);
+});
+
+test('activeKit disambiguates the two 20x12 office kits by anchored stations', () => {
+    const worldOf = id => templates.instantiateTemplate(id);
+    assert.equal(kits.activeKit(worldOf('office-dusk'))?.id, 'office-dusk');
+    assert.equal(kits.activeKit(worldOf('office-lantern'))?.id, 'office-lantern');
+    assert.equal(kits.activeKit(worldOf('office-oak'))?.id, 'office-oak');
+    // no anchored stations: first exact fit (proof-era behaviour for a bare 20x12 shell)
+    assert.equal(kits.activeKit({ shell: { theme: 'skyline', width: 20, depth: 12 }, entities: [] })?.id, 'office-dusk');
+});
+
+test('the lantern and oak templates are shell-only desks on their kit anchors plus the web wall', () => {
+    for (const [tid, kitId, desks, w, d] of [['office-lantern', 'office-lantern', 4, 20, 12], ['office-oak', 'office-oak', 4, 18, 10]]) {
+        const world = templates.instantiateTemplate(tid);
+        assert.ok(world, `${tid} instantiates`);
+        assert.deepEqual([world.shell.width, world.shell.depth], [w, d]);
+        const kit = kits.styleKit(kitId);
+        const stations = world.entities.filter(e => e.kind === 'station');
+        assert.equal(stations.length, desks, tid);
+        for (const s of stations) {
+            assert.ok(kits.kitDeskIndex(kit, s.transform) >= 0, `${tid} ${s.id} on a ${kitId} anchor`);
+            assert.deepEqual(s.station.tabs.map(t => t.kind), ['shell'], `${tid} ${s.id} shell-only`);
+        }
+        const wall = world.entities.find(e => e.kind === 'web-wall');
+        assert.ok(wall && kits.onKitWebWall(kit, wall.transform), `${tid} web wall on anchor`);
+    }
+});
+
+test('all three office worlds are Ctrl+K starters and none is the default starter', () => {
+    const entries = starterWorldEntries();
+    for (const id of ['office-dusk', 'office-lantern', 'office-oak'])
+        assert.ok(entries.some(e => e.templateId === id && e.label.startsWith('Open starter world: ')), `${id} in the starter palette`);
+    assert.ok(!entries[0].templateId.startsWith('office-'), 'the first/default starter is not an office world');
+});
+
+test('the idle monitor paints a clean screen, not the READY / Click-to-start card', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', 'room-scene.ts'), 'utf8');
+    const fn = src.slice(src.indexOf('function paintIdleCard'), src.indexOf('function paintIdleCard') + 2000);
+    assert.ok(!fn.includes("fillText('READY'"), 'no READY text on the idle card');
+    assert.ok(!fn.includes('Click to start'), 'no Click-to-start call to action on the idle card');
 });
