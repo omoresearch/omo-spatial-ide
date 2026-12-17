@@ -18,11 +18,12 @@
     "test": "node --experimental-strip-types --test extension/test/*.test.cjs"
   },
   "devDependencies": {
-    "typescript": "5.8.3",
+    "@electron/packager": "^20.3.1",
     "@types/node": "22.15.30",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
-    "@types/three": "0.180.0"
+    "@types/three": "0.180.0",
+    "typescript": "5.8.3"
   },
   "dependencies": {
     "react": "19.3.1",

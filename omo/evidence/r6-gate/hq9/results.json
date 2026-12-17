@@ -1,0 +1,215 @@
+{
+ "checks": [
+  {
+   "name": "The rail shows HQ + Library, Lounge, Studio",
+   "pass": true,
+   "detail": [
+    "hq",
+    "floor-library",
+    "floor-lounge",
+    "floor-studio"
+   ]
+  },
+  {
+   "name": "The penthouse kit stays on with floors",
+   "pass": true,
+   "detail": "skyline-penthouse"
+  },
+  {
+   "name": "All 3 floors have their baked module loaded",
+   "pass": true,
+   "detail": {
+    "rooms": 3,
+    "wanted": 3,
+    "ready": [
+     "floor-library:library",
+     "floor-lounge:lounge",
+     "floor-studio:studio"
+    ],
+    "errors": [],
+    "force": null
+   }
+  },
+  {
+   "name": "library: the glide lands on the floor",
+   "pass": true,
+   "detail": "floor-library"
+  },
+  {
+   "name": "library: side-by-side written",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "name": "lounge: the glide lands on the floor",
+   "pass": true,
+   "detail": "floor-lounge"
+  },
+  {
+   "name": "lounge: side-by-side written",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "name": "studio: the glide lands on the floor",
+   "pass": true,
+   "detail": "floor-studio"
+  },
+  {
+   "name": "studio: side-by-side written",
+   "pass": true,
+   "detail": ""
+  },
+  {
+   "name": "9 floors on the rail (HQ + 9)",
+   "pass": true,
+   "detail": [
+    "hq",
+    "floor-library",
+    "floor-lounge",
+    "floor-studio",
+    "floor-studio-2",
+    "floor-library-2",
+    "floor-lounge-2",
+    "floor-studio-3",
+    "floor-library-3",
+    "floor-lounge-3"
+   ]
+  },
+  {
+   "name": "every floor is 16 x 12 m",
+   "pass": true,
+   "detail": [
+    [
+     "floor-library",
+     16,
+     12
+    ],
+    [
+     "floor-lounge",
+     16,
+     12
+    ],
+    [
+     "floor-studio",
+     16,
+     12
+    ],
+    [
+     "floor-studio-2",
+     16,
+     12
+    ],
+    [
+     "floor-library-2",
+     16,
+     12
+    ],
+    [
+     "floor-lounge-2",
+     16,
+     12
+    ],
+    [
+     "floor-studio-3",
+     16,
+     12
+    ],
+    [
+     "floor-library-3",
+     16,
+     12
+    ],
+    [
+     "floor-lounge-3",
+     16,
+     12
+    ]
+   ]
+  },
+  {
+   "name": "Ctrl+0..9 lands on each rail entry",
+   "pass": true,
+   "detail": [
+    [
+     "hq",
+     "hq"
+    ],
+    [
+     "floor-library",
+     "floor-library"
+    ],
+    [
+     "floor-lounge",
+     "floor-lounge"
+    ],
+    [
+     "floor-studio",
+     "floor-studio"
+    ],
+    [
+     "floor-studio-2",
+     "floor-studio-2"
+    ],
+    [
+     "floor-library-2",
+     "floor-library-2"
+    ],
+    [
+     "floor-lounge-2",
+     "floor-lounge-2"
+    ],
+    [
+     "floor-studio-3",
+     "floor-studio-3"
+    ],
+    [
+     "floor-library-3",
+     "floor-library-3"
+    ],
+    [
+     "floor-lounge-3",
+     "floor-lounge-3"
+    ]
+   ]
+  },
+  {
+   "name": "triangles per floor do not grow with the number of floors (last 3 within 10% of first 3)",
+   "pass": true,
+   "detail": {
+    "first": [
+     167570,
+     111655,
+     94414
+    ],
+    "last": [
+     94414,
+     167570,
+     111699
+    ]
+   }
+  },
+  {
+   "name": "fps >= 50 on every floor (Linux GPU)",
+   "pass": true,
+   "detail": [
+    60,
+    60,
+    60,
+    60,
+    60,
+    60,
+    60,
+    61,
+    61,
+    61
+   ]
+  },
+  {
+   "name": "no page errors",
+   "pass": true,
+   "detail": []
+  }
+ ],
+ "failed": 0
+}

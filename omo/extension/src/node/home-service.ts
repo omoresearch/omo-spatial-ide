@@ -25,6 +25,9 @@ const SAMPLE_FILES: Record<string, string> = {
     '.gitignore': '__pycache__/\n'
 };
 
+/** r6: written by the desktop app's File > New Project (packaging/desktop/main-logic.cjs). */
+export const NEW_PROJECT_MARKER = '.omo-project';
+
 export class HomeBackend implements OmoHomeService {
     readonly home: string;
     readonly homeFolder: string;
@@ -127,7 +130,12 @@ export class HomeBackend implements OmoHomeService {
         let real: string, homeReal: string;
         try { real = fs.realpathSync(root); homeReal = fs.realpathSync(this.homeFolder); } catch { return 'ask'; }
         if (real === homeReal) return this.isLauncherFolder(real) ? 'restricted' : 'ask';
-        if (path.dirname(real) !== homeReal || !/^hello-omo(-\d+)?$/.test(path.basename(real))) return 'ask';
+        if (path.dirname(real) !== homeReal) return 'ask';
+        // r6: File > New Project (desktop app) — an empty project Omo made: its README and marker, nothing else.
+        if (fs.existsSync(path.join(real, NEW_PROJECT_MARKER))) {
+            try { return fs.readdirSync(real).filter(n => n !== '.git' && n !== '.DS_Store').every(n => n === 'README.md' || n === NEW_PROJECT_MARKER) ? 'trust' : 'ask'; } catch { return 'ask'; }
+        }
+        if (!/^hello-omo(-\d+)?$/.test(path.basename(real))) return 'ask';
         // The sample is trusted only while it is still Omo's own: the files Omo wrote (any edits to them are the person's).
         try {
             const names = fs.readdirSync(real).filter(n => n !== '.git' && n !== '__pycache__' && n !== '.DS_Store');

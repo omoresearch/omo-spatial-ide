@@ -1,0 +1,89 @@
+{
+ "url": "http://127.0.0.1:3882",
+ "results": [
+  {
+   "name": "Ctrl+P opens Go to File",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Ctrl+Shift+P opens the Command Palette",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Ctrl+B toggles the sidebar",
+   "ok": true,
+   "detail": "before true after false"
+  },
+  {
+   "name": "Ctrl+B brings the sidebar back",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Ctrl+J toggles the panel",
+   "ok": true,
+   "detail": "before true after false"
+  },
+  {
+   "name": "Ctrl+Shift+E shows the Explorer",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Ctrl+Shift+F opens Search",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Ctrl+Shift+G opens Source Control",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Ctrl+` puts the keys in the terminal",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Ctrl+, opens Settings",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Editor colours are VS Code Dark Modern (#1f1f1f)",
+   "ok": true,
+   "detail": "editor.background #1f1f1f"
+  },
+  {
+   "name": "No \"World\" tab among the open files while seated",
+   "ok": true,
+   "detail": "tabs [\"notes.py\",\"Settings\",\"README.md\",\"User\",\"Workspace\"]"
+  },
+  {
+   "name": "Stand up stays one click away (status bar)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "No page errors",
+   "ok": true,
+   "detail": ""
+  }
+ ],
+ "look": {
+  "theme": "theia-dark",
+  "themeId": "",
+  "bg": "#1f1f1f",
+  "worldTab": false,
+  "tabs": [
+   "notes.py",
+   "Settings",
+   "README.md",
+   "User",
+   "Workspace"
+  ]
+ },
+ "errors": []
+}

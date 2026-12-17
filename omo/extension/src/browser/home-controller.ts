@@ -18,6 +18,7 @@ import { decideHome, homeEnabled, LAST_PROJECT_KEY, pickCodeFile, pickStartFile,
 import type { HomeScreenProps } from './home-screen';
 import type { OmoSeatService } from './seat-service';
 import type { OmoClaudePanel } from './claude-panel';
+import { worldLoadGate } from './world-load-gate'; // r6: editor first, world after
 
 export interface HomeHost {
     project(): URI | undefined;
@@ -78,17 +79,17 @@ export class HomeController {
     get suppressOnboarding(): boolean { return this.phase === 'home' || this.phase === 'seat' || this.phase === 'pending' && this.enabled; }
 
     async start(): Promise<void> {
-        if (!this.enabled) { this.phase = 'legacy'; this.host.update(); return; }
+        if (!this.enabled) { this.phase = 'legacy'; worldLoadGate.open('legacy'); this.host.update(); return; }
         const project = this.host.project();
         try {
             this.info = await this.deps.service!.describe({ root: project?.path.fsPath() });
-        } catch { this.phase = 'legacy'; this.host.update(); return; }
+        } catch { this.phase = 'legacy'; worldLoadGate.open('legacy'); this.host.update(); return; }
         const last = local()?.getItem(LAST_PROJECT_KEY) ?? undefined;
         const decision = decideHome({ enabled: true, isHome: this.info.isHome, hasRoom: this.host.hasRoom(), lastProject: last, currentProject: project?.path.fsPath(),
             skipReopen: session()?.getItem(SKIP_REOPEN_KEY) === '1' });
         if (decision === 'reopen' && last && await this.exists(last)) { this.open(last); return; }
-        if (decision === 'reopen' || decision === 'home') { this.phase = 'home'; this.host.update(); return; }
-        if (decision === 'legacy') { this.phase = 'legacy'; this.host.update(); return; }
+        if (decision === 'reopen' || decision === 'home') { this.phase = 'home'; worldLoadGate.open('home'); this.host.update(); return; }
+        if (decision === 'legacy') { this.phase = 'legacy'; worldLoadGate.open('legacy'); this.host.update(); return; }
         this.phase = 'seat';
         try { local()?.setItem(LAST_PROJECT_KEY, project!.path.fsPath()); } catch { /* private mode */ }
         this.host.update();
@@ -105,7 +106,7 @@ export class HomeController {
         const pose = seatPose(this.host.world());
         if (pose) this.host.placeAt(pose);
         if (this.deps.seat.preferSeated) { this.deps.seat.sit(false); void this.openStartFile(); }
-        else void this.deps.claude?.reveal(false);
+        else { worldLoadGate.open('standing'); void this.deps.claude?.reveal(false); } // r6: standing = the world is the view
     }
 
     private async openStartFile(): Promise<void> {
@@ -125,6 +126,7 @@ export class HomeController {
                 : pick ? await this.deps.editors.open(root.resolve(pick), { mode: 'activate' }) : undefined;
             if (landed) keepKeysIn(landed);
         } catch { /* nothing to open */ }
+        finally { worldLoadGate.open('editor-ready'); } // r6: the code is open with the keys in it; now load the room
     }
 
     private async exists(path: string): Promise<boolean> { try { return !!(await this.deps.files.exists(URI.fromFilePath(path))); } catch { return false; } }
@@ -142,7 +144,7 @@ export class HomeController {
     })(); };
     readonly clone = (url: string): void => { void this.run(`Cloning ${url}…`, async () => { const r = await this.deps.service!.clone({ url }); this.open(r.path); }); };
     readonly sample = (): void => { void this.run('Making the sample project…', async () => { const r = await this.deps.service!.createSample(); this.open(r.path); }); };
-    readonly explore = (): void => { try { session()?.setItem(SKIP_REOPEN_KEY, '1'); } catch { /* private mode */ } this.phase = 'legacy'; this.host.update(); };
+    readonly explore = (): void => { try { session()?.setItem(SKIP_REOPEN_KEY, '1'); } catch { /* private mode */ } this.phase = 'legacy'; worldLoadGate.open('explore'); this.host.update(); };
     /** "Open project…" from the palette / File menu while working: back to the home screen. */
     showHome(): void {
         try { session()?.setItem(SKIP_REOPEN_KEY, '1'); } catch { /* private mode */ }

@@ -1,0 +1,21 @@
+PASS 1 Ask starts Claude in manual mode with its own session id and the question — "~/.hermes/cache/scratch/omo-r4-UM8K78/home/code/tiny-notes|--permission-mode manual --session-id 04c52aab-175e-4ea2-bb73-5a591f19e8aa hello"
+PASS 1 a page reload keeps the same Claude (re-attached, no new process, no Continue offer) — {"reattached":true,"runs":1}
+claude log before restart: "~/.hermes/cache/scratch/omo-r4-UM8K78/home/code/tiny-notes|--permission-mode manual --session-id 04c52aab-175e-4ea2-bb73-5a591f19e8aa hello\n"
+PASS 1 after quitting and reopening the app the Claude launcher offers to continue the saved conversation — "Your last Claude conversation in this project is saved.Continue it"
+PASS 1 no error toast after the reopen (the stale Claude terminal is dropped quietly) — []
+PASS 1 nothing started Claude by itself after the reopen (no re-run of the old question)
+right panel tabs after reload ["Claude*","Outline","Claude*","Outline","Outline","Claude*"] claude log now: "~/.hermes/cache/scratch/omo-r4-UM8K78/home/code/tiny-notes|--permission-mode manual --session-id 04c52aab-175e-4ea2-bb73-5a591f19e8aa hello\n"
+PASS 1 Continue resumes THE PANEL's conversation: `claude --resume <its session id>` in the project, no question — "~/.hermes/cache/scratch/omo-r4-UM8K78/home/code/tiny-notes|--resume 04c52aab-175e-4ea2-bb73-5a591f19e8aa"
+focus before Ctrl+O: native-edit-context in theia-main-content-panel
+PASS 2 Ctrl+O in the editor opens the Open folder dialog, not the # symbol picker — {"dialog":true,"title":"Open Folder","quick":null}
+PASS 3 standing: the world top bar shows "‹ My code"
+PASS 3 "My code" sits you back at the IDE layout
+PASS 4 Ctrl+K lists "Open starter world: Open campus" — [{"cmd":"starter-open-campus","text":"Open starter world: Open campusOpen world · 3 rooms · 7 desks · 1 monitor wall · 1 web wall · 1 review screen · 12 decor items (Apply keeps it)","disabled":false}]
+PASS 4 the Apply tray says removed desks keep running and the project is untouched — {"summary":"+3 rooms 'Agents room', 'Research room', 'Lounge', +5 desks, +1 monitor wall, +1 code review, +12 decor items, −1 desk 'Review · Codex', −2 decor items, 3 changed, world 80 × 60 m, renamed to 'Open campus'","safe":"1 desk leaves this world. Its terminal keeps running on this computer, an
+PASS 4 Apply opens the starter world under its own name — "Open campus"
+PASS 4 Ctrl+K lists "Undo: <the change>" after Apply — [{"cmd":"world-undo","text":"Undo: Build “Open campus”: 3 rooms, 22 thingsPuts the world back as it was; terminals keep runningCtrl+Z in build mode","disabled":false}]
+PASS 4 Undo puts the original world back (name and desks) — {"name":"tiny-notes","was":"tiny-notes","desks":3,"desks0":3}
+PASS 5 standing outside the old 12 x 10 m room box (|x| > 5.5 or z outside -3.8..4.45) — "-14.00,-17.00,0.00"
+PASS 5 Join room works far out in a big world and stays joined (was: Invalid room position) — {"phase":"joined","err":""}
+PASS no unexpected page errors — []
+17/17 passed

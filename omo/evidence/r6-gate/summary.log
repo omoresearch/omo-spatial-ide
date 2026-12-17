@@ -1,0 +1,21 @@
+== unit 2026-12-18T03:47:39+11:00 load 5.70 7.59 7.02
+   unit exit=0 pass=906 fail=0
+== runtime 2026-12-18T03:48:32+11:00 load 8.29 8.22 7.28
+   runtime exit=0 pass=0 fail=0
+== ci-e2e 2026-12-18T03:49:37+11:00 load 6.09 7.57 7.12
+   ci-e2e exit=0 pass=108 fail=0
+== extra-three 2026-12-18T03:57:51+11:00 load 22.99 16.08 11.26
+   extra-three exit=0 pass=9 fail=0
+== ide-home 2026-12-18T03:58:47+11:00 load 16.27 15.38 11.30
+   ide-home exit=0 pass=30 fail=0
+== onboarding 2026-12-18T03:59:17+11:00 load 12.77 14.58 11.16
+   onboarding exit=0 pass=26 fail=0
+== hq9 2026-12-18T03:59:42+11:00 load 10.93 13.99 11.06
+   hq9 exit=0 pass=15 fail=0
+== arrange 2026-12-18T04:01:05+11:00 load 6.28 11.73 10.51
+   arrange exit=0 pass=13 fail=0
+== r4 2026-12-18T04:01:26+11:00 load 6.20 11.35 10.41
+   r4 exit=0 pass=17 fail=0
+== r5 2026-12-18T04:02:16+11:00 load 5.88 10.54 10.19
+   r5 exit=0 pass=13 fail=0
+done 2026-12-18T04:05:11+11:00

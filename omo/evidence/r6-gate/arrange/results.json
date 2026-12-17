@@ -1,0 +1,97 @@
+{
+ "checks": [
+  {
+   "name": "the world store key exists",
+   "pass": true,
+   "detail": "omo.world.v2:file://~/.hermes/cache/scratch/omo-arr-ZuN4Sg/arr"
+  },
+  {
+   "name": "the desks really moved in the scene",
+   "pass": true,
+   "detail": {
+    "before": {
+     "terminal": {
+      "x": 0,
+      "z": -1.4
+     },
+     "terminal-2": {
+      "x": -3.6,
+      "z": -0.4
+     },
+     "science": {
+      "x": 3.6,
+      "z": -0.4
+     }
+    },
+    "after": {
+     "terminal": {
+      "x": 0,
+      "z": -2.3
+     },
+     "terminal-2": {
+      "x": -5,
+      "z": -2.3
+     },
+     "science": {
+      "x": 5,
+      "z": -2.3
+     }
+    }
+   }
+  },
+  {
+   "name": "the arranged world was saved (one applied change, revision +1)",
+   "pass": true,
+   "detail": 1
+  },
+  {
+   "name": "free movement went up (0.458 -> 0.871)",
+   "pass": true
+  },
+  {
+   "name": "stuck points went down (23 -> 1)",
+   "pass": true
+  },
+  {
+   "name": "narrowest walkway >= 1.2 m (1 -> 1.5)",
+   "pass": true
+  },
+  {
+   "name": "every desk and screen reachable",
+   "pass": true,
+   "detail": []
+  },
+  {
+   "name": "the pinned lamp did not move",
+   "pass": true,
+   "detail": {
+    "x": -3.2,
+    "z": 2.6,
+    "rotation": 0
+   }
+  },
+  {
+   "name": "the notice says what happened and how to undo",
+   "pass": true,
+   "detail": "Auto-arranged: Moved 11 things, grew the floor to 18 x 12 m. Walkways at least 1.4 m. Ctrl+Z puts everything back."
+  },
+  {
+   "name": "one Ctrl+Z restores every thing to its old place",
+   "pass": true
+  },
+  {
+   "name": "the scene shows the old desk positions again",
+   "pass": true
+  },
+  {
+   "name": "Shift+A in build mode auto-arranges",
+   "pass": true
+  },
+  {
+   "name": "no page errors",
+   "pass": true,
+   "detail": []
+  }
+ ],
+ "failed": 0
+}
