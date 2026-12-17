@@ -9,7 +9,8 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
+import { WorkerExrLoader } from './world-exr'; // r6: EXR decodes in a worker
+import { worldLoadGate } from './world-load-gate'; // r6: editor first, world after
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { WorldPack } from '../common/world-pack';
 import { packArrival, packBlocks, packOffset, worldPackUrl } from '../common/world-pack';
@@ -39,7 +40,7 @@ const b2t = (x: number, y: number, z: number): THREE.Vector3 => new THREE.Vector
 export class DirectorPackLoader {
     private loaded?: Promise<LoadedPack>;
     private readonly gltf = new GLTFLoader();
-    private readonly exr = new EXRLoader();
+    private readonly exr = new WorkerExrLoader();
     private readonly tex = new THREE.TextureLoader();
     constructor(private readonly renderer: THREE.WebGLRenderer, readonly id: string, private readonly base = '') {
         this.gltf.setMeshoptDecoder(MeshoptDecoder);
@@ -53,6 +54,7 @@ export class DirectorPackLoader {
     }
 
     private async build(): Promise<LoadedPack> {
+        await worldLoadGate.whenOpen(); // r6: editor first, world after
         const t0 = performance.now();
         const pack = await fetch(this.url('pack.json')).then(r => { if (!r.ok) throw new Error(`world pack ${this.id}: ${r.status}`); return r.json() as Promise<WorldPack>; });
         const groups = pack.groups;

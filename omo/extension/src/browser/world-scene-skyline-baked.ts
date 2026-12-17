@@ -12,7 +12,8 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
+import { WorkerExrLoader } from './world-exr'; // r6: EXR decodes in a worker
+import { worldLoadGate } from './world-load-gate'; // r6: editor first, world after
 import type { StationEntity } from '../common/world-model';
 import type { KitGroup, StyleKit, StyleKitId } from '../common/world-style-kits';
 import { kitAssetUrl, propAssetUrl } from '../common/world-style-kits';
@@ -128,7 +129,7 @@ export class SkylineKitLoader {
     private loaded?: Promise<LoadedKit>;
     private props = new Map<string, Promise<THREE.Group>>();
     private readonly gltf = new GLTFLoader();
-    private readonly exr = new EXRLoader();
+    private readonly exr = new WorkerExrLoader();
     private readonly tex = new THREE.TextureLoader();
     constructor(private readonly renderer: THREE.WebGLRenderer, private readonly kit: StyleKit, private readonly base = '') {}
     get id(): StyleKitId { return this.kit.id; }
@@ -143,7 +144,7 @@ export class SkylineKitLoader {
     prop(id: string): Promise<THREE.Group> {
         let p = this.props.get(id);
         if (!p) {
-            p = load<{ scene: THREE.Group }>(this.gltf, this.base + propAssetUrl(this.kit.id, id)).then(g => {
+            p = worldLoadGate.whenOpen().then(() => load<{ scene: THREE.Group }>(this.gltf, this.base + propAssetUrl(this.kit.id, id))).then(g => { // r6: after the editor
                 g.scene.traverse(n => { const m = n as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.userData.sharedGeometry = true; const mat = m.material as THREE.MeshStandardMaterial; mat.envMapIntensity = 0.85; adoptKitMaterial(mat, 'prop'); } });
                 return g.scene;
             });
@@ -154,6 +155,7 @@ export class SkylineKitLoader {
     }
 
     private async build(): Promise<LoadedKit> {
+        await worldLoadGate.whenOpen(); // r6: the editor shows first; the baked room downloads and decodes after it
         const t0 = performance.now();
         const [glb, lmF, lmA, lmU, aoF, aoA, aoU, probe, city, cityD] = await Promise.all([
             load<{ scene: THREE.Group }>(this.gltf, this.url('room.glb')),

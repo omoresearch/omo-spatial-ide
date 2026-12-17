@@ -10,7 +10,8 @@
  */
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js';
+import { WorkerExrLoader } from './world-exr'; // r6: EXR decodes in a worker
+import { worldLoadGate } from './world-load-gate'; // r6: editor first, world after
 import { bakedEnvironment, bakedMaterial, bakedTextures, load } from './world-scene-skyline-baked';
 import { adoptKitMaterial, look, lookScreenOff } from './world-look';
 
@@ -37,7 +38,7 @@ export class ModuleRoomLoader {
     used = false;
     private readonly cache = new Map<string, Promise<LoadedModule>>();
     private readonly gltf = new GLTFLoader();
-    private readonly exr = new EXRLoader();
+    private readonly exr = new WorkerExrLoader();
     private readonly tex = new THREE.TextureLoader();
     constructor(private readonly renderer: THREE.WebGLRenderer, private readonly base = '') {}
 
@@ -55,6 +56,7 @@ export class ModuleRoomLoader {
     }
     private url(id: string, f: string): string { return this.base + moduleUrl(id, f); }
     private async build(id: string): Promise<LoadedModule> {
+        await worldLoadGate.whenOpen(); // r6: editor first, world after
         const [spec, glb, lmF, lmA, lmU, aoF, aoA, aoU, probe] = await Promise.all([
             fetch(this.url(id, 'module.json')).then(r => { if (!r.ok) throw new Error(`module ${id}: ${r.status}`); return r.json() as Promise<ModuleSpec>; }),
             load<{ scene: THREE.Group }>(this.gltf, this.url(id, 'room.glb')),

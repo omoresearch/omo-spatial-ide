@@ -3,8 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "build": "theia build --mode development",
-    "start": "theia start --hostname 127.0.0.1 --port 3190"
+    "build": "theia build --mode production && node ../scripts/build-exr-worker.cjs",
+    "start": "theia start --hostname 127.0.0.1 --port 3190",
+    "build:dev": "theia build --mode development && node ../scripts/build-exr-worker.cjs --dev"
   },
   "dependencies": {
     "@theia/core": "1.77.0",

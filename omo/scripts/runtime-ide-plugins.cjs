@@ -46,7 +46,7 @@ function metadataFor(dir, manifest) {
     for (const id of Object.keys(meta.plugins)) if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(id) || !meta.files[id + '/package.json']) throw Error('IDE plugin metadata has an unsafe extension');
     return { bytes, meta, names, dirs: expectedDirectories(names) };
 }
-function inspectTree(dir, manifest, expectedMarker) {
+function inspectTree(dir, manifest, expectedMarker, expectedSizes) {
     try {
         canonicalDirectory(dir);
         const metadata = metadataFor(dir, manifest);
@@ -78,7 +78,11 @@ function inspectTree(dir, manifest, expectedMarker) {
         for (const name of metadata.names) {
             const file = path.join(dir, name);
             const stat = canonicalRegular(file);
-            if (stat.size > 100000000 || digest(fs.readFileSync(file)) !== metadata.meta.files[name]) throw Error('Copied IDE plugin file checksum mismatch');
+            if (stat.size > 100000000) throw Error('Copied IDE plugin file checksum mismatch');
+            // r6: a fresh copy whose source was hashed moments ago (inspectPrepared) is checked by size; a reused or
+            // unknown tree (verifyPrivatePluginCopy) is still hashed file by file.
+            if (expectedSizes) { if (expectedSizes.get(name) !== stat.size) throw Error('Copied IDE plugin file size mismatch'); }
+            else if (digest(fs.readFileSync(file)) !== metadata.meta.files[name]) throw Error('Copied IDE plugin file checksum mismatch');
         }
         return { ready: true, files: metadata.names.length, extensions: Object.keys(metadata.meta.plugins).length };
     } catch (error) {
@@ -122,6 +126,10 @@ function cleanupPrivatePluginDir(pluginDir) {
         return true;
     } catch { return false; }
 }
+/** r6: copy-on-write clone where the filesystem supports it (APFS, btrfs, XFS), a plain copy elsewhere; never overwrites. */
+function copyFile(source, destination) {
+    fs.copyFileSync(source, destination, fs.constants.COPYFILE_EXCL | fs.constants.COPYFILE_FICLONE);
+}
 function createPrivatePluginCopy(appRoot, configDir, manifest) {
     const sourceRoot = fs.realpathSync(path.resolve(appRoot));
     const source = path.join(sourceRoot, 'plugins');
@@ -131,6 +139,7 @@ function createPrivatePluginCopy(appRoot, configDir, manifest) {
     const sourceMetadata = metadataFor(source, manifest);
     const config = ensureConfigDir(configDir);
     const target = fs.mkdtempSync(path.join(config, RUNTIME_PREFIX));
+    const sizes = new Map();
     createdRuntimeDirs.add(path.resolve(target));
     try {
         fs.chmodSync(target, 0o700);
@@ -146,10 +155,13 @@ function createPrivatePluginCopy(appRoot, configDir, manifest) {
                 for (const dir of missing.reverse()) fs.mkdirSync(dir, { mode: 0o755 });
             }
             canonicalDirectory(parent);
-            fs.copyFileSync(sourceFile, destination, fs.constants.COPYFILE_EXCL);
+            copyFile(sourceFile, destination);
             fs.chmodSync(destination, sourceStat.mode & 0o777);
+            sizes.set(name, sourceStat.size);
         }
-        const checked = inspectTree(target, manifest, sourceMetadata.bytes);
+        // r6: the source tree was hashed by inspectPrepared above; hashing the copy again doubled the launch cost
+        // (macOS: 6.8 s copy + 1.7 s verify). The copy is checked for the exact entry set, no links, and sizes.
+        const checked = inspectTree(target, manifest, sourceMetadata.bytes, sizes);
         if (!checked.ready) throw Error(checked.reason || 'Fresh IDE plugin runtime copy failed verification');
         return { pluginDir: target, sourceDir: source, files: checked.files, extensions: checked.extensions };
     } catch (error) {

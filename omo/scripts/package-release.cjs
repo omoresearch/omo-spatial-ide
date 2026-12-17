@@ -171,7 +171,7 @@ Third-party licenses for bundled runtimes: vendor/node/LICENSE, vendor/tmux/LICE
 /** t2:pkg: files the packaged app needs at run time. A missing one fails the build, not the user's first launch. */
 const PAYLOAD_REQUIRED = [
     'omo', 'omo-app', 'omo-room-server', 'scripts/start.cjs', 'scripts/desktop-launch.cjs', 'scripts/runtime-ide-plugins.cjs', 'ide-extensions.lock.json',
-    'browser-app/lib/backend/main.js', 'browser-app/lib/frontend/index.html', 'browser-app/src-gen/backend/main.js',
+    'browser-app/lib/backend/main.js', 'browser-app/lib/frontend/index.html', 'browser-app/lib/frontend/omo-exr-worker.js' /* r6 */, 'browser-app/src-gen/backend/main.js',
     'runtime/omo_spatial_host.py', 'runtime/prompt_env.py', 'runtime/desk_commands.py', 'runtime/claude_status_hook.py', 'runtime/claude_with_status.sh', 'runtime/claude_session.sh', 'runtime/dsh_web_launch.py',
     'runtime/guarded_hermes_exec.py', 'runtime/owned_agent_exec.py', 'runtime/owned_agent_launch.py', 'runtime/owned_pty_process.py', 'runtime/process_identity.py',
     'runtime/bridge/omobridge.py', 'runtime/bridge/tmux.conf',
