@@ -1,0 +1,196 @@
+{
+ "port": 3779,
+ "passed": 30,
+ "failed": 0,
+ "checks": [
+  {
+   "name": "1 first launch: the home screen offers Open folder, Clone, Sample and Explore",
+   "pass": true,
+   "detail": [
+    "home-open-folder",
+    "home-clone",
+    "home-sample",
+    "home-explore"
+   ]
+  },
+  {
+   "name": "1 \"Your projects\" lists the git project found on this computer",
+   "pass": true,
+   "detail": [
+    "~/.hermes/cache/scratch/omo-home-1z6oyd/home/code/tiny-notes"
+   ]
+  },
+  {
+   "name": "1 no world wizard over the home screen",
+   "pass": true
+  },
+  {
+   "name": "1 no trust prompt on the default folder",
+   "pass": true,
+   "detail": 0
+  },
+  {
+   "name": "2 seated: the file tree shows the project files",
+   "pass": true,
+   "detail": [
+    "notes.py",
+    "README.md"
+   ]
+  },
+  {
+   "name": "2 seated: you land in the code file (notes.py active), README open beside it",
+   "pass": true,
+   "detail": {
+    "editor": "notes.py",
+    "tabs": [
+     "World",
+     "notes.py",
+     "README.md"
+    ]
+   }
+  },
+  {
+   "name": "2 seated: the keys go to the editor (type straight away)",
+   "pass": true,
+   "detail": "DIV.native-edit-context @ code-editor-opener:file://~/.h"
+  },
+  {
+   "name": "2 seated: a terminal is open at the bottom",
+   "pass": true
+  },
+  {
+   "name": "2 seated: the Claude panel is on the right",
+   "pass": true
+  },
+  {
+   "name": "2 seated: the world draws behind the workbench (full window, behind, no input)",
+   "pass": true,
+   "detail": {
+    "files": [
+     "notes.py",
+     "README.md"
+    ],
+    "editor": "notes.py",
+    "terminal": true,
+    "tabs": [
+     "World",
+     "notes.py",
+     "README.md"
+    ],
+    "editorFocus": true,
+    "active": "DIV.native-edit-context @ code-editor-opener:file://~/.h",
+    "claude": true,
+    "canvas": [
+     1440,
+     900
+    ],
+    "z": "-1",
+    "pe": "none",
+    "wizard": false,
+    "status": "Stand up\nmaster\n0\n0\nActivating Python\nLn 1, Col 1\nLF\nUTF-8\nSpaces: 4\nPython",
+    "world": "tiny-notes"
+   }
+  },
+  {
+   "name": "2 no world wizard: the project got the starter room straight away",
+   "pass": true,
+   "detail": "tiny-notes"
+  },
+  {
+   "name": "2 status bar: Stand up",
+   "pass": true,
+   "detail": "Stand up\nmaster\n0\n0\nActivating Python\nLn 1, Col 1\nLF\nUTF-8\nSpaces: 4\nPython"
+  },
+  {
+   "name": "2 project open in under 60 s from launch",
+   "pass": true,
+   "detail": 6
+  },
+  {
+   "name": "3 edit + Ctrl+S in the editor changes the file on disk",
+   "pass": true,
+   "detail": "print(\"notes\")\n\nprint(\"home\")"
+  },
+  {
+   "name": "3 a click on the terminal panel gives it the keys",
+   "pass": true,
+   "detail": "TEXTAREA.xterm-helper-textarea"
+  },
+  {
+   "name": "3 the bottom terminal runs the program in the project folder",
+   "pass": true,
+   "detail": "notes\nhome\n"
+  },
+  {
+   "name": "4 nothing started Claude before the person asked",
+   "pass": true
+  },
+  {
+   "name": "4 Ask with an empty box starts nothing and says to type first",
+   "pass": true
+  },
+  {
+   "name": "4 Ask starts Claude Code in the project folder with the question",
+   "pass": true,
+   "detail": "~/.hermes/cache/scratch/omo-home-1z6oyd/home/code/tiny-notes|--permission-mode manual --session-id a379edda-72eb-401f-99e4-94d122b42e82 what does notes.py do?"
+  },
+  {
+   "name": "4 Claude starts in manual mode, asking before edits (Kaviru: \"manual\")",
+   "pass": true,
+   "detail": "~/.hermes/cache/scratch/omo-home-1z6oyd/home/code/tiny-notes|--permission-mode manual --session-id a379edda-72eb-401f-99e4-94d122b42e82 what does notes.py do?"
+  },
+  {
+   "name": "4 the Claude session is a terminal in the right panel",
+   "pass": true
+  },
+  {
+   "name": "4 the right panel widens for Claude's answers (>= 480 px at 1440)",
+   "pass": true,
+   "detail": 560
+  },
+  {
+   "name": "5 Alt+Shift+D stands up: the world is in front",
+   "pass": true,
+   "detail": {
+    "seated": false,
+    "immersive": true,
+    "focus": false
+   }
+  },
+  {
+   "name": "5 standing: W walks",
+   "pass": true,
+   "detail": [
+    "-1.40,4.90,0.00",
+    "-1.40,2.54,0.00"
+   ]
+  },
+  {
+   "name": "5 Alt+Shift+D again sits: IDE layout back",
+   "pass": true
+  },
+  {
+   "name": "6 reload: the same project opens seated again",
+   "pass": true
+  },
+  {
+   "name": "6 a real project asked for trust once (Theia, unchanged), never again",
+   "pass": true,
+   "detail": 0
+  },
+  {
+   "name": "7 sample: ~/Omo/hello-omo exists with hello.py, opened seated",
+   "pass": true
+  },
+  {
+   "name": "7 sample: no trust prompt",
+   "pass": true,
+   "detail": 0
+  },
+  {
+   "name": "no page errors",
+   "pass": true,
+   "detail": []
+  }
+ ]
+}
