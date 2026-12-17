@@ -382,6 +382,7 @@ async function buildElectronApp(out, stage, version, platformArch, icons) {
         const resources = platform === 'darwin' ? path.join(final, 'Contents', 'Resources') : path.join(final, 'resources');
         fs.cpSync(stage, path.join(resources, 'omo'), { recursive: true, verbatimSymlinks: true });
         for (const f of LICENCE_FILES) fs.copyFileSync(path.join(stage, f), path.join(resources, f)); // also beside the app's own resources
+        if (platform === 'darwin') { const m = verifyMachO(final, platformArch); console.error(`Mach-O check (desktop app): ${m.length} file(s), all carry ${MACHO_ARCH[arch]}`); }
         if (platform === 'darwin' && process.platform === 'darwin' && spawnSync('plutil', ['-lint', path.join(final, 'Contents', 'Info.plist')], { stdio: 'inherit' }).status !== 0) throw new Error('Info.plist failed plutil -lint');
         return final;
     } finally {

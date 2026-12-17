@@ -227,9 +227,32 @@ jobs:
           APP="$APPS/Omo Spatial IDE.app"
           plutil -lint "$APP/Contents/Info.plist"
           codesign -dv "$APP" 2>&1 || echo "(unsigned)"
-          file "$APP/Contents/Resources/app/vendor/node/bin/node" "$APP/Contents/Resources/app/vendor/tmux/tmux"
-          sh packaging/smoke-desktop.sh "$APP/Contents/MacOS/Omo Spatial IDE" "$PWD/node_modules/puppeteer-core" "$CHROME" \
-            --bundled-tmux "$APP/Contents/Resources/app/vendor/tmux/tmux"
+          file "$APP/Contents/MacOS/Omo Spatial IDE" "$APP/Contents/Resources/omo/vendor/node/bin/node" "$APP/Contents/Resources/omo/vendor/tmux/tmux"
+          # r6: the .app is the native desktop app (Electron window); the server payload sits in Resources/omo.
+          for f in LICENSE-EPL NOTICE.md SOURCE.txt; do test -s "$APP/Contents/Resources/omo/$f" || { echo "missing $f in the .app"; exit 1; }; done
+          sh packaging/smoke-desktop.sh "$APP/Contents/Resources/omo/omo-app" "$PWD/node_modules/puppeteer-core" "$CHROME" \
+            --bundled-tmux "$APP/Contents/Resources/omo/vendor/tmux/tmux"
+      - name: Self-test the native desktop window (real menu bar, sandboxed bridge, workbench loads)
+        if: runner.os == 'macOS'
+        run: |
+          APP="$RUNNER_TEMP/Applications/Omo Spatial IDE.app"; R="$RUNNER_TEMP/omo-desktop-self"; mkdir -p "$R/home/Omo"
+          HOME="$R/home" OMO_APP_NONINTERACTIVE=1 OMO_APP_STATE_DIR="$R/state" OMO_APP_LOG_DIR="$R/logs" THEIA_CONFIG_DIR="$R/theia" \
+            OMO_SPATIAL_DATA="$R/data" OMO_SPATIAL_TMUX_SOCKET=omo-desktop-ci OMO_DESKTOP_USER_DATA="$R/ud" OMO_DESKTOP_SELF_TEST="$R/self.json" \
+            OMO_SPATIAL_TMUX="$APP/Contents/Resources/omo/vendor/tmux/tmux" \
+            timeout 240 "$APP/Contents/MacOS/Omo Spatial IDE" || true
+          cat "$R/self.json" || { echo "no self-test result"; tail -50 "$R/logs/omo.log" || true; exit 1; }
+          node -e "const r=require('$R/self.json'); if(!r.ok){console.error('desktop self-test failed'); process.exit(1)}"
+      - name: Licence files in every package (EPL-2.0 needs them with compiled Theia code)
+        run: |
+          for t in "$DIST"/omo-spatial-ide-*-${{ matrix.platform }}.tar.gz; do
+            for f in LICENSE-EPL NOTICE.md SOURCE.txt; do tar -tzf "$t" | grep -q "^omo-spatial-ide-[^/]*/$f$" || { echo "missing $f in $t"; exit 1; }; done
+          done
+          if [ "$RUNNER_OS" = macOS ]; then
+            MNT="$RUNNER_TEMP/omo-dmg-lic"; mkdir -p "$MNT"
+            hdiutil attach "$(ls "$DIST"/Omo-Spatial-IDE-*-${{ matrix.platform }}.dmg)" -readonly -nobrowse -noautoopen -mountpoint "$MNT"
+            for f in LICENSE-EPL NOTICE.md SOURCE.txt; do test -s "$MNT/$f" || { echo "missing $f at the top of the dmg"; hdiutil detach "$MNT" -quiet; exit 1; }; done
+            hdiutil detach "$MNT" -quiet
+          fi
       - name: Smoke-test the AppImage (its launcher must choose the bundled tmux by itself)
         if: runner.os == 'Linux'
         run: |
