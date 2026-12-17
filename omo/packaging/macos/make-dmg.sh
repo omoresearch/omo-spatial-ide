@@ -24,6 +24,11 @@ mkdir -p "$SRC"
 # ditto keeps bundle metadata, symlinks and any code signature intact.
 ditto "$APP" "$SRC/$NAME.app"
 ln -s /Applications "$SRC/Applications"
+# r6: licence files visible at the top of the disk image (EPL-2.0 needs them with compiled Theia code).
+RES="$APP/Contents/Resources"
+for f in LICENSE-EPL NOTICE.md SOURCE.txt; do
+    if [ -f "$RES/omo/$f" ]; then cp "$RES/omo/$f" "$SRC/$f"; elif [ -f "$RES/app/$f" ]; then cp "$RES/app/$f" "$SRC/$f"; fi
+done
 
 # Read-write image first (so Finder can store the window layout), then compress to UDZO.
 SIZE_MB=$(( $(du -sm "$SRC" | cut -f1) + 200 ))
@@ -42,12 +47,17 @@ tell application "Finder"
         set current view of container window to icon view
         set toolbar visible of container window to false
         set statusbar visible of container window to false
-        set the bounds of container window to {200, 120, 760, 480}
+        set the bounds of container window to {200, 120, 760, 560}
         set opts to the icon view options of container window
         set arrangement of opts to not arranged
         set icon size of opts to 128
         set position of item "$NAME.app" of container window to {140, 170}
         set position of item "Applications" of container window to {420, 170}
+        try
+            set position of item "LICENSE-EPL" of container window to {140, 330}
+            set position of item "NOTICE.md" of container window to {280, 330}
+            set position of item "SOURCE.txt" of container window to {420, 330}
+        end try
         close
     end tell
 end tell

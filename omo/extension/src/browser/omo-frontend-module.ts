@@ -32,6 +32,8 @@ import { CommandContribution } from '@theia/core/lib/common/command';
 import { MenuContribution } from '@theia/core/lib/common/menu';
 import { KeybindingContribution } from '@theia/core/lib/browser/keybinding';
 import '../../src/browser/claude-panel.css';
+import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service'; // r6 desktop
+import { NativeFileDialogService, OmoDesktopContribution, desktopBridge } from './desktop-shell'; // r6 desktop
 
 export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(OmoRuntimeService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoRuntimeService>(ctx.container, OMO_RUNTIME_PATH)).inSingletonScope();
@@ -64,4 +66,8 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(OmoHomeContribution).toSelf().inSingletonScope();
     for (const id of [CommandContribution, KeybindingContribution, MenuContribution, FrontendApplicationContribution]) bind(id).toService(OmoHomeContribution);
     bind(FrontendApplicationContribution).toService(OmoWorldContribution);
+    // r6: the Omo desktop app (native window + menus). Native open/save dialogs only inside it; the commands always exist.
+    bind(OmoDesktopContribution).toSelf().inSingletonScope();
+    for (const id of [CommandContribution, FrontendApplicationContribution]) bind(id).toService(OmoDesktopContribution);
+    if (desktopBridge()) { bind(NativeFileDialogService).toSelf().inSingletonScope(); rebind(FileDialogService).toService(NativeFileDialogService); }
 });

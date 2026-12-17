@@ -44,7 +44,7 @@ function parseArgs(argv) {
         else if (!a.startsWith('-') && out.outDir === undefined) out.outDir = a;
         else throw new Error(`Unknown option: ${a}`);
     }
-    const valid = ['tar', 'app', 'dmg', 'appimage'];
+    const valid = ['tar', 'app', 'dmg', 'appimage', 'desktop', 'legacy-app'];
     out.formats = out.formats || (process.platform === 'darwin' ? ['tar', 'app', 'dmg'] : process.platform === 'linux' ? ['tar', 'appimage'] : ['tar']);
     for (const f of out.formats) if (!valid.includes(f)) throw new Error(`Unknown format ${f} (valid: ${valid.join(', ')})`);
     if (out.formats.includes('dmg') && !out.formats.includes('app')) out.formats.push('app');
@@ -106,6 +106,8 @@ function stagePayload(stage, version, platformArch) {
     for (const f of ['package.json', 'index.js', 'wrapper.mjs', 'browser.js', 'LICENSE', 'lib']) {
         if (fs.existsSync(path.join(wsDir, f))) fs.cpSync(path.join(wsDir, f), path.join(stage, 'server', 'node_modules', 'ws', f), { recursive: true, dereference: true });
     }
+    writeLicenceFiles(stage, version); // r6: EPL-2.0 text, NOTICE.md (Theia + Omo + bundled code) and the source link in every package
+    fs.cpSync(path.join(PACKAGING, 'desktop'), path.join(stage, 'desktop'), { recursive: true }); // r6: the Electron shell (main/preload/menu)
     fs.copyFileSync(path.join(PACKAGING, 'desktop-launch.cjs'), path.join(stage, 'scripts', 'desktop-launch.cjs'));
     fs.copyFileSync(path.join(PACKAGING, 'omo-app.sh'), path.join(stage, 'omo-app'));
     fs.chmodSync(path.join(stage, 'omo-app'), 0o755);
@@ -148,8 +150,8 @@ exec "$NODE" "$HERE/server/omo-room-server.cjs" "$@"
     fs.writeFileSync(path.join(stage, 'INSTALL.txt'), `${APP_NAME} ${version} (${platformArch})
 
 ${mac ? `Easiest: download the .dmg, open it and drag "${APP_NAME}" to Applications.
-Then open it from Applications. It starts a private local server and opens the IDE
-in a Chrome app window (or your default browser). Logs: ~/Library/Logs/Omo/omo.log
+Then open it from Applications. It is a native app window (menus, Cmd keys, File > Open Folder)
+that runs a private local IDE server. Logs: ~/Library/Logs/Omo/omo.log
 
 This tarball is the same app for the terminal:
 ` : `Easiest: the .AppImage (chmod +x it, then run it). Or use this tarball:
@@ -168,8 +170,20 @@ Third-party licenses for bundled runtimes: vendor/node/LICENSE, vendor/tmux/LICE
 `);
 }
 
+/** r6: the licence files every package must carry (EPL-2.0 requires them with compiled Theia code). */
+const LICENCE_FILES = ['LICENSE-EPL', 'NOTICE.md', 'SOURCE.txt'];
+function writeLicenceFiles(dir, version) {
+    const repo = path.resolve(ROOT, '..');
+    fs.copyFileSync(path.join(repo, 'LICENSE-EPL'), path.join(dir, 'LICENSE-EPL'));
+    if (fs.existsSync(path.join(repo, 'LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION'))) fs.copyFileSync(path.join(repo, 'LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION'), path.join(dir, 'LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION'));
+    fs.writeFileSync(path.join(dir, 'NOTICE.md'), fs.readFileSync(path.join(PACKAGING, 'NOTICE-omo.md'), 'utf8') + fs.readFileSync(path.join(repo, 'NOTICE.md'), 'utf8'));
+    let sha = ''; try { sha = spawnSync('git', ['-C', repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim(); } catch { /* not a checkout */ }
+    fs.writeFileSync(path.join(dir, 'SOURCE.txt'), `${APP_NAME} ${version}\nSource: https://github.com/omoresearch/omo-spatial-ide${/^[0-9a-f]{40}$/.test(sha) ? `\nCommit: ${sha}\nBrowse: https://github.com/omoresearch/omo-spatial-ide/tree/${sha}` : ''}\nLicence: EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0 (LICENSE-EPL, NOTICE.md)\n`);
+}
+
 /** t2:pkg: files the packaged app needs at run time. A missing one fails the build, not the user's first launch. */
 const PAYLOAD_REQUIRED = [
+    ...LICENCE_FILES, 'desktop/main.cjs', 'desktop/preload.cjs', 'desktop/menu.cjs', 'desktop/main-logic.cjs', 'desktop/channels.cjs', // r6
     'omo', 'omo-app', 'omo-room-server', 'scripts/start.cjs', 'scripts/desktop-launch.cjs', 'scripts/runtime-ide-plugins.cjs', 'ide-extensions.lock.json',
     'browser-app/lib/backend/main.js', 'browser-app/lib/frontend/index.html', 'browser-app/lib/frontend/omo-exr-worker.js' /* r6 */, 'browser-app/src-gen/backend/main.js',
     'runtime/omo_spatial_host.py', 'runtime/prompt_env.py', 'runtime/desk_commands.py', 'runtime/claude_status_hook.py', 'runtime/claude_with_status.sh', 'runtime/claude_session.sh', 'runtime/dsh_web_launch.py',
@@ -330,6 +344,51 @@ exec "$CONTENTS/Resources/app/omo-app" "$@"
     return app;
 }
 
+/**
+ * r6 (IDE reset round 2): the desktop app is a real native app. An Electron window (pinned, sha256-checked release
+ * zip, unpacked by @electron/packager) holds the native menu bar, Cmd keys, native dialogs and the dock icon; the IDE
+ * server payload sits unchanged in Contents/Resources/omo and runs on the bundled Node.js. The shell's own code
+ * (packaging/desktop) is the Electron app folder. Linux gets the same shell as `omo-desktop` (testable on CI).
+ */
+async function buildElectronApp(out, stage, version, platformArch, icons) {
+    const { packager } = require('@electron/packager');
+    const { fetchPinned } = require(path.join(PACKAGING, 'fetch-pinned.cjs'));
+    const pins = JSON.parse(fs.readFileSync(path.join(PACKAGING, 'pins.json'), 'utf8'));
+    const asset = pins.electron.assets[platformArch];
+    if (!asset) throw new Error(`No pinned Electron for ${platformArch}`);
+    const zip = await fetchPinned(asset);
+    const zipDir = fs.mkdtempSync(path.join(os.tmpdir(), 'omo-electron-zip-'));
+    const src = fs.mkdtempSync(path.join(os.tmpdir(), 'omo-electron-src-'));
+    const [platform, arch] = platformArch.split('-');
+    try {
+        fs.copyFileSync(zip, path.join(zipDir, `electron-v${pins.electron.version}-${platform}-${arch}.zip`));
+        fs.cpSync(path.join(PACKAGING, 'desktop'), src, { recursive: true });
+        fs.writeFileSync(path.join(src, 'package.json'), JSON.stringify({ name: 'omo-spatial-ide-desktop', productName: APP_NAME, version, main: 'main.cjs', private: true,
+            description: 'Omo Spatial IDE desktop window', license: 'EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0' }, null, 2));
+        const [appPath] = await packager({
+            dir: src, out: fs.mkdtempSync(path.join(out, '.electron-')), name: APP_NAME, executableName: platform === 'darwin' ? APP_NAME : 'omo-desktop',
+            platform, arch, electronVersion: pins.electron.version, electronZipDir: zipDir, asar: true, prune: false, overwrite: true, quiet: true,
+            appBundleId: BUNDLE_ID, appCategoryType: 'public.app-category.developer-tools', appVersion: version, buildVersion: version,
+            appCopyright: 'Omo Research. Built on Eclipse Theia. EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0.', darwinDarkModeSupport: true,
+            icon: platform === 'darwin' && icons?.icns ? icons.icns : undefined,
+            extendInfo: { CFBundleDocumentTypes: [{ CFBundleTypeName: 'Folder', CFBundleTypeRole: 'Editor', LSItemContentTypes: ['public.folder'] }], LSMinimumSystemVersion: '11.0',
+                NSMicrophoneUsageDescription: 'Omo uses the microphone only when you turn on voice in a shared room.' }
+        });
+        const final = platform === 'darwin' ? path.join(out, `${APP_NAME}.app`) : path.join(out, `omo-desktop-${version}-${platformArch}`);
+        fs.rmSync(final, { recursive: true, force: true });
+        const built = platform === 'darwin' ? path.join(appPath, `${APP_NAME}.app`) : appPath;
+        fs.renameSync(built, final);
+        fs.rmSync(path.dirname(appPath), { recursive: true, force: true });
+        const resources = platform === 'darwin' ? path.join(final, 'Contents', 'Resources') : path.join(final, 'resources');
+        fs.cpSync(stage, path.join(resources, 'omo'), { recursive: true, verbatimSymlinks: true });
+        for (const f of LICENCE_FILES) fs.copyFileSync(path.join(stage, f), path.join(resources, f)); // also beside the app's own resources
+        if (platform === 'darwin' && process.platform === 'darwin' && spawnSync('plutil', ['-lint', path.join(final, 'Contents', 'Info.plist')], { stdio: 'inherit' }).status !== 0) throw new Error('Info.plist failed plutil -lint');
+        return final;
+    } finally {
+        fs.rmSync(zipDir, { recursive: true, force: true }); fs.rmSync(src, { recursive: true, force: true });
+    }
+}
+
 function buildDmg(out, app, version, platformArch) {
     if (process.platform !== 'darwin') { console.error('dmg: skipped (needs macOS hdiutil)'); return undefined; }
     const dmg = path.join(out, `Omo-Spatial-IDE-${version}-${platformArch}.dmg`);
@@ -363,7 +422,7 @@ async function main() {
     const result = { version, platform: platformArch, stage, bundled, artifacts: {} };
     const record = (kind, file) => { if (file) result.artifacts[kind] = { file, sha256: writeChecksum(file), bytes: fs.statSync(file).size }; };
     let icons;
-    const needIcons = opts.formats.some(f => f === 'app' || f === 'appimage');
+    const needIcons = opts.formats.some(f => f === 'app' || f === 'appimage' || f === 'desktop');
     const iconDir = fs.mkdtempSync(path.join(os.tmpdir(), 'omo-icons-'));
     try {
         if (needIcons) icons = buildIcons(iconDir);
@@ -375,8 +434,15 @@ async function main() {
             result.tarball = tarball; result.sha256 = result.artifacts.tar.sha256; result.bytes = result.artifacts.tar.bytes;
         }
         if (opts.formats.includes('app')) {
-            result.app = buildApp(out, stage, version, icons);
+            // r6: the .app is the Electron desktop app (native window and menus). 'legacy-app' keeps the old script .app.
+            result.app = opts.formats.includes('legacy-app') ? buildApp(out, stage, version, icons) : await buildElectronApp(out, stage, version, platformArch, icons);
             if (opts.formats.includes('dmg')) record('dmg', buildDmg(out, result.app, version, platformArch));
+        }
+        if (opts.formats.includes('desktop') && !platformArch.startsWith('darwin')) {
+            result.desktop = await buildElectronApp(out, stage, version, platformArch, icons);
+            const tarball = path.join(out, `${path.basename(result.desktop)}.tar.gz`);
+            run('tar', ['-czf', tarball, '-C', out, path.basename(result.desktop)]);
+            record('desktop', tarball);
         }
         if (opts.formats.includes('appimage')) record('appimage', buildAppImage(out, stage, version, icons));
     } finally {
@@ -386,4 +452,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { parseArgs, infoPlist, fixMacHelpers, verifyMachO, PAYLOAD_REQUIRED, KITS_REQUIRED };
+module.exports = { parseArgs, infoPlist, fixMacHelpers, verifyMachO, PAYLOAD_REQUIRED, KITS_REQUIRED, LICENCE_FILES, writeLicenceFiles };
