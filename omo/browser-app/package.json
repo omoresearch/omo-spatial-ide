@@ -48,7 +48,7 @@
         "applicationName": "Omo \u00b7 Spatial IDE",
         "defaultTheme": "dark",
         "preferences": {
-          "workbench.colorTheme": "Theia Dark",
+          "workbench.colorTheme": "Default Dark Modern",
           "security.workspace.trust.enabled": true,
           "files.autoSave": "off",
           "workbench.startupEditor": "none",

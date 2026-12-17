@@ -34,6 +34,7 @@ import { KeybindingContribution } from '@theia/core/lib/browser/keybinding';
 import '../../src/browser/claude-panel.css';
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service'; // r6 desktop
 import { NativeFileDialogService, OmoDesktopContribution, desktopBridge } from './desktop-shell'; // r6 desktop
+import { OmoVscodeFeelContribution } from './vscode-feel'; // r6 M3
 
 export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(OmoRuntimeService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoRuntimeService>(ctx.container, OMO_RUNTIME_PATH)).inSingletonScope();
@@ -69,5 +70,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     // r6: the Omo desktop app (native window + menus). Native open/save dialogs only inside it; the commands always exist.
     bind(OmoDesktopContribution).toSelf().inSingletonScope();
     for (const id of [CommandContribution, FrontendApplicationContribution]) bind(id).toService(OmoDesktopContribution);
+    bind(OmoVscodeFeelContribution).toSelf().inSingletonScope(); // r6 M3: VS Code keys at the desk
+    for (const id of [CommandContribution, KeybindingContribution]) bind(id).toService(OmoVscodeFeelContribution);
     if (desktopBridge()) { bind(NativeFileDialogService).toSelf().inSingletonScope(); rebind(FileDialogService).toService(NativeFileDialogService); }
 });
