@@ -79,6 +79,8 @@ function dirReader(root, cleanup) {
     walk('', 0);
     return {
         names,
+        // A mounted dmg / extracted tree: required files are looked up directly, so depth never hides one.
+        exists: m => fs.existsSync(path.join(root, m)),
         read: m => { try { return fs.readFileSync(path.join(root, m)); } catch { return undefined; } },
         close: cleanup || (() => {})
     };
@@ -102,7 +104,7 @@ function appImageReader(file) {
     const names = String(l.stdout).split('\n').map(s => s.trim()).filter(s => s.startsWith('/')).map(s => s.slice(1)).filter(Boolean);
     run('unsquashfs', ['-o', off, '-q', '-n', '-f', '-d', path.join(tmp, 'x'), file, ...want.filter(w => names.includes(w))]);
     const d = dirReader(path.join(tmp, 'x'), () => fs.rmSync(tmp, { recursive: true, force: true }));
-    return { names, read: d.read, close: d.close };
+    return { names, read: d.read, close: d.close }; // existence from the full squashfs listing, not the partial extract
 }
 function dmgReader(file) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omo-licchk-'));
@@ -145,7 +147,6 @@ function layout(file, names) {
 
 function checkPackage(file) {
     const base = path.basename(file);
-    const problems = [];
     let reader;
     const kind = /\.tar\.gz$|\.tgz$/.test(base) ? 'tar' : /\.app\.zip$/.test(base) ? 'app.zip' : /\.dmg$/.test(base) ? 'dmg' : /\.AppImage$/.test(base) ? 'AppImage' : undefined;
     if (!kind) return { file: base, ok: false, problems: [`unknown package type: ${base}`] };
@@ -156,13 +157,28 @@ function checkPackage(file) {
         return { file: base, ok: false, problems: [e.message] };
     }
     try {
+        return checkReader(reader, kind, file);
+    } finally {
+        reader.close();
+    }
+}
+
+/** Check an unpacked tree (a mounted dmg, an extracted archive) laid out like a package of this kind. */
+function checkTree(root, kind, file) {
+    return checkReader(dirReader(root), kind, file || `tree.${kind}`);
+}
+
+function checkReader(reader, kind, file) {
+    const base = path.basename(file);
+    const problems = [];
+    {
         const lay = layout(file, reader.names);
         if (lay.error) return { file: base, kind, ok: false, problems: [lay.error] };
         const set = new Set(reader.names);
         const j = (dir, f) => (dir ? `${dir}/${f}` : f);
         const need = (dir, f, test) => {
             const m = j(dir, f);
-            if (!set.has(m)) { problems.push(`missing ${m || f}`); return; }
+            if (!(reader.exists ? reader.exists(m) : set.has(m))) { problems.push(`missing ${m || f}`); return; }
             const buf = reader.read(m);
             if (!buf) { problems.push(`cannot read ${m}`); return; }
             const err = test && test(buf);
@@ -195,8 +211,6 @@ function checkPackage(file) {
             need(dir, 'licenses/GPL-3.0.txt', buf => (/GNU GENERAL PUBLIC LICENSE\s+Version 3/.test(buf.toString('utf8', 0, 200)) ? undefined : 'not the GPL-3.0 text'));
         }
         return { file: base, kind, ok: problems.length === 0, problems };
-    } finally {
-        reader.close();
     }
 }
 
@@ -213,4 +227,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { checkPackage, appImageOffset, SOURCE_LINE };
+module.exports = { checkPackage, checkTree, appImageOffset, SOURCE_LINE };

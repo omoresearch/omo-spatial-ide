@@ -1,0 +1,3 @@
+✖ check-licence-files: a mounted/extracted tree finds licence files at any depth (dmg layout, 9 levels) (4.504155ms)
+ℹ pass 0
+ℹ fail 1

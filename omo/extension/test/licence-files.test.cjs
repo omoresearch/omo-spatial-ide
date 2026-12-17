@@ -149,6 +149,22 @@ test('pyte is LGPL-3.0, so the GPL-3.0 text ships too; every third-party compone
     assert.doesNotMatch(upstream, /\/home\//, 'the shipped UPSTREAM.md names the public repo, not a local path');
 });
 
+test('check-licence-files: a mounted/extracted tree finds licence files at any depth (dmg layout, 9 levels)', () => {
+    // CI regression: the dmg reader listed only 6 levels, so runtime/bridge/vendor/*/LICENSE inside the .app looked missing.
+    const { checkTree } = require(checkScript);
+    const d = tmp();
+    const top = path.join(d, 'vol');
+    fakeLegal(top);
+    const res = path.join(top, 'Omo Spatial IDE.app', 'Contents', 'Resources');
+    fakeLegal(res); fakePayload(path.join(res, 'app'));
+    const ok = checkTree(top, 'dmg', 'fake.dmg');
+    assert.equal(ok.ok, true, JSON.stringify(ok.problems));
+    fs.rmSync(path.join(res, 'app', 'runtime', 'bridge', 'vendor', 'pyte-0.8.2.dist-info', 'LICENSE'));
+    const bad = checkTree(top, 'dmg', 'fake.dmg');
+    assert.equal(bad.ok, false);
+    assert.match(bad.problems.join('\n'), /pyte-0\.8\.2\.dist-info\/LICENSE/);
+});
+
 test('check-licence-files: an unknown package type is an error, not a silent pass', () => {
     const d = tmp(); fs.writeFileSync(path.join(d, 'x.rpm'), 'x');
     assert.notEqual(check(path.join(d, 'x.rpm')).status, 0);
