@@ -79,6 +79,9 @@ const REPO_ROOT = path.resolve(ROOT, '..');
 const SOURCE_URL = 'https://github.com/omoresearch/omo-spatial-ide';
 const SOURCE_LINE = `Source: ${SOURCE_URL}`;
 const LEGAL_FILES = ['LICENSE-EPL', 'LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION'];
+/** Standard licence texts (SPDX license-list-data; GPL-3.0 from the FSF) for components that ship no licence file of their own. */
+const STD_LICENCES = path.join(PACKAGING, 'licences');
+const SPDX_TEXT = { 'MIT': 'MIT.txt', 'BSD-3-Clause': 'BSD-3-Clause.txt', 'Apache-2.0': 'Apache-2.0.txt', 'OFL-1.1': 'OFL-1.1.txt', 'Unlicense': 'Unlicense.txt', 'GPL-3.0': 'GPL-3.0.txt' };
 
 function noticeText({ version, platformArch } = {}) {
     const theiaNotice = fs.readFileSync(path.join(REPO_ROOT, 'NOTICE.md'), 'utf8').trim();
@@ -107,11 +110,12 @@ is a trademark of the Eclipse Foundation.
 
 ## Bundled third-party components
 
-Each component keeps its own licence file inside this package:
+Where each component's licence text is in this package:
 
 - Omo bridge (terminal bridge), MIT, Copyright (c) 2026 Omo Research. Source: https://github.com/omoresearch/omo-space
   (pinned commit in runtime/UPSTREAM.md; licence in runtime/LICENSE). It vendors:
-  - pyte 0.8.2, LGPL-3.0 (runtime/bridge/vendor/pyte-0.8.2.dist-info/LICENSE). Source: https://github.com/selectel/pyte
+  - pyte 0.8.2, LGPL-3.0 (runtime/bridge/vendor/pyte-0.8.2.dist-info/LICENSE; the GPL-3.0 text it refers to is in
+    licenses/GPL-3.0.txt). Source: https://github.com/selectel/pyte
     It is shipped as unmodified Python source files, so it can be replaced or changed in place.
   - wcwidth 0.8.3, MIT (runtime/bridge/vendor/wcwidth-0.8.3.dist-info/licenses/LICENSE). Source: https://github.com/jquast/wcwidth
   - websockets 17.1, BSD-3-Clause (runtime/bridge/vendor/websockets-17.1.dist-info/licenses/LICENSE). Source: https://github.com/python-websockets/websockets
@@ -119,9 +123,12 @@ Each component keeps its own licence file inside this package:
 - tmux, ISC and others (vendor/tmux/LICENSES/, download URL + sha256 in vendor/tmux/SOURCE.txt). Source: https://github.com/tmux/tmux
 - ws (WebSocket library for the room server), MIT (server/node_modules/ws/LICENSE). Source: https://github.com/websockets/ws
 - npm packages compiled into the app (Eclipse Theia, Monaco, React, three.js, xterm.js and their dependencies):
-  name, version, licence and the full licence text of each in THIRD-PARTY-NOTICES.md.
-- IDE extensions (plugins/): VS Code built-in extensions (MIT), ms-python, debugpy, pyright, js-debug
-  (MIT, from Open VSX); each folder keeps its own LICENSE file. Pinned URLs and sha256 in ide-extensions.lock.json.
+  name, version, licence and the full licence text of each in THIRD-PARTY-NOTICES.md. When a package ships no
+  licence file, THIRD-PARTY-NOTICES.md carries the standard text of its declared licence (from licenses/).
+- IDE extensions (plugins/): the VS Code built-in extensions (MIT; from the eclipse-theia/vscode-builtin-extensions
+  release on GitHub, which includes ms-vscode.js-debug and ms-vscode.vscode-js-profile-table), and ms-python.python,
+  ms-python.debugpy and ms-pyright.pyright (MIT; from Open VSX). Their licence files, and the MIT text for any
+  extension folder without one, are listed in THIRD-PARTY-NOTICES.md. Pinned URLs and sha256 in ide-extensions.lock.json.
 - Style kits and world packs (kits/): baked rooms made in Blender for Omo; props CC0 from Poly Haven
   (https://polyhaven.com/license) and ambientCG; generated world pieces made locally (Z-Image-Turbo Apache-2.0,
   TRELLIS.2 MIT weights). Per-pack notes in kits/worlds/*/LICENCES.md.
@@ -138,6 +145,23 @@ function writeLegal(dir, info = {}) {
     for (const f of LEGAL_FILES) fs.copyFileSync(path.join(REPO_ROOT, f), path.join(dir, f));
     fs.writeFileSync(path.join(dir, 'NOTICE.md'), noticeText(info));
 }
+
+/** licenses/: the standard licence texts the notices point to (pyte's LGPL-3.0 needs the GPL-3.0 text next to it). */
+function writeStdLicences(stage) {
+    const dest = path.join(stage, 'licenses');
+    fs.mkdirSync(dest, { recursive: true });
+    for (const f of Object.values(SPDX_TEXT)) fs.copyFileSync(path.join(STD_LICENCES, f), path.join(dest, f));
+}
+
+/** The standard text for an SPDX expression's licences (EPL/GPL-CPE packages point to LICENSE-EPL instead). */
+function stdTextFor(expr) {
+    const ids = String(expr || '').replace(/[()]/g, ' ').split(/\s+(?:AND|OR|WITH)\s+|\s+/).filter(Boolean);
+    const known = ids.filter(id => SPDX_TEXT[id]);
+    if (!known.length) return undefined;
+    return known.map(id => `${id}:\n\n${fs.readFileSync(path.join(STD_LICENCES, SPDX_TEXT[id]), 'utf8').trim()}`).join('\n\n');
+}
+const isEpl = expr => /EPL-2\.0/.test(String(expr || ''));
+const authorOf = pj => (typeof pj.author === 'string' ? pj.author : pj.author && pj.author.name) || '';
 
 /**
  * THIRD-PARTY-NOTICES.md: every production npm package (webpack compiles them into browser-app/lib), with its
@@ -157,10 +181,31 @@ function writeNpmNotices(stage) {
             : Array.isArray(pj.licenses) ? pj.licenses.map(l => l.type || l).join(' OR ') : 'UNKNOWN';
         const file = fs.readdirSync(d).find(f => /^(licen[cs]e|copying|notice)(\.|-|$)/i.test(f) && fs.statSync(path.join(d, f)).isFile());
         const repo = typeof pj.repository === 'string' ? pj.repository : pj.repository && pj.repository.url || pj.homepage || '';
-        seen.set(key, { name: pj.name, version: pj.version, licence, repo, text: file ? fs.readFileSync(path.join(d, file), 'utf8').trim() : '' });
+        let text = file ? fs.readFileSync(path.join(d, file), 'utf8').trim() : '';
+        if (!text && !isEpl(licence)) {
+            const std = stdTextFor(licence);
+            if (std) text = `(No licence file in the npm package; standard text of its declared licence${authorOf(pj) ? `. Author: ${authorOf(pj)}` : ''}.)\n\n${std}`;
+        }
+        if (!text && isEpl(licence)) text = 'EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0: see LICENSE-EPL and LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION at the top of this package.';
+        seen.set(key, { name: pj.name, version: pj.version, licence, repo, text });
     }
+    // IDE extensions (plugins/): each extension's own licence file, or the standard text of its declared licence.
+    const pluginsDir = path.join(stage, 'plugins');
+    if (fs.existsSync(pluginsDir)) {
+        for (const id of fs.readdirSync(pluginsDir).sort()) {
+            const d = path.join(pluginsDir, id);
+            let pj; try { pj = JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8')); } catch { continue; }
+            const licence = typeof pj.license === 'string' ? pj.license : 'UNKNOWN';
+            const file = fs.readdirSync(d).find(f => /^(licen[cs]e|copying)(\.|-|$)/i.test(f) && fs.statSync(path.join(d, f)).isFile());
+            let text = file ? `See plugins/${id}/${file} (shipped in this package).` : '';
+            if (!text) { const std = stdTextFor(licence); if (std) text = `(No licence file in the extension; standard text of its declared licence${authorOf(pj) ? `. Author: ${authorOf(pj)}` : ''}${pj.publisher ? `, publisher ${pj.publisher}` : ''}.)\n\n${std}`; }
+            seen.set(`plugin:${id}@${pj.version}`, { name: `IDE extension ${id}`, version: pj.version || '', licence, repo: typeof pj.repository === 'string' ? pj.repository : pj.repository && pj.repository.url || '', text });
+        }
+    }
+    const noText = [...seen.values()].filter(p => !p.text).map(p => `${p.name}@${p.version} (${p.licence})`);
+    if (noText.length) throw new Error(`THIRD-PARTY-NOTICES: no licence text for ${noText.length} component(s): ${noText.slice(0, 20).join(', ')}. Add the standard text to packaging/licences and SPDX_TEXT.`);
     const rows = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
-    const out = [`# Third-party npm packages in Omo Spatial IDE\n\n${SOURCE_LINE}\n\n${rows.length} production npm packages are compiled into this app (browser-app/lib). Each entry gives its licence and, when the package ships one, the full licence text. Packages without their own licence file are under the licence named in their package.json.\n`];
+    const out = [`# Third-party components in Omo Spatial IDE\n\n${SOURCE_LINE}\n\n${rows.length} entries: the production npm packages compiled into this app (browser-app/lib) and the bundled IDE extensions (plugins/). Each entry gives its licence and its licence text (the package's own file, or the standard text of its declared licence when it ships none).\n`];
     out.push(rows.map(p => `- ${p.name} ${p.version}: ${p.licence}`).join('\n'));
     for (const p of rows) {
         out.push(`\n---\n\n## ${p.name} ${p.version}\n\nLicence: ${p.licence}${p.repo ? `\nSource: ${String(p.repo).replace(/^git\+/, '')}` : ''}\n`);
@@ -190,6 +235,11 @@ function stagePayload(stage, version, platformArch) {
     for (const rel of ['scripts/start.cjs', 'scripts/runtime-ide-plugins.cjs', 'scripts/doctor.cjs', 'scripts/prepare-ide.cjs', 'ide-extensions.lock.json', 'package.json', 'README.md', 'MAC-SETUP.md', 'SETUP.md']) {
         if (fs.existsSync(path.join(ROOT, rel))) copy(rel);
     }
+    // Licence fix: the package README starts with the credit, the licence and the plain Source line.
+    if (fs.existsSync(path.join(stage, 'README.md'))) {
+        const readme = fs.readFileSync(path.join(stage, 'README.md'), 'utf8');
+        fs.writeFileSync(path.join(stage, 'README.md'), `${SOURCE_LINE}\nBuilt on Eclipse Theia. Licence: EPL-2.0, see LICENSE-EPL and NOTICE.md.\n\n${readme}`);
+    }
     // r5: stamp the release version into the staged payload package.json files, so the running app can report
     // its real version (Help > Send feedback). Both layouts the backend may resolve __dirname against are
     // stamped: the payload root and browser-app/ (where the bundled backend's ../../package.json lands).
@@ -214,6 +264,7 @@ function stagePayload(stage, version, platformArch) {
     // Licence fix: LICENSE-EPL, the secondary licence, NOTICE.md (with the Source line) and the npm licence list at the
     // payload root, so the tarball, the AppImage (app/) and the .app (Resources/app) all carry them.
     writeLegal(stage, { version, platformArch });
+    writeStdLicences(stage);
     writeNpmNotices(stage);
     fs.mkdirSync(path.join(stage, 'demo-project'), { recursive: true });
     fs.writeFileSync(path.join(stage, 'demo-project', 'README.md'), '# Demo project\n\nOpen your own folder with `./omo --workspace /path/to/project`.\n');
@@ -280,7 +331,9 @@ ${SOURCE_LINE}
 
 /** t2:pkg: files the packaged app needs at run time. A missing one fails the build, not the user's first launch. */
 const PAYLOAD_REQUIRED = [
-    'LICENSE-EPL', 'LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION', 'NOTICE.md', 'THIRD-PARTY-NOTICES.md', 'INSTALL.txt',
+    'LICENSE-EPL', 'LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION', 'NOTICE.md', 'THIRD-PARTY-NOTICES.md', 'INSTALL.txt', 'licenses/GPL-3.0.txt',
+    'runtime/LICENSE', 'runtime/UPSTREAM.md', 'runtime/bridge/vendor/pyte-0.8.2.dist-info/LICENSE',
+    'runtime/bridge/vendor/wcwidth-0.8.3.dist-info/licenses/LICENSE', 'runtime/bridge/vendor/websockets-17.1.dist-info/licenses/LICENSE',
     'omo', 'omo-app', 'omo-room-server', 'scripts/start.cjs', 'scripts/desktop-launch.cjs', 'scripts/runtime-ide-plugins.cjs', 'ide-extensions.lock.json',
     'browser-app/lib/backend/main.js', 'browser-app/lib/frontend/index.html', 'browser-app/src-gen/backend/main.js',
     'runtime/omo_spatial_host.py', 'runtime/prompt_env.py', 'runtime/desk_commands.py', 'runtime/claude_status_hook.py', 'runtime/claude_with_status.sh', 'runtime/claude_session.sh', 'runtime/dsh_web_launch.py',
@@ -498,4 +551,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { parseArgs, infoPlist, fixMacHelpers, verifyMachO, PAYLOAD_REQUIRED, KITS_REQUIRED, writeLegal, noticeText, writeNpmNotices, SOURCE_LINE, LEGAL_FILES };
+module.exports = { parseArgs, infoPlist, fixMacHelpers, verifyMachO, PAYLOAD_REQUIRED, KITS_REQUIRED, writeLegal, writeStdLicences, stdTextFor, noticeText, writeNpmNotices, SOURCE_LINE, LEGAL_FILES };

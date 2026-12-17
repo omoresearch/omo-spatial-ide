@@ -26,6 +26,10 @@ on:
       - 'omo/scripts/release-smoke.cjs'
       - 'omo/scripts/check-licence-files.cjs'
       - 'omo/packaging/**'
+      - 'omo/runtime/UPSTREAM.md'
+      - 'LICENSE-EPL'
+      - 'LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION'
+      - 'NOTICE.md'
       - '.github/workflows/omo-macos-release.yml'
 
 permissions:
@@ -180,10 +184,16 @@ jobs:
       - name: Zip the .app (keeps symlinks, metadata and any signature) with the licence files at the top of the zip
         if: runner.os == 'macOS'
         run: |
+          # ONE top-level folder (not ending in .app) holding the app and the licence files: a zip with several top-level
+          # entries makes Archive Utility wrap them in a folder named like the zip (".app"), which Finder shows as a broken app.
           ZIP="$DIST/Omo-Spatial-IDE-$OMO_PKG_VERSION-${{ matrix.platform }}.app.zip"
-          ditto -c -k --keepParent "$DIST/Omo Spatial IDE.app" "$ZIP"
+          TOP="$RUNNER_TEMP/appzip/Omo Spatial IDE $OMO_PKG_VERSION"
+          rm -rf "$RUNNER_TEMP/appzip" && mkdir -p "$TOP"
+          ditto "$DIST/Omo Spatial IDE.app" "$TOP/Omo Spatial IDE.app"
           R="$DIST/Omo Spatial IDE.app/Contents/Resources"
-          zip -qj "$ZIP" "$R/LICENSE-EPL" "$R/LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION" "$R/NOTICE.md"
+          cp "$R/LICENSE-EPL" "$R/LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION" "$R/NOTICE.md" "$TOP/"
+          ditto -c -k --keepParent "$TOP" "$ZIP"
+          rm -rf "$RUNNER_TEMP/appzip"
       - name: Write the final .sha256 files (after any signing)
         working-directory: ${{ runner.temp }}/omo-dist
         run: |
@@ -295,7 +305,7 @@ jobs:
       - name: Check the licence files in all 8 packages before upload (dmg via 7-Zip on Linux)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends squashfs-tools 7zip || sudo apt-get install -y --no-install-recommends squashfs-tools p7zip-full
+          sudo apt-get install -y --no-install-recommends squashfs-tools 7zip
           node src/omo/scripts/check-licence-files.cjs dist/*.tar.gz dist/*.dmg dist/*.app.zip dist/*.AppImage
       - name: Attach to the release
         env:

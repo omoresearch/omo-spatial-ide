@@ -11,7 +11,9 @@
  *   - in the app payload also INSTALL.txt with that Source line and THIRD-PARTY-NOTICES.md,
  * in these places:
  *   .tar.gz      <root>/ (payload)
- *   .app.zip     top level of the zip AND Omo Spatial IDE.app/Contents/Resources/ AND .../Resources/app/ (payload)
+ *   .app.zip     ONE top folder "Omo Spatial IDE <v>/" (not *.app) holding the files AND <top>/Omo Spatial IDE.app/Contents/
+ *                Resources/ AND .../Resources/app/ (payload). Several top-level entries fail: Archive Utility would wrap
+ *                them in a folder named like the zip (ends in .app), which Finder shows as a broken app.
  *   .dmg         top level of the volume AND the .app as above   (macOS: hdiutil; elsewhere: 7z/7zz if installed)
  *   .AppImage    squashfs root AND app/ (payload)                (needs unsquashfs)
  * Unknown package types are an error, never a silent pass. The last stdout line is a JSON summary.
@@ -25,6 +27,9 @@ const { spawnSync } = require('node:child_process');
 const SOURCE_LINE = 'Source: https://github.com/omoresearch/omo-spatial-ide';
 const REPO_EPL = path.resolve(__dirname, '..', '..', 'LICENSE-EPL');
 const APP = 'Omo Spatial IDE.app';
+/** Licence files of bundled third-party code that NOTICE.md points to (each must exist in the payload). */
+const PAYLOAD_LICENCES = ['runtime/LICENSE', 'runtime/UPSTREAM.md', 'runtime/bridge/vendor/pyte-0.8.2.dist-info/LICENSE',
+    'runtime/bridge/vendor/wcwidth-0.8.3.dist-info/licenses/LICENSE', 'runtime/bridge/vendor/websockets-17.1.dist-info/licenses/LICENSE'];
 
 function eplText() {
     if (fs.existsSync(REPO_EPL)) return fs.readFileSync(REPO_EPL);
@@ -90,7 +95,8 @@ function appImageReader(file) {
     if (!has('unsquashfs')) throw new Error('AppImage check needs unsquashfs (squashfs-tools)');
     const off = String(appImageOffset(file));
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omo-licchk-'));
-    const want = ['LICENSE-EPL', 'NOTICE.md', 'app/LICENSE-EPL', 'app/NOTICE.md', 'app/INSTALL.txt', 'app/THIRD-PARTY-NOTICES.md', 'app/runtime/LICENSE'];
+    const legal = ['LICENSE-EPL', 'LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION', 'NOTICE.md'];
+    const want = [...legal, ...[...legal, 'INSTALL.txt', 'README.md', 'THIRD-PARTY-NOTICES.md', 'licenses/GPL-3.0.txt', ...PAYLOAD_LICENCES].map(f => `app/${f}`)];
     const l = run('unsquashfs', ['-o', off, '-l', '-d', '', file]);
     if (l.status !== 0) throw new Error(`unsquashfs -l failed: ${l.stderr}`);
     const names = String(l.stdout).split('\n').map(s => s.trim()).filter(s => s.startsWith('/')).map(s => s.slice(1)).filter(Boolean);
@@ -102,14 +108,19 @@ function dmgReader(file) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omo-licchk-'));
     if (process.platform === 'darwin' && has('hdiutil')) {
         const mnt = path.join(tmp, 'mnt'); fs.mkdirSync(mnt);
-        const a = run('hdiutil', ['attach', file, '-readonly', '-nobrowse', '-noautoopen', '-mountpoint', mnt]);
-        if (a.status !== 0) throw new Error(`hdiutil attach failed: ${a.stderr}`);
+        let a;
+        for (let i = 0; i < 4; i++) { // hosted runners hit hdiutil exit 16 ("Resource busy") now and then
+            a = run('hdiutil', ['attach', file, '-readonly', '-nobrowse', '-noautoopen', '-mountpoint', mnt]);
+            if (a.status === 0) break;
+            spawnSync('sleep', [String(3 * (i + 1))]);
+        }
+        if (a.status !== 0) throw new Error(`hdiutil attach failed 4 times: ${a.stderr}`);
         return dirReader(mnt, () => { run('hdiutil', ['detach', mnt, '-quiet', '-force']); fs.rmSync(tmp, { recursive: true, force: true }); });
     }
     const z = ['7zz', '7z'].find(has);
     if (!z) throw new Error('dmg check needs macOS hdiutil, or 7z/7zz');
     const x = run(z, ['x', '-y', `-o${path.join(tmp, 'x')}`, file, '-xr!*.glb', '-xr!*.exr', '-xr!*.png', '-xr!node_modules', '-xr!plugins', '-xr!kits']);
-    if (x.status !== 0 && x.status !== 2) throw new Error(`${z} x failed (${x.status}): ${String(x.stderr).slice(0, 400)}`);
+    if (x.status !== 0) throw new Error(`${z} x failed (${x.status}): ${String(x.stderr).slice(0, 400)}`);
     // 7z puts the HFS+ volume in a folder named after the volume.
     const top = fs.readdirSync(path.join(tmp, 'x')).find(n => fs.existsSync(path.join(tmp, 'x', n, APP))) || '';
     return dirReader(path.join(tmp, 'x', top), () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -121,7 +132,12 @@ function layout(file, names) {
         const root = names.length ? names[0].split('/')[0] : '';
         return { kind: 'tar', reader: tarReader, legal: [root], payload: [root] };
     }
-    if (/\.app\.zip$/.test(base)) return { kind: 'app.zip', legal: ['', `${APP}/Contents/Resources`], payload: [`${APP}/Contents/Resources/app`] };
+    if (/\.app\.zip$/.test(base)) {
+        const tops = [...new Set(names.map(n => n.split('/')[0]).filter(t => t && t !== '__MACOSX'))];
+        const top = tops.length === 1 ? tops[0] : undefined;
+        if (!top || /\.app$/.test(top)) return { kind: 'app.zip', error: `the zip must hold ONE top folder that does not end in .app (found: ${tops.slice(0, 5).join(', ') || 'none'})` };
+        return { kind: 'app.zip', legal: [top, `${top}/${APP}/Contents/Resources`], payload: [`${top}/${APP}/Contents/Resources/app`] };
+    }
     if (/\.dmg$/.test(base)) return { kind: 'dmg', legal: ['', `${APP}/Contents/Resources`], payload: [`${APP}/Contents/Resources/app`] };
     if (/\.AppImage$/.test(base)) return { kind: 'AppImage', legal: [''], payload: ['app'] };
     return undefined;
@@ -141,6 +157,7 @@ function checkPackage(file) {
     }
     try {
         const lay = layout(file, reader.names);
+        if (lay.error) return { file: base, kind, ok: false, problems: [lay.error] };
         const set = new Set(reader.names);
         const j = (dir, f) => (dir ? `${dir}/${f}` : f);
         const need = (dir, f, test) => {
@@ -164,14 +181,18 @@ function checkPackage(file) {
             return undefined;
         };
         const sourceOk = buf => (buf.toString('utf8').includes(SOURCE_LINE) ? undefined : `no "${SOURCE_LINE}" line`);
+        const gplCpe = buf => (/GNU GENERAL PUBLIC LICENSE/.test(buf.toString('utf8', 0, 400)) ? undefined : 'not the GPL-2.0 text');
         for (const dir of new Set([...lay.legal, ...lay.payload])) {
             need(dir, 'LICENSE-EPL', eplOk);
+            need(dir, 'LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION', gplCpe);
             need(dir, 'NOTICE.md', noticeOk);
         }
         for (const dir of lay.payload) {
             need(dir, 'INSTALL.txt', sourceOk);
+            need(dir, 'README.md', sourceOk);
             need(dir, 'THIRD-PARTY-NOTICES.md', buf => (buf.toString('utf8').includes('@theia/core') ? undefined : 'does not list @theia/core'));
-            need(dir, 'runtime/LICENSE');
+            for (const f of PAYLOAD_LICENCES) need(dir, f);
+            need(dir, 'licenses/GPL-3.0.txt', buf => (/GNU GENERAL PUBLIC LICENSE\s+Version 3/.test(buf.toString('utf8', 0, 200)) ? undefined : 'not the GPL-3.0 text'));
         }
         return { file: base, kind, ok: problems.length === 0, problems };
     } finally {

@@ -61,9 +61,14 @@ function fakeLegal(dir) {
 /** A payload folder as package-release.cjs stages it (legal files + INSTALL.txt + npm notices + the bridge licence). */
 function fakePayload(dir) {
     fakeLegal(dir);
-    fs.mkdirSync(path.join(dir, 'runtime'), { recursive: true });
-    fs.writeFileSync(path.join(dir, 'runtime', 'LICENSE'), 'MIT License\n');
+    pkg.writeStdLicences(dir);
+    for (const rel of ['runtime/LICENSE', 'runtime/UPSTREAM.md', 'runtime/bridge/vendor/pyte-0.8.2.dist-info/LICENSE',
+        'runtime/bridge/vendor/wcwidth-0.8.3.dist-info/licenses/LICENSE', 'runtime/bridge/vendor/websockets-17.1.dist-info/licenses/LICENSE']) {
+        fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+        fs.writeFileSync(path.join(dir, rel), 'licence\n');
+    }
     fs.writeFileSync(path.join(dir, 'INSTALL.txt'), `${SOURCE_LINE}\n`);
+    fs.writeFileSync(path.join(dir, 'README.md'), `${SOURCE_LINE}\n`);
     fs.writeFileSync(path.join(dir, 'THIRD-PARTY-NOTICES.md'), '- @theia/core 1.77.0: EPL-2.0\n');
 }
 
@@ -101,18 +106,47 @@ test('check-licence-files: a NOTICE.md without the Source line, or a wrong EPL t
     assert.equal(ok.status, 0, 'the same tree with intact files passes, so the two failures above came from the edits: ' + ok.stdout);
 });
 
-test('check-licence-files: an .app.zip needs the files in Contents/Resources AND at the zip top level', { skip: !spawnSync('zip', ['-v']).stdout }, () => {
+test('check-licence-files: an .app.zip needs ONE top folder (not *.app) with the files, plus Contents/Resources', { skip: !spawnSync('zip', ['-v']).stdout }, () => {
     const d = tmp();
-    const res = path.join(d, 'Omo Spatial IDE.app', 'Contents', 'Resources');
+    const top = path.join(d, 'Omo Spatial IDE 9.9.9');
+    const res = path.join(top, 'Omo Spatial IDE.app', 'Contents', 'Resources');
     fs.mkdirSync(path.join(res, 'app'), { recursive: true });
     fakeLegal(res); fakePayload(path.join(res, 'app'));
-    sh('zip', ['-qr', 'inner-only.app.zip', 'Omo Spatial IDE.app'], d);
+    sh('zip', ['-qr', 'inner-only.app.zip', 'Omo Spatial IDE 9.9.9'], d);
     const r = check(path.join(d, 'inner-only.app.zip'));
-    assert.notEqual(r.status, 0, 'files only inside the bundle are not visible at the top of the archive');
-    fakeLegal(path.join(d, 'top'));
-    sh('zip', ['-qj', path.join(d, 'inner-only.app.zip'), path.join(d, 'top', 'LICENSE-EPL'), path.join(d, 'top', 'NOTICE.md')], d);
-    const ok = check(path.join(d, 'inner-only.app.zip'));
+    assert.notEqual(r.status, 0, 'files only inside the bundle are not visible when the zip is opened');
+    assert.match(r.stdout, /Omo Spatial IDE 9\.9\.9\/LICENSE-EPL/);
+    fakeLegal(top);
+    sh('zip', ['-qr', 'good.app.zip', 'Omo Spatial IDE 9.9.9'], d);
+    const ok = check(path.join(d, 'good.app.zip'));
     assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+
+    // Reviewer's blocker: the app and the licence files side by side at the zip root make Archive Utility unpack into
+    // a wrapper folder named "<zip>.app", which Finder shows as a broken app. The check must refuse that layout.
+    const flat = path.join(d, 'flat'); fs.mkdirSync(flat);
+    fs.cpSync(path.join(top, 'Omo Spatial IDE.app'), path.join(flat, 'Omo Spatial IDE.app'), { recursive: true });
+    fakeLegal(flat);
+    sh('zip', ['-qr', path.join(d, 'flat.app.zip'), 'Omo Spatial IDE.app', 'LICENSE-EPL', 'NOTICE.md', 'LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION'], flat);
+    const f = check(path.join(d, 'flat.app.zip'));
+    assert.notEqual(f.status, 0); assert.match(f.stdout, /ONE top folder/);
+    // and a zip whose only top folder is the .app itself is refused too (no visible licence files)
+    sh('zip', ['-qr', path.join(d, 'apponly.app.zip'), 'Omo Spatial IDE.app'], flat);
+    assert.notEqual(check(path.join(d, 'apponly.app.zip')).status, 0);
+});
+
+test('pyte is LGPL-3.0, so the GPL-3.0 text ships too; every third-party component gets a licence text', () => {
+    const d = tmp();
+    pkg.writeStdLicences(d);
+    assert.match(fs.readFileSync(path.join(d, 'licenses', 'GPL-3.0.txt'), 'utf8'), /GNU GENERAL PUBLIC LICENSE\s+Version 3/);
+    assert.match(pkg.stdTextFor('(OFL-1.1 AND MIT)'), /SIL OPEN FONT LICENSE[\s\S]*MIT License/i);
+    assert.match(pkg.stdTextFor('BSD-3-Clause'), /Redistribution and use in source and binary forms/);
+    assert.equal(pkg.stdTextFor('EPL-2.0'), undefined, 'EPL packages point to LICENSE-EPL instead');
+    const src = fs.readFileSync(path.join(OMO, 'scripts', 'package-release.cjs'), 'utf8');
+    assert.match(src, /no licence text for \$\{noText\.length\} component/, 'a component without any licence text fails the package');
+    assert.ok(pkg.PAYLOAD_REQUIRED.includes('licenses/GPL-3.0.txt'));
+    assert.ok(pkg.PAYLOAD_REQUIRED.includes('runtime/bridge/vendor/pyte-0.8.2.dist-info/LICENSE'));
+    const upstream = fs.readFileSync(path.join(OMO, 'runtime', 'UPSTREAM.md'), 'utf8');
+    assert.doesNotMatch(upstream, /\/home\//, 'the shipped UPSTREAM.md names the public repo, not a local path');
 });
 
 test('check-licence-files: an unknown package type is an error, not a silent pass', () => {
@@ -129,4 +163,6 @@ test('the release workflow checks the licence files of every package before uplo
     assert.match(attach, /check-licence-files\.cjs/, 'attach job re-checks all 8 packages before the release upload');
     assert.ok(attach.indexOf('check-licence-files.cjs') < attach.indexOf('gh release upload'));
     assert.doesNotMatch(pkgJob, /version="\$\(node -p 'require\("\.\/package\.json"\)\.version'\)"/, 'the .app.zip no longer takes package.json 0.1.0');
+    assert.match(pkgJob, /TOP="\$RUNNER_TEMP\/appzip\/Omo Spatial IDE \$OMO_PKG_VERSION"/, '.app.zip holds one top folder named for the version');
+    assert.match(wf, /- 'LICENSE-EPL'/, 'a change to the licence text re-runs the package workflow');
 });

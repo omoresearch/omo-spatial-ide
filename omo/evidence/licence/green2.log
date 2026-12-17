@@ -1,0 +1,17 @@
+✔ writeLegal puts the EPL-2.0 text, NOTICE.md and the source link into a package folder (4.921795ms)
+✔ INSTALL.txt (the plain readme at the top of every package) carries the Source line and points at the licence files (0.384299ms)
+✔ the .app, the dmg and the AppImage carry the files at their top level too (0.20104ms)
+✔ check-licence-files: a tarball WITHOUT the files fails (the v0.14.0 layout), one with them passes (67.605912ms)
+✔ check-licence-files: a NOTICE.md without the Source line, or a wrong EPL text, fails (128.610061ms)
+✔ check-licence-files: an .app.zip needs ONE top folder (not *.app) with the files, plus Contents/Resources (134.789975ms)
+✔ pyte is LGPL-3.0, so the GPL-3.0 text ships too; every third-party component gets a licence text (0.917579ms)
+✔ check-licence-files: an unknown package type is an error, not a silent pass (15.653414ms)
+✔ the release workflow checks the licence files of every package before upload, and names the .app.zip with the release version (0.29337ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 395.035443
