@@ -1,0 +1,35 @@
+{
+  "name": "omo-room",
+  "displayName": "Omo Room",
+  "description": "Your project's 3D room as a view inside VS Code: desks mirror your real terminals; click a desk to jump to it.",
+  "version": "0.0.1",
+  "publisher": "omoresearch",
+  "license": "MIT",
+  "private": true,
+  "engines": { "vscode": "^1.93.0" },
+  "categories": ["Other"],
+  "main": "./out/extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "commands": [
+      { "command": "omo.room.open", "title": "Omo: Open Room", "icon": "$(globe)" },
+      { "command": "omo.room.newDesk", "title": "Omo: New Desk (terminal)" }
+    ],
+    "keybindings": [
+      { "command": "omo.room.open", "key": "ctrl+alt+r", "mac": "cmd+alt+r" }
+    ],
+    "menus": {
+      "editor/title": [ { "command": "omo.room.open", "group": "navigation" } ]
+    },
+    "configuration": {
+      "title": "Omo Room",
+      "properties": {
+        "omo.room.kitsPath": { "type": "string", "default": "", "description": "Folder with the Omo style kits (skyline-penthouse, modules, worlds). Empty = the simple room with no baked assets." },
+        "omo.room.openOnStartup": { "type": "boolean", "default": false, "description": "Open the room beside the editor when a folder opens." }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}
