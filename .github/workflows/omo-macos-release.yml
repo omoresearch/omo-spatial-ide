@@ -24,6 +24,7 @@ on:
     paths:
       - 'omo/scripts/package-release.cjs'
       - 'omo/scripts/release-smoke.cjs'
+      - 'omo/scripts/check-licence-files.cjs'
       - 'omo/packaging/**'
       - '.github/workflows/omo-macos-release.yml'
 
@@ -156,8 +157,11 @@ jobs:
           if [ -n "$VER" ] && [ "$VER" != "$TAG" ]; then
             node scripts/package-release.cjs "$DIST" --formats "${{ matrix.formats }}" --version "$VER"
           else
+            VER="$(node -p 'require("./package.json").version')"
             node scripts/package-release.cjs "$DIST" --formats "${{ matrix.formats }}"
           fi
+          # The .app.zip step names its file with the same version as the other packages (v0.14.0 shipped 0.1.0 zips).
+          echo "OMO_PKG_VERSION=$VER" >> "$GITHUB_ENV"
 
       - name: Code-sign and notarize the macOS app and dmg
         if: runner.os == 'macOS' && env.HAS_MACOS_SIGNING == 'true' && github.event_name != 'pull_request'
@@ -173,11 +177,13 @@ jobs:
         if: runner.os == 'macOS' && !(env.HAS_MACOS_SIGNING == 'true' && github.event_name != 'pull_request')
         run: echo "::notice::macOS signing and notarization skipped (signing secrets not set, or a pull request). The ${{ matrix.platform }} app is unsigned."
 
-      - name: Zip the .app (keeps symlinks, metadata and any signature)
+      - name: Zip the .app (keeps symlinks, metadata and any signature) with the licence files at the top of the zip
         if: runner.os == 'macOS'
         run: |
-          version="$(node -p 'require("./package.json").version')"
-          ditto -c -k --keepParent "$DIST/Omo Spatial IDE.app" "$DIST/Omo-Spatial-IDE-$version-${{ matrix.platform }}.app.zip"
+          ZIP="$DIST/Omo-Spatial-IDE-$OMO_PKG_VERSION-${{ matrix.platform }}.app.zip"
+          ditto -c -k --keepParent "$DIST/Omo Spatial IDE.app" "$ZIP"
+          R="$DIST/Omo Spatial IDE.app/Contents/Resources"
+          zip -qj "$ZIP" "$R/LICENSE-EPL" "$R/LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION" "$R/NOTICE.md"
       - name: Write the final .sha256 files (after any signing)
         working-directory: ${{ runner.temp }}/omo-dist
         run: |
@@ -189,6 +195,13 @@ jobs:
           done
           sum -c ./*.sha256
           ls -la
+      - name: Check the licence files in every package (LICENSE-EPL, NOTICE.md, Source line), fail if any is missing
+        shell: bash
+        run: |
+          shopt -s nullglob
+          pk=("$DIST"/*.tar.gz "$DIST"/*.dmg "$DIST"/*.app.zip "$DIST"/*.AppImage)
+          if [ "$RUNNER_OS" = Linux ] && ! command -v unsquashfs >/dev/null; then sudo apt-get install -y --no-install-recommends squashfs-tools; fi
+          node scripts/check-licence-files.cjs "${pk[@]}"
 
       - name: Find Chrome
         run: |
@@ -256,6 +269,14 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            LICENSE-EPL
+            omo/scripts/check-licence-files.cjs
+          sparse-checkout-cone-mode: false
+          path: src
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           pattern: omo-spatial-ide-*
@@ -271,6 +292,11 @@ jobs:
             test -f "$f.sha256" || { echo "missing checksum: $f.sha256"; exit 1; }
           done
           sha256sum -c ./*.sha256
+      - name: Check the licence files in all 8 packages before upload (dmg via 7-Zip on Linux)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends squashfs-tools 7zip || sudo apt-get install -y --no-install-recommends squashfs-tools p7zip-full
+          node src/omo/scripts/check-licence-files.cjs dist/*.tar.gz dist/*.dmg dist/*.app.zip dist/*.AppImage
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
