@@ -4,7 +4,7 @@ Five AI personas used the frozen look1 build (#26 + bundled Python, 73dadb40) fo
 A solo developer, B agent-at-desk power user, C brand-new developer (first 60 s), D world walker, E Mac-feel tester. Raw logs: kit/run/<persona>/bugs.jsonl, verdict.md.
 
 74 issues: blocker 3 (fixed 3), annoying 48 (fixed 20, partly 2), polish 23 (fixed 2).
-By immersion: breaks 11 (fixed 11), hurts 48 (fixed 13), none 15 (fixed 1). "list" = left for later, unchanged from look1.
+By immersion: breaks 11 (fixed 10), hurts 48 (fixed 13), none 15 (fixed 1). "list" = left for later, unchanged from look1.
 Several entries are the same bug seen by two or three personas (Code review symlink x4, sit-down focus x3).
 
 All five verdicts: Esc reaches vi/Claude, agents resume after a restart (one or two clicks), far desks answer a click. Desks reachable: fixed for C, D, E; "mostly/partly" for A and B (every desk is reachable and a monitor click walks you there, but on foot the back-row desks are a zig-zag; still on the list). All five would keep using it (E: "yes, but grudgingly", mostly keys landing in the wrong place after a mode switch, the main target of these fixes).
@@ -79,7 +79,7 @@ All five verdicts: Esc reaches vi/Claude, agents resume after a restart (one or 
 | annoying | breaks | e | Esc does not leave the web wall address field; WASD then types into the URL (focus trap) | 92fa7ef |
 | polish | hurts | e | Web wall panel jumps up ~26px after a page loads (Go + Page volume row appear), so clicking where the address bar was hits a console row | list |
 | annoying | hurts | e | Web wall disconnects after ~1 min (Screenshot timed out after 3000 ms) while I walk away; panel stays on screen covering the bottom third while walkin | list |
-| annoying | breaks | e | G (bring panels back) leaves the world as a 605x25px sliver: World tab is filled by the 2D HUD/web-wall controls and the 3D view is pushed below the f | 00c9b7d |
+| annoying | breaks | e | G (bring panels back) leaves the world as a 605x25px sliver: World tab is filled by the 2D HUD/web-wall controls and the 3D view is pushed below the f | list (00c9b7d reverted after review: it broke the typed-command undo) |
 | annoying | hurts | e | Seated Claude panel waiting on an edit approval is invisible once you stand: bell says No agent news yet | list |
 | annoying | hurts | e | Esc does not close the Agents (bell) popover; neither does clicking the world | 93827a2 |
 | annoying | hurts | e | Code view (Review project changes) fails: Error: runtime data directory must not be a symlink; stuck on Reading project Git status… | 5482ffa |
