@@ -1,0 +1,17 @@
+PASS Seated (first open): a code editor is in front, not the World — {"current":"notes.py","editorShown":true}
+PASS Seated (after reload): a code editor is in front, not the World — {"current":"notes.py","editorShown":true}
+PASS Ctrl+P opens Go to File
+PASS Ctrl+Shift+P opens the Command Palette
+PASS Ctrl+B toggles the sidebar — before true after false
+PASS Ctrl+B brings the sidebar back
+PASS Ctrl+J toggles the panel — before true after false
+PASS Ctrl+Shift+E shows the Explorer
+PASS Ctrl+Shift+F opens Search
+PASS Ctrl+Shift+G opens Source Control
+PASS Ctrl+` puts the keys in the terminal
+PASS Ctrl+, opens Settings
+PASS Editor colours are VS Code Dark Modern (#1f1f1f) — editor.background #1f1f1f
+PASS No "World" tab among the open files while seated — tabs ["notes.py","Settings","README.md","User","Workspace"]
+PASS Stand up stays one click away (status bar)
+PASS No page errors
+vscode-feel: 16/16 PASS

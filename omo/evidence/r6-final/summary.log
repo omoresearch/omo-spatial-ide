@@ -1,0 +1,13 @@
+== ide-home 2026-12-18T14:53:02+11:00 load 4.55 6.73 7.09
+   ide-home exit=0 pass=30 fail=0
+== r5 2026-12-18T14:53:32+11:00 load 5.37 6.69 7.07
+   r5 exit=0 pass=13 fail=0
+== r4 2026-12-18T14:56:28+11:00 load 3.91 5.78 6.67
+   r4 exit=0 pass=17 fail=0
+== onboarding 2026-12-18T14:57:20+11:00 load 4.82 5.81 6.64
+   onboarding exit=0 pass=26 fail=0
+== desktop-real 2026-12-18T14:57:46+11:00 load 5.44 5.88 6.64
+   desktop-real exit=2 pass=0 fail=0
+== ci-e2e 2026-12-18T14:57:46+11:00 load 5.44 5.88 6.64
+   ci-e2e exit=0 pass=108 fail=0
+done 2026-12-18T15:05:59+11:00
