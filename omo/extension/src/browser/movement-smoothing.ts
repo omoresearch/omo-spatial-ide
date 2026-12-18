@@ -66,7 +66,9 @@ const SETTLE_DISTANCE = 0.0005, SETTLE_ANGLE = 0.0002;
 
 export class PoseSmoother {
     private current?: PlayerPose;
-    constructor(private readonly times: SmoothingTimes = DEFAULT_SMOOTHING) {}
+    constructor(private times: SmoothingTimes = DEFAULT_SMOOTHING) {}
+    /** look-dev: switch the follow times (a calmer camera in the hall); undefined restores the defaults. */
+    setTimes(times: SmoothingTimes | undefined): void { this.times = times ?? DEFAULT_SMOOTHING; }
     /** Jump to a pose (teleport, reset, layout change). */
     snap(pose: PlayerPose): PlayerPose { this.current = { ...pose }; return this.current; }
     /** Advance toward the target pose by `seconds`. Returns the pose to draw. */

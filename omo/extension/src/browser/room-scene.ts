@@ -36,6 +36,9 @@ import { BEAM_CHEST_HEIGHT, POINT_MAX_REACH, pointerBeams, sharedPoint } from '.
 import type { SharedPoint } from '../common/shared-pointer';
 import { PRESENCE_COLOUR_HEX } from '../common/presence-protocol'; // promise:share
 import { SkylineKitLoader, buildKitStation } from './world-scene-skyline-baked'; // sky:merge M1
+import { OfficeKitLoader } from './world-scene-office-baked'; // office-proof
+import { HallKitLoader } from './world-scene-hall-baked'; // look-dev
+import { qualityTier, QualitySettings } from './world-quality'; // look-dev
 import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGroupPlaces, kitArrival, styleKit } from '../common/world-style-kits'; // sky:merge M1; arrange-kit-furniture
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
 import { dressingBlocks, dressRoom, roomDressing } from './world-scene-dressing'; // beauty r2 (5): set-dressed rooms
@@ -157,23 +160,21 @@ interface ScreenSurface {
 }
 const SURFACE_W = 1024, SURFACE_H = 576;
 /**
- * world-ui (g) — the idle desk monitor: a calm card with the desk name in large type (legible from the spawn,
- * ~2 m away), its tabs and one call to action (Click to start <first tab>); the crosshair hint hides on a monitor.
+ * office-next (Kaviru) — the idle desk monitor: a clean dark screen (desk name + tabs flavour, small), never the
+ * old READY / Click-to-start card. Live desks paint their real terminal frame instead; this only shows before a
+ * desk is opened.
  */
 function paintIdleCard(c: CanvasRenderingContext2D, card: { name: string; tabs: string; start?: string }, status?: string): void {
-    const g = c.createLinearGradient(0, 0, 0, SURFACE_H); g.addColorStop(0, '#13212b'); g.addColorStop(1, '#0a1218');
+    const g = c.createLinearGradient(0, 0, 0, SURFACE_H); g.addColorStop(0, '#10161a'); g.addColorStop(1, '#0a0d0f');
     c.fillStyle = g; c.fillRect(0, 0, SURFACE_W, SURFACE_H);
     const font = (w: number, px: number): string => `${w} ${px}px Inter, "Segoe UI", system-ui, sans-serif`;
     c.textAlign = 'left'; c.textBaseline = 'alphabetic';
-    c.fillStyle = '#7fd1b4'; c.beginPath(); c.arc(72, 96, 10, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#9fb4b2'; c.font = font(600, 30); c.fillText('READY', 98, 107);
-    c.fillStyle = '#f2f6f5'; c.font = font(700, 92); c.fillText(card.name, 56, 268, SURFACE_W - 112);
-    c.fillStyle = '#a9bcba'; c.font = font(500, 44); c.fillText(card.tabs, 58, 344, SURFACE_W - 116);
-    c.fillStyle = 'rgba(127,209,180,.35)'; c.fillRect(56, 404, 120, 4);
-    // world-ui r4/6: one call to action (the crosshair hint hides on a monitor); a real status sits small above it.
-    const note = status && !/click to use/i.test(status) ? status : '';
-    if (note) { c.fillStyle = '#6f8584'; c.font = font(500, 30); c.fillText(note.slice(0, 48), 58, 456, SURFACE_W - 116); }
-    c.fillStyle = '#7fd1b4'; c.font = font(600, 40); c.fillText(`Click to start ${card.start || 'Shell'}  →`.slice(0, 44), 58, 512, SURFACE_W - 116);
+    c.fillStyle = '#d7e0da'; c.font = font(600, 46); c.fillText(card.name, 56, 120, SURFACE_W - 112);
+    c.fillStyle = '#8fa39b'; c.font = font(400, 30); c.fillText(card.tabs, 56, 176, SURFACE_W - 116);
+    c.fillStyle = 'rgba(127,209,180,.28)'; c.fillRect(56, 214, 120, 3);
+    const note = status && !/click to use|click to start/i.test(status) ? status : '';
+    if (note) { c.fillStyle = '#6f8584'; c.font = font(400, 26); c.fillText(note.slice(0, 64), 56, 270, SURFACE_W - 116); }
+    c.fillStyle = '#5f7268'; c.font = font(400, 24); c.fillText('click to open', 56, SURFACE_H - 48);
 }
 /**
  * The station theme's back-wall orb (globe + ring), v1 room coordinates. Data-driven so a lane that moves
@@ -186,6 +187,9 @@ const KIT_CUT = 2.3, KIT_WALL_CUT = 0.9, KIT_OVERVIEW_TILT = 0.8;
 const ORB: OrbSpot = { x: -2.9, y: 2.2, z: -4.2, ringZ: -4.1, scale: 0.62 }; // w2:polish — clear of the web wall
 /** Cap fill-rate cost on HiDPI screens. The room is mostly flat colour, so 1.5x is visually equal. */
 const MAX_PIXEL_RATIO = 1.5;
+/** look-dev — the hall's calmer first-person camera: a narrower lens (less edge stretch) and a softer follow. */
+const CALM_FOV = 58;
+const CALM_SMOOTHING = { move: 0.085, look: 0.06 };
 /**
  * Dynamic resolution while the view moves. Frame cost on slow machines scales with canvas pixels, so
  * when sustained motion misses the frame budget the drawing buffer steps down (never below 0.75x CSS px)
@@ -876,12 +880,19 @@ export class RoomScene {
         if (this.skyFx) {
             this.skyFx.setBloom(kit ? (overview ? kit.render.overviewBloom : kit.render.bloom) : { strength: 0.3, radius: 0.4, threshold: 1.8 });
             this.renderer.toneMappingExposure = kit && shell ? kit.render.exposure : LIGHT_RIG.skyline.exposure;
-            this.renderer.toneMapping = kit && shell ? THREE.ACESFilmicToneMapping : LIGHT_RIG.toneMapping;
-            this.skyFx.setAO(!(kit && shell)); // beauty r3 (1): screen-space AO for runtime worlds; the baked kit has its own AO
+            this.renderer.toneMapping = kit && shell ? (kit.hall ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping) : LIGHT_RIG.toneMapping; // look-dev: the hall grades with AgX (soft highlight roll-off on the light strips)
+            this.skyFx.setBloomEnabled(!(kit?.hall && shell) || this.quality().bloom); // look-dev: the low tier drops the bloom pass
+            this.skyFx.setAO(!(kit && shell) || (!!kit?.hall && this.quality().tier === 'high')); // beauty r3 (1): screen-space AO for runtime worlds; the baked kit has its own AO. look-dev: the hall's instanced desks have no lightmap, so the high tier adds GTAO contact shadows
             this.renderer.domElement.dataset.ao = this.skyFx.aoOn ? 'gtao' : 'baked';
         }
+        { const hallOn = !!(kit?.hall && shell); // look-dev: tier pixel cap + calm camera only inside the hall
+            if (hallOn !== this.hallActive) { this.hallActive = hallOn; this.applyScale(this.scaleStep); this.smoother.setTimes(hallOn ? CALM_SMOOTHING : undefined); if (this.navigation === 'walk') { this.camera.fov = hallOn ? CALM_FOV : 65; this.camera.updateProjectionMatrix(); } }
+            this.renderer.domElement.dataset.quality = hallOn ? this.quality().tier : ''; }
         this.invalidate();
     }
+    /** look-dev — the session's quality tier (GPU-picked, `omo.quality` overrides). */
+    private quality(): QualitySettings { return qualityTier(this.renderer?.getContext()); }
+    private hallActive = false; // look-dev
     /** sky:merge M1 — the loaded baked shell of `kit`, or undefined while it loads / when its assets are missing (starts the load once). */
     private kitShell(kit: StyleKit): { root: THREE.Group; env: THREE.Texture } | undefined {
         const ready = this.kitShells.get(kit.id);
@@ -889,10 +900,11 @@ export class RoomScene {
         if (!this.kitLoaders.has(kit.id)) {
             const loader = new SkylineKitLoader(this.renderer, kit);
             this.kitLoaders.set(kit.id, loader);
-            loader.shell().then(loaded => {
+            const load = kit.hall ? new HallKitLoader(this.renderer, kit).shell() : kit.officeScales ? new OfficeKitLoader(this.renderer, kit).shell() : loader.shell(); /* look-dev: the PBR hall */ // office-next: Office-format bake (JPG lightmaps), same shell contract
+            load.then(loaded => {
                 if (this.disposed) return;
                 this.kitShells.set(kit.id, { root: loaded.root, env: loaded.env });
-                this.renderer.domElement.dataset.styleKitTriangles = String(loaded.triangles); this.renderer.domElement.dataset.styleKitMs = String(loaded.ms);
+                this.renderer.domElement.dataset.styleKitTriangles = String(loaded.triangles); this.renderer.domElement.dataset.styleKitMs = String(loaded.ms); if ('instances' in loaded) this.renderer.domElement.dataset.hallInstances = String((loaded as { instances: number }).instances); /* look-dev */
                 if (this.world && activeKit(this.world)?.id === kit.id) this.applyWorld(this.world);
             }, error => {
                 // No kits/ installed (or a broken file): keep the procedural skyline for this session.
@@ -1296,7 +1308,7 @@ export class RoomScene {
         if (changed && this.renderer) this.renderer.shadowMap.needsUpdate = true;
     }
     setNavigation(mode: 'walk' | 'overview'): void {
-        this.navigation = mode; this.camera.fov = mode === 'walk' ? 65 : 38; this.camera.updateProjectionMatrix();
+        this.navigation = mode; this.camera.fov = mode === 'walk' ? (this.hallActive ? CALM_FOV : 65) : 38; this.camera.updateProjectionMatrix(); // look-dev: calmer FOV in the hall
         this.walker?.setEnabled(mode === 'walk' && !this.contextLost); // agent-devs: no keys to a lost view
         this.cutRooms(); this.applyKitView(); // w3:render — rooms: full walls when walking, low cutaway walls in the overview; world-ui (3) kit cut-away + bloom
         if (this.world) { this.applyScaleView(); this.parkCheck.x = NaN; this.walked(this.walker?.pose ?? PLAYER_HOME); } // w3:render — overview: parked screens resume
@@ -1700,7 +1712,7 @@ export class RoomScene {
     }
     /** Device pixel ratio for the drawing buffer: capped, then scaled by the dynamic-resolution step. */
     private pixelRatio(): number {
-        const base = Math.min(window.devicePixelRatio || 1, MAX_PIXEL_RATIO);
+        const base = Math.min(window.devicePixelRatio || 1, this.hallActive ? this.quality().maxPixelRatio : MAX_PIXEL_RATIO); // look-dev: the tier caps the hall's pixel ratio
         return Math.max(Math.min(base, MIN_PIXEL_RATIO), base * SCALE_STEPS[this.scaleStep]);
     }
     /**

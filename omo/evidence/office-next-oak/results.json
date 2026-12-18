@@ -1,0 +1,108 @@
+{
+ "checks": [
+  {
+   "name": "office kit assets are served",
+   "pass": true
+  },
+  {
+   "name": "office kits are lazy: none fetched for the default world",
+   "pass": true,
+   "detail": []
+  },
+  {
+   "name": "the world store key exists",
+   "pass": true,
+   "detail": "omo.world.v2:file:///home/harry/.hermes/cache/scratch/omo-officeproof-nsFLJ0/officeproof"
+  },
+  {
+   "name": "the office-oak template instantiates",
+   "pass": true,
+   "detail": "5 entities"
+  },
+  {
+   "name": "the office-oak kit draws the world",
+   "pass": true,
+   "detail": "office-oak"
+  },
+  {
+   "name": "all 4 desks stand on kit anchors",
+   "pass": true,
+   "detail": [
+    "terminal",
+    "terminal-2",
+    "desk-3",
+    "desk-4"
+   ]
+  },
+  {
+   "name": "walking moves the player (6.9 m in 3 s)",
+   "pass": true,
+   "detail": {
+    "p0": [
+     -7.6,
+     3.8,
+     -0.88
+    ],
+    "p1": [
+     -1.43,
+     0.67,
+     -0.88
+    ]
+   }
+  },
+  {
+   "name": "fps idle >= 30 (61)",
+   "pass": true,
+   "detail": 61
+  },
+  {
+   "name": "fps while walking >= 30 (59)",
+   "pass": true,
+   "detail": 59
+  },
+  {
+   "name": "desk 1 monitor is on screen from its seat",
+   "pass": true,
+   "detail": {
+    "x": 720.0000000000007,
+    "y": 827.1439623625072,
+    "visible": true
+   }
+  },
+  {
+   "name": "typed echo shows on desk 1's physical monitor (office-proof-6315)",
+   "pass": true,
+   "detail": [
+    "officeproof:~/.../scratch/omo-officeproof-nsFLJ0/officeproof$ echo office-proof-",
+    "6315                                                                            ",
+    "office-proof-6315                                                               ",
+    "officeproof:~/.../scratch/omo-officeproof-nsFLJ0/officeproof$                   "
+   ]
+  },
+  {
+   "name": "no page errors",
+   "pass": true,
+   "detail": []
+  }
+ ],
+ "failed": 0,
+ "results": {
+  "kitLoadWallMs": 2063,
+  "kitLoadMs": 623,
+  "triangles": 82899,
+  "loadWallMs": 2063,
+  "kitStations": [
+   "terminal",
+   "terminal-2",
+   "desk-3",
+   "desk-4"
+  ],
+  "fpsIdle": 61,
+  "fpsWalk": 59,
+  "walkedM": 6.918511400583221,
+  "marker": "office-proof-6315",
+  "typedOnMonitor": true,
+  "frames": 219,
+  "videoSeconds": 28.433
+ }
+}
