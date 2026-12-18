@@ -182,3 +182,14 @@ test('the release workflow checks the licence files of every package before uplo
     assert.match(pkgJob, /TOP="\$RUNNER_TEMP\/appzip\/Omo Spatial IDE \$OMO_PKG_VERSION"/, '.app.zip holds one top folder named for the version');
     assert.match(wf, /- 'LICENSE-EPL'/, 'a change to the licence text re-runs the package workflow');
 });
+
+test('check-licence-files: 7-Zip exit 2 is accepted only for the dmg Applications link', () => {
+    // CI regression (omo-v0.14.1 attach job, Ubuntu 22.04 7-Zip 21.07): the drag-to-install link failed every dmg.
+    const { onlyApplicationsLink } = require(path.join(OMO, 'scripts', 'check-licence-files.cjs'));
+    const link = 'ERROR: Dangerous link path was ignored : Omo Spatial IDE/Applications : /Applications';
+    assert.equal(onlyApplicationsLink(2, `x\n${link}\nSub items Errors: 1\n`), true);
+    assert.equal(onlyApplicationsLink(2, `${link}\nERROR: Data Error : Omo Spatial IDE/NOTICE.md\n`), false, 'any other error still fails');
+    assert.equal(onlyApplicationsLink(2, 'ERROR: Dangerous link path was ignored : Omo Spatial IDE/evil : /etc'), false, 'other links still fail');
+    assert.equal(onlyApplicationsLink(2, 'Sub items Errors: 1'), false, 'exit 2 with no error line fails');
+    assert.equal(onlyApplicationsLink(1, link), false, 'only exit 2');
+});

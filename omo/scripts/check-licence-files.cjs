@@ -106,6 +106,15 @@ function appImageReader(file) {
     const d = dirReader(path.join(tmp, 'x'), () => fs.rmSync(tmp, { recursive: true, force: true }));
     return { names, read: d.read, close: d.close }; // existence from the full squashfs listing, not the partial extract
 }
+/**
+ * 7-Zip 21.x (Ubuntu 22.04's `7zip`) exits 2 on the dmg's drag-to-install `Applications -> /Applications` link:
+ * "Dangerous link path was ignored". That link is meant to be there; accept exit 2 only when it is the sole error.
+ */
+function onlyApplicationsLink(status, out) {
+    if (status !== 2) return false;
+    const errs = String(out).split('\n').filter(l => /^ERROR:/.test(l.trim()));
+    return errs.length > 0 && errs.every(l => /^ERROR: Dangerous link path was ignored : [^:]*\/Applications : \/Applications\s*$/.test(l.trim()));
+}
 function dmgReader(file) {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'omo-licchk-'));
     if (process.platform === 'darwin' && has('hdiutil')) {
@@ -122,7 +131,9 @@ function dmgReader(file) {
     const z = ['7zz', '7z'].find(has);
     if (!z) throw new Error('dmg check needs macOS hdiutil, or 7z/7zz');
     const x = run(z, ['x', '-y', `-o${path.join(tmp, 'x')}`, file, '-xr!*.glb', '-xr!*.exr', '-xr!*.png', '-xr!node_modules', '-xr!plugins', '-xr!kits']);
-    if (x.status !== 0) throw new Error(`${z} x failed (${x.status}): ${String(x.stderr).slice(0, 400)}`);
+    if (x.status !== 0 && !onlyApplicationsLink(x.status, `${x.stdout}\n${x.stderr}`)) {
+        throw new Error(`${z} x failed (${x.status}): ${String(x.stderr).slice(0, 400)}`);
+    }
     // 7z puts the HFS+ volume in a folder named after the volume.
     const top = fs.readdirSync(path.join(tmp, 'x')).find(n => fs.existsSync(path.join(tmp, 'x', n, APP))) || '';
     return dirReader(path.join(tmp, 'x', top), () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -227,4 +238,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { checkPackage, checkTree, appImageOffset, SOURCE_LINE };
+module.exports = { checkPackage, checkTree, appImageOffset, onlyApplicationsLink, SOURCE_LINE };
