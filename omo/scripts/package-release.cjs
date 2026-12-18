@@ -195,6 +195,7 @@ const PAYLOAD_REQUIRED = [
 /** mac-kits: kit files a release package must carry when OMO_REQUIRE_KITS=1. */
 const KITS_REQUIRED = ['kits/skyline-penthouse/room.glb', 'kits/skyline-penthouse/props.json', 'style-kits.lock.json', ...['library', 'lounge', 'studio'].flatMap(m => [`kits/modules/${m}/room.glb`, `kits/modules/${m}/module.json`])]; // space:rooms C — HQ floors need the room modules
 const OFFICE_KITS_REQUIRED = ['office-dusk', 'office-lantern', 'office-oak'].flatMap(k => [`kits/${k}/office.glb`, `kits/${k}/office-kit.json`]); // office-next: the bundled Omo Office kits (lazy: served only when that world is picked)
+const HALL_KIT_REQUIRED = ['office.glb', 'desk_proto.glb', 'hall-kit.json', 'probe.exr', 'instances.json'].map(f => `kits/office-hall/${f}`); // look1: the bright hall kit (Kaviru's chosen look)
 function verifyPayload(stage) {
     const missing = PAYLOAD_REQUIRED.filter(rel => !fs.existsSync(path.join(stage, rel)));
     if (missing.length) throw new Error(`Package payload incomplete: ${missing.join(', ')}`);
@@ -206,6 +207,8 @@ function verifyPayload(stage) {
     if (process.env.OMO_REQUIRE_KITS === '1') {
         const kitMissing = KITS_REQUIRED.filter(rel => !fs.existsSync(path.join(stage, rel)));
         const officeMissing = OFFICE_KITS_REQUIRED.filter(rel => !fs.existsSync(path.join(stage, rel)));
+        const hallMissing = HALL_KIT_REQUIRED.filter(rel => !fs.existsSync(path.join(stage, rel)));
+        if (hallMissing.length) throw new Error(`Package payload has no bright hall kit (OMO_REQUIRE_KITS=1): ${hallMissing.join(', ')}`);
         if (officeMissing.length) throw new Error(`Package payload has no bundled office kits (OMO_REQUIRE_KITS=1): ${officeMissing.join(', ')}`);
         if (kitMissing.length) throw new Error(`Package payload has no style kits (OMO_REQUIRE_KITS=1): ${kitMissing.join(', ')}`);
     }
@@ -456,4 +459,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { parseArgs, infoPlist, fixMacHelpers, verifyMachO, PAYLOAD_REQUIRED, KITS_REQUIRED, LICENCE_FILES, writeLicenceFiles };
+module.exports = { parseArgs, infoPlist, fixMacHelpers, verifyMachO, PAYLOAD_REQUIRED, KITS_REQUIRED, HALL_KIT_REQUIRED, LICENCE_FILES, writeLicenceFiles };
