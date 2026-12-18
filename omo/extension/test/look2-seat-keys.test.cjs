@@ -23,3 +23,12 @@ test('sitting down while attached to a desk monitor detaches it first (the desk 
     assert.match(hook, /focusMode\.controls\?\.attached/);
     assert.match(hook, /detach\(\)|exit\(\)/);
 });
+
+// persona E: "Ctrl+K > Open starter world: Bright hall while seated opens the World Builder preview invisibly behind the
+// IDE" — the 19-change preview and its Apply button were behind the workbench, so the command looked like it did nothing.
+test('opening a starter world while seated stands you up, so the preview and Apply are in front', () => {
+    const w = src('omo-world-widget.tsx');
+    const fn = w.slice(w.indexOf('private openStarterWorld'), w.indexOf('private closePalette'));
+    assert.match(fn, /seat\.seated/);
+    assert.match(fn, /seat\.stand\(/);
+});

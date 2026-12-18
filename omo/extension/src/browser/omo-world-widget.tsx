@@ -608,6 +608,7 @@ export class OmoWorldWidget extends ReactWidget {
         const world = starterTemplateWorld(templateId);
         if (!world) { this.error = 'That starter world could not be loaded.'; this.update(); return; }
         if (this.worldView !== 'world') this.closeWorkspacePanels();
+        if (this.seat.seated) this.seat.stand(false); // look2 (persona E): the preview + Apply must be in front, not behind the IDE
         this.proposeNewWorld(world, `the starter world “${world.name}”`, `Starter world “${world.name}”`);
     };
     private closePalette = (): void => { this.paletteOpen = false; this.update(); if (this.paletteFromEditor) { const el = this.paletteReturnFocus; this.paletteFromEditor = false; this.paletteReturnFocus = null; if (el?.isConnected) { el.focus({ preventScroll: true }); return; } } if (!this.sheet) this.refocusWorld(); };

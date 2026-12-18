@@ -1607,7 +1607,7 @@ export class RoomScene {
                     const to = { ...p0, x: center.x + (p0.x - center.x) * k, z: center.z + (p0.z - center.z) * k };
                     if (this.walker.canWalkTo(to) && this.walker.walkTo(to, 1100)) { this.renderer.domElement.dataset.clickWalk = id; this.options.onMessage('Walking to the screen. Click it again to use it.'); return; }
                     // r3 quit reason 3: a far web wall with no straight walk still answers: its address box opens (no click on the page).
-                    this.options.onSelect('web'); this.options.onMessage('Web wall: type an address in the box above. Walk up to the wall to click the page.'); return;
+                    this.options.onSelect('web'); this.options.onMessage('Web wall: type an address in the address box. Walk up to the wall to click the page.'); return;
                 }
                 this.options.onMessage(kind === 'review-screen' ? 'Walk closer to the code screen, or press Ctrl+K and choose Code.' : `${this.deskTitle(id)} is too far away. Walk closer.`);return;}
             if ((modifiers?.ctrlKey || modifiers?.metaKey) && kind === 'station' && hit.object === screen) {
