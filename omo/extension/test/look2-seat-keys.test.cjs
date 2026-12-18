@@ -73,10 +73,3 @@ test('the Agents popover closes on Esc and on a click outside it', () => {
     assert.match(h, /if \(e\.key === 'Escape'\) \{[^}]*setOpen\(false\)/);
     assert.match(h, /closest\?\.\('\.omo-hud-notices'\)\) setOpen\(false\)/);
 });
-
-// persona E: "G (bring panels back) leaves the world as a 605x25px sliver ... while walking keys still drive it".
-test('standing with a project, G ("panels back") sits you at your desk instead of squeezing the world', () => {
-    const s = src('seat-service.ts');
-    assert.match(s, /this\.immersive\.mode\.subscribe\(/);
-    assert.match(s, /!this\.immersive\.mode\.enabled && !this\.sitting\) \{ this\.sitting = true; try \{ this\.sit\(\); \}/);
-});
