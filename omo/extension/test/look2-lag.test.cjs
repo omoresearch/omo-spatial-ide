@@ -47,30 +47,32 @@ test('a style kit is warmed through the REAL pipeline once it is applied (four q
     assert.match(apply, /this\.applyKitView\(\);[\s\S]*this\.warmKit\(id\)/, 'after the view state (AgX, kit env) is applied');
 });
 
-// Intel MacBook, Long Animation Frames + a muted A/B: starting the audio device (room tone) froze the page ~1 s — on the
-// first key of every session, or later mid-walk when deferred. It now starts only for a real sound (a build chime).
-test('keys and clicks never start the audio device; the first real sound (a chime) does', () => {
-    const { WorldMagicSound, START_ON_SOUND_ONLY } = require('../lib/browser/world-magic-sound.js');
+// Intel MacBook, Long Animation Frames + a muted A/B: the first W of every session froze ~950 ms — starting the audio
+// device for the room tone (AudioContext). Muted: no freeze. The device now starts only after input has been quiet.
+test('the audio device never starts while keys/clicks keep coming; it starts after input is quiet (and never in the event)', () => {
+    const { WorldMagicSound, QUIET_MS } = require('../lib/browser/world-magic-sound.js');
     const { worldMagicSettings } = require('../lib/browser/world-magic-settings.js');
-    assert.equal(START_ON_SOUND_ONLY, true);
-    const old = { window: global.window, setTimeout: global.setTimeout };
-    const listeners = {}; let built = 0, timers = 0;
+    assert.ok(QUIET_MS >= 2000);
+    const old = { window: global.window, setTimeout: global.setTimeout, clearTimeout: global.clearTimeout };
+    const listeners = {}; let built = 0; let timers = []; let id = 0;
     class AC { constructor() { built++; this.state = 'running'; this.sampleRate = 48000; this.currentTime = 0; this.destination = {}; }
-        createGain() { return { gain: { value: 0, setTargetAtTime() {}, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} }; } createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; }
+        createGain() { return { gain: { value: 0, setTargetAtTime() {} }, connect() {} }; } createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; }
         createBufferSource() { return { connect() {}, start() {} }; } createBiquadFilter() { return { frequency: {}, Q: {}, connect() {} }; }
-        createOscillator() { return { frequency: { value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, start() {}, stop() {} }; } resume() { return Promise.resolve(); } close() { return Promise.resolve(); } }
+        createOscillator() { return { frequency: { value: 0 }, connect() {}, start() {}, stop() {} }; } resume() { return Promise.resolve(); } close() { return Promise.resolve(); } }
     global.window = { AudioContext: AC, addEventListener: (n, fn) => { listeners[n] = fn; }, removeEventListener() {} };
-    global.setTimeout = () => { timers++; return 0; };
+    global.setTimeout = (fn, ms) => { const t = { id: ++id, fn, ms }; timers.push(t); return t.id; };
+    global.clearTimeout = tid => { timers = timers.filter(t => t.id !== tid); };
     try {
         Object.assign(worldMagicSettings, { enabled: true, muted: false, volume: 0.5 });
         const s = new WorldMagicSound(true);
-        for (let i = 0; i < 20; i++) { listeners.keydown({}); listeners.pointerdown({}); }
-        assert.equal(built, 0, 'walking and clicking never start the device');
-        assert.equal(timers, 0, 'and schedule nothing that would start it mid-walk');
-        s.chime('create');
-        assert.equal(built, 1, 'a real sound starts it');
+        listeners.keydown({}); listeners.keydown({}); listeners.pointerdown({});
+        assert.equal(built, 0, 'nothing started inside input events');
+        assert.equal(timers.length, 1, 'one pending quiet start, re-armed by each input');
+        assert.equal(timers[0].ms, QUIET_MS);
+        timers.shift().fn();
+        assert.equal(built, 1, 'started once input was quiet');
         s.dispose();
-    } finally { global.window = old.window; global.setTimeout = old.setTimeout; }
+    } finally { global.window = old.window; global.setTimeout = old.setTimeout; global.clearTimeout = old.clearTimeout; }
 });
 
 // Intel MacBook, instrumented draw(): the FIRST STEP of every walk froze 942 ms in applyScale — a still view had sharpened
