@@ -17,7 +17,7 @@ import { STYLE_KITS } from './world-style-kits'; // sky:merge M1
 export type WorldTemplateId =
     | 'solo-builder' | 'classic-pair' | 'agent-lab' | 'research-library' | 'startup-war-room'
     | 'review-studio' | 'jungle-expedition' | 'space-station' | 'minimal-terminal-nook'
-    | 'open-campus' | 'mission-control-xl' | 'nyc-skyscraper' | 'office-dusk' | 'office-lantern' | 'office-oak'; // w3:admin; sky:render; office-proof; office-next
+    | 'open-campus' | 'mission-control-xl' | 'nyc-skyscraper' | 'office-dusk' | 'office-lantern' | 'office-oak' | 'office-hall'; // w3:admin; sky:render; office-proof; office-next; look-dev
 
 export interface WorldTemplate {
     id: WorldTemplateId;
@@ -214,6 +214,12 @@ const RAW_TEMPLATES: Array<Omit<WorldTemplate, 'summary'>> = [
         label: 'Oak Tide studio',
         description: 'Harry\'s Blender-baked oak-tide studio at night (18x10 m): four shell desks back to back, a meeting table, and an east web wall.',
         world: officeTemplateWorld('office-oak', 'Oak Tide studio')
+    },
+    {
+        id: 'office-hall', // look-dev (Kaviru): the reference-quality bright hall
+        label: 'Bright hall',
+        description: 'A bright open office floor at reference quality: baked linear lights, 140 desks, in-world signs. Six working shell desks by the web wall.',
+        world: officeTemplateWorld('office-hall', 'Bright hall')
     },
     {
         id: 'jungle-expedition',

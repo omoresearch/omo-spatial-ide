@@ -62,6 +62,8 @@ export class SkylineFx {
         this.composer.setSize(el.clientWidth || el.width, el.clientHeight || el.height);
     }
     render(): void { this.composer.render(); }
+    /** look-dev — the low quality tier drops the bloom pass entirely (not just strength 0). */
+    setBloomEnabled(on: boolean): void { this.bloom.enabled = on; }
     /** beauty r3 (1) — AO on (runtime-built worlds) or off (a baked kit shell already has its AO). */
     setAO(on: boolean): void { this.ao.enabled = on; }
     get aoOn(): boolean { return this.ao.enabled; }

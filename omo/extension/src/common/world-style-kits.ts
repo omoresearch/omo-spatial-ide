@@ -15,7 +15,7 @@
 import type { DecorKind, Transform, WorldEntity, WorldSpec } from './world-model';
 import type { RoomTheme } from './room-state';
 
-export type StyleKitId = 'skyline-penthouse' | 'office-dusk' | 'office-lantern' | 'office-oak'; // office-next: Omo Office worlds folded in as kits
+export type StyleKitId = 'skyline-penthouse' | 'office-dusk' | 'office-lantern' | 'office-oak' | 'office-hall'; // office-next: Omo Office worlds folded in as kits; look-dev: the bright hall
 export type PropCategory = 'plant' | 'seat' | 'table' | 'lamp' | 'shelf' | 'art' | 'storage';
 
 export interface StyleKitProp {
@@ -99,7 +99,18 @@ export interface StyleKit {
     render: { exposure: number; bloom: { strength: number; radius: number; threshold: number }; overviewBloom: { strength: number; radius: number; threshold: number }; eye: number };
     /** office-proof: an Omo Office world (web-packed GLB + JPG lightmaps, no EXR/AO/probe). Lightmap group -> radiance scale from its web.json. */
     officeScales?: Readonly<Record<string, number>>;
+    /** look-dev: a PBR hall bake (light-only lightmaps under real materials, baked probe, an instanced desk field, in-world signs). */
+    hall?: HallKitSpec;
 }
+
+/** look-dev (Kaviru, xQc reference) — the bright hall's extras on top of the Office-format bake. World metres. */
+export interface HallKitSpec {
+    /** Instanced desk prototype (desk + chair + monitor), drawn once per transform with InstancedMesh. */
+    instances: string;
+    /** In-world signs (the reference uses signs, not a HUD): text on a panel at a wall/column face. */
+    signs: readonly HallSign[];
+}
+export interface HallSign { text: string; sub?: string; x: number; y: number; z: number; rotation: number; width: number; height: number; tone: 'navy' | 'bronze' | 'white' }
 
 const P = (id: string, label: string, category: PropCategory, words: string[], hx: number, hz: number, fallback: DecorKind, scale?: number): StyleKitProp =>
     ({ id, label, category, words, half: { x: hx, z: hz }, fallback, ...(scale !== undefined ? { scale } : {}) });
@@ -290,6 +301,55 @@ export const STYLE_KITS: readonly StyleKit[] = [{
         props: KIT_PROPS,
         render: { exposure: 1, bloom: { strength: 0.18, radius: 0.35, threshold: 3 }, overviewBloom: { strength: 0.12, radius: 0.3, threshold: 3 }, eye: 1.6 },
         officeScales: { arch: 31.5156, own: 2.2285, floor: 0.8848, cc0: 36.9375, sky: 8.5 }
+    },
+    // look-dev (Kaviru, xQc reference): one bright open office floor, 36x40 m, baked in Blender/Cycles (light-only
+    // lightmaps, so the IDE draws real PBR materials under the baked light, plus a baked reflection probe).
+    // 140 desks: 134 are one instanced prototype (InstancedMesh, 1 draw call per material), 6 are working desks
+    // (first row west of the aisle) on kit anchors with live terminals. Linear ceiling lights, in-world signs.
+    // Office space (x east 0..36, y north 0..40) -> world (x = ox - 18, z = 20 - oy). Built by scripts/hall-kit-build.
+    {
+        id: 'office-hall',
+        label: 'Bright hall (look-dev)',
+        description: 'A bright open office floor at reference quality: baked linear lights, PBR materials, 140 desks (134 instanced), in-world signs; six working shell desks by the web wall.',
+        theme: 'skyline',
+        shell: { width: 36, depth: 40, ceiling: 4.2 },
+        glass: ['north'],
+        offset: { x: -18, z: 20 },
+        desks: [
+            { x: -2.3, z: 13.9, rotation: 0 }, { x: -2.3, z: 13.1, rotation: Math.PI },
+            { x: -4.1, z: 13.9, rotation: 0 }, { x: -4.1, z: 13.1, rotation: Math.PI },
+            { x: -5.9, z: 13.9, rotation: 0 }, { x: -5.9, z: 13.1, rotation: Math.PI }
+        ],
+        webWall: { transform: { x: -17.865, z: 13.5, rotation: Math.PI / 2 }, width: 3.2, height: 1.8, elevation: 0.65 },
+        spawn: { x: 0, z: 18.4, yaw: 0, pitch: -0.04 },
+        arrival: { x: 0, z: 18.4, yaw: 0, pitch: -0.04 },
+        dais: { x: 0, z: -16, width: 7, depth: 4.4, height: 0 },
+        deskScreen: { y: 1.048, z: -0.178, width: 0.6, height: 0.3375 },
+        // Desk clusters (back-to-back rows of 7 each side of the aisle), columns, the lounge sofas and the kitchenette counter.
+        blocks: [
+            ...[13.5, 9.1, 4.7, 0.3, -4.1].flatMap(z => [{ x: -7.7, z, hx: 6.22, hz: 0.8 }, { x: 7.7, z, hx: 6.22, hz: 0.8 }]),
+            { x: -1.75, z: 11.3, hx: 0.3, hz: 0.3 }, { x: 1.75, z: 11.3, hx: 0.3, hz: 0.3 }, { x: -1.75, z: 2.5, hx: 0.3, hz: 0.3 }, { x: 1.75, z: 2.5, hx: 0.3, hz: 0.3 },
+            { x: 0, z: -17.6, hx: 0.95, hz: 0.45 }, { x: 0, z: -14.4, hx: 0.95, hz: 0.45 }, { x: 0, z: -16, hx: 0.6, hz: 0.6 },
+            { x: -17.65, z: -12.5, hx: 0.36, hz: 2.5 }
+        ],
+        groups: [],
+        decorSlots: [{ x: -16, z: 17 }, { x: 16, z: 17 }],
+        decorProps: {},
+        props: KIT_PROPS,
+        render: { exposure: 0.78, bloom: { strength: 0.06, radius: 0.35, threshold: 3.2 }, overviewBloom: { strength: 0.06, radius: 0.3, threshold: 3 }, eye: 1.62 },
+        officeScales: { arch: 20.5, own: 7.5026, floor: 6.7812, cc0: 5.2617, sky: 3.0156 },
+        hall: {
+            instances: 'instances.json',
+            signs: [
+                { text: '03', sub: 'OPEN FLOOR', x: -1.75, y: 1.95, z: 11.61, rotation: 0, width: 0.5, height: 0.62, tone: 'navy' },
+                { text: 'Desks 7-140', sub: 'quiet floor', x: 1.75, y: 1.95, z: 11.61, rotation: 0, width: 0.5, height: 0.62, tone: 'white' },
+                { text: 'B', sub: 'ROW B', x: -1.75, y: 1.95, z: 2.81, rotation: 0, width: 0.5, height: 0.62, tone: 'bronze' },
+                { text: 'B', sub: 'ROW B', x: 1.75, y: 1.95, z: 2.81, rotation: 0, width: 0.5, height: 0.62, tone: 'bronze' },
+                { text: 'Lounge  ·  Kitchenette 30 m', x: 0, y: 3.35, z: 15.2, rotation: 0, width: 2.4, height: 0.26, tone: 'white' },
+                { text: 'DESKS 1-6', sub: 'live terminals', x: -17.86, y: 2.95, z: 13.5, rotation: Math.PI / 2, width: 1.5, height: 0.42, tone: 'navy' },
+                { text: 'KITCHENETTE', x: -17.86, y: 2.4, z: -12.5, rotation: Math.PI / 2, width: 1.9, height: 0.32, tone: 'bronze' }
+            ]
+        }
     }
 ];
 

@@ -1,0 +1,173 @@
+{
+ "v014_skyline": {
+  "template": "nyc-skyscraper",
+  "root": "v0.14.0 tree (omo-v0.14.0)",
+  "tier": "auto",
+  "kitWallMs": 6570,
+  "styleKit": "skyline-penthouse",
+  "kitMs": 5063,
+  "triangles": 476726,
+  "instances": 0,
+  "kitBytes": 95513182,
+  "fpsIdle": 61,
+  "fpsWalk": 58,
+  "walkedM": 2.92,
+  "typed": true
+ },
+ "hall_high": {
+  "template": "office-hall",
+  "root": "look-dev tree",
+  "tier": "auto",
+  "kitWallMs": 2284,
+  "styleKit": "office-hall",
+  "kitMs": 751,
+  "triangles": 288673,
+  "quality": "high",
+  "instances": 134,
+  "kitBytes": 19738449,
+  "fpsIdle": 60,
+  "fpsWalk": 57,
+  "walkedM": 8.07,
+  "typed": true
+ },
+ "hall_high_checks": [
+  "template office-hall instantiates PASS",
+  "kit office-hall draws the world PASS",
+  "walking moves (8.07 m) PASS",
+  "desk 1 monitor on screen PASS",
+  "typed echo shows on desk 1's physical monitor PASS",
+  "no page errors PASS"
+ ],
+ "hall_medium": {
+  "template": "office-hall",
+  "root": "look-dev tree",
+  "tier": "medium",
+  "kitWallMs": 2542,
+  "styleKit": "office-hall",
+  "kitMs": 951,
+  "triangles": 288673,
+  "quality": "medium",
+  "instances": 134,
+  "kitBytes": 19875049,
+  "fpsIdle": 60,
+  "fpsWalk": 58,
+  "walkedM": 8.06,
+  "typed": true
+ },
+ "hall_low": {
+  "template": "office-hall",
+  "root": "look-dev tree",
+  "tier": "low",
+  "kitWallMs": 2540,
+  "styleKit": "office-hall",
+  "kitMs": 916,
+  "triangles": 164053,
+  "quality": "low",
+  "instances": 67,
+  "kitBytes": 19875049,
+  "fpsIdle": 61,
+  "fpsWalk": 60,
+  "walkedM": 8.05,
+  "typed": true
+ },
+ "hall_cpu4": {
+  "template": "office-hall",
+  "root": "look-dev tree",
+  "tier": "auto",
+  "kitWallMs": 2499,
+  "styleKit": "office-hall",
+  "kitMs": 979,
+  "triangles": 288673,
+  "quality": "high",
+  "instances": 134,
+  "kitBytes": 19875049,
+  "cpuThrottle": 4,
+  "fpsIdle": 61,
+  "fpsWalk": 58,
+  "walkedM": 7.8,
+  "typed": true
+ },
+ "v014_cpu4": {
+  "template": "nyc-skyscraper",
+  "root": "v0.14.0 tree (omo-v0.14.0)",
+  "tier": "auto",
+  "kitWallMs": 9154,
+  "styleKit": "skyline-penthouse",
+  "kitMs": 7111,
+  "triangles": 476726,
+  "instances": 0,
+  "kitBytes": 95513182,
+  "cpuThrottle": 4,
+  "fpsIdle": 59,
+  "fpsWalk": 57,
+  "walkedM": 2.92,
+  "typed": true
+ },
+ "startup_default_world_v014": {
+  "root": "v0.14.0 tree (omo-v0.14.0)",
+  "runs": [
+   {
+    "readyMs": 7466,
+    "usableMs": 7543,
+    "hall": 0,
+    "kitsBytes": 95513182
+   },
+   {
+    "readyMs": 7214,
+    "usableMs": 7340,
+    "hall": 0,
+    "kitsBytes": 95513182
+   },
+   {
+    "readyMs": 6986,
+    "usableMs": 7129,
+    "hall": 0,
+    "kitsBytes": 95513182
+   }
+  ],
+  "hall": {},
+  "median": {
+   "readyMs": 7214,
+   "usableMs": 7340
+  }
+ },
+ "startup_default_world_spike": {
+  "root": "look-dev tree",
+  "runs": [
+   {
+    "readyMs": 7482,
+    "usableMs": 7671,
+    "hall": 0,
+    "kitsBytes": 95513182
+   },
+   {
+    "readyMs": 8170,
+    "usableMs": 8308,
+    "hall": 0,
+    "kitsBytes": 95513182
+   },
+   {
+    "readyMs": 7585,
+    "usableMs": 7672,
+    "hall": 0,
+    "kitsBytes": 95513182
+   }
+  ],
+  "hall": {},
+  "median": {
+   "readyMs": 7585,
+   "usableMs": 7672
+  }
+ },
+ "bake": {
+  "blender": "4.5.14 LTS",
+  "gpu": "RTX 5060 Ti (OptiX)",
+  "samples": 128,
+  "lightmap_px": 2048,
+  "seconds": 44.2
+ },
+ "notes": [
+  "v014 desk-1 \"monitor on screen\" check fails in the v014 skyline kit from the scripted seat pose (monitor is visible=false at that seat); typing still lands (typed=true). Same script, not a product change.",
+  "fps on this PC (RTX 5060 Ti, Chrome gl-egl); the Intel MacBook could not run GPU Chrome remotely (GPU process exits when started over ssh/LaunchAgent) - not measured."
+ ]
+}
