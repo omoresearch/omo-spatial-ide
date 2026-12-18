@@ -66,3 +66,10 @@ test('closing Shape puts you back where you stood (same floor), not at the entra
     assert.match(s, /poseBefore\.current = nav === 'walk'/);
     assert.match(s, /sc\.standAt\(back\.pose\)/);
 });
+
+// persona E: "Esc does not close the Agents (bell) popover; neither does clicking the world".
+test('the Agents popover closes on Esc and on a click outside it', () => {
+    const h = src('hud-overlay.tsx');
+    assert.match(h, /if \(e\.key === 'Escape'\) \{[^}]*setOpen\(false\)/);
+    assert.match(h, /closest\?\.\('\.omo-hud-notices'\)\) setOpen\(false\)/);
+});
