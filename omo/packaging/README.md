@@ -18,7 +18,7 @@ CI: `.github/workflows/omo-macos-release.yml` (release matrix; attaches everythi
 - `omo-app.sh`: copied into each package as `./omo-app`. The .app executable
   (`Contents/MacOS/Omo Spatial IDE`) and the AppImage `AppRun` both exec it. It selects the bundled
   Node.js and runs `desktop-launch.cjs`.
-- `desktop-launch.cjs`: the shared desktop launcher. It checks tmux and Python 3.11+ (a dialog
+- `desktop-launch.cjs`: the shared desktop launcher. It checks tmux and Python 3.11+, falling back to the bundled vendor/tmux and vendor/python (a dialog
   shows the install command), reuses a running instance, picks a free port and remembers it, logs
   to a file (macOS: `~/Library/Logs/Omo/omo.log`), and opens a Chrome app window or the default
   browser. Foreground mode stops the server when the launcher or its parent is stopped, and

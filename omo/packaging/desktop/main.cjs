@@ -66,6 +66,8 @@ function startServer() {
         if (IS_MAC) env.PATH = `/opt/homebrew/bin:/usr/local/bin:${env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin'}:/Library/Frameworks/Python.framework/Versions/Current/bin`;
         const bundledTmux = path.join(payload, 'vendor', 'tmux', 'tmux');
         if (fs.existsSync(bundledTmux)) env.OMO_APP_BUNDLED_TMUX = bundledTmux;
+        const bundledPython = path.join(payload, 'vendor', 'python', 'bin', 'python3');   // look2: no Homebrew needed
+        if (fs.existsSync(bundledPython)) env.OMO_APP_BUNDLED_PYTHON = bundledPython;
         delete env.ELECTRON_RUN_AS_NODE;
         launcher = spawn(nodeBinary(), [launcherScript, '--foreground'], { env, cwd: payload, stdio: ['ignore', 'pipe', 'pipe'] });
         let settled = false;
