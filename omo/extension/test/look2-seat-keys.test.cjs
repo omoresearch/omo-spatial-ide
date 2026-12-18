@@ -59,12 +59,26 @@ test('bell "Go to desk" stands you in front of THAT desk in any world (placePose
     assert.ok(Math.hypot(p.x - d1.transform.x, p.z - d1.transform.z) < 2.5, `stand ${p.x},${p.z} is at Desk 1 (${d1.transform.x},${d1.transform.z})`);
 });
 
-// persona D: "Leaving Shape teleports you back to the hall arrival point (0,18.4), losing where you were" — walk mode
-// re-creates the scene, which arrives at the kit's entrance.
-test('closing Shape puts you back where you stood (same floor), not at the entrance', () => {
+// persona D: "Leaving Shape teleports you back to the hall arrival point" — walk mode re-creates the scene, which arrives at
+// the kit's entrance. Review fix: restore, re-apply only on a re-home jump, and stop for good once the person moves.
+test('closing Shape puts you back where you stood; a re-home is undone; once you walk you are never pulled back', () => {
+    const { restorePose } = require('../lib/browser/shape-store.js');
+    const back = { x: 4, z: 9, yaw: 1, pitch: 0 }, arrival = { x: 0, z: 18.4, yaw: 0, pitch: 0 };
+    let pose = { ...arrival }, stands = 0; const q = [];
+    const scene = { getPlayerPose: () => ({ ...pose }), standAt: p => { pose = { ...p }; stands++; } };
+    const run = () => { const f = q.shift(); f && f(); };
+    const cancel = restorePose(() => scene, back, fn => q.push(fn));
+    run(); assert.deepEqual([pose.x, pose.z], [4, 9], 'put back');
+    run(); assert.equal(stands, 1, 'no re-apply while standing still');
+    pose = { ...arrival }; run(); assert.deepEqual([pose.x, pose.z], [4, 9], 'a late re-home is undone'); assert.equal(stands, 2);
+    pose = { ...pose, z: pose.z - 0.5 }; run(); assert.equal(pose.z, 8.5, 'walking is never pulled back');
+    assert.equal(q.length, 0, 'stopped for good');
+    pose = { ...arrival }; run(); assert.equal(pose.z, 18.4);
+    cancel();
+    let p2 = { ...arrival }; const q2 = []; const c2 = restorePose(() => ({ getPlayerPose: () => p2, standAt: p => { p2 = p; } }), back, fn => q2.push(fn));
+    c2(); q2.shift()(); assert.equal(p2.z, 18.4, 'cancelled (Shape reopened / unmounted) does nothing');
     const s = src('shape-mode.tsx');
-    assert.match(s, /poseBefore\.current = nav === 'walk'/);
-    assert.match(s, /sc\.standAt\(back\.pose\)/);
+    assert.match(s, /React\.useEffect\(\(\) => \(\) => restoreCancel\.current\?\.\(\), \[\]\)/, 'cancelled on unmount');
 });
 
 // persona E: "Esc does not close the Agents (bell) popover; neither does clicking the world".

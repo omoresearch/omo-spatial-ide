@@ -37,3 +37,27 @@ if (typeof window !== 'undefined') {
         try { if (keyHandler(event)) { event.preventDefault(); event.stopImmediatePropagation(); } } catch { /* never break typing */ }
     }, true);
 }
+
+/**
+ * look2 (persona D; review fix): after Shape closes, put the person back where they stood. Walk mode re-creates the scene,
+ * which first stands you at the kit's arrival point, and a late kit load can re-home you once more. Each tick: a jump of
+ * more than 2 m since the last look is a re-home, so stand back there; any smaller change is the person walking or
+ * turning, so stop for good (never pull them back). Bounded (about 3 s) and cancellable (Shape reopened or unmounted).
+ */
+export interface PoseLike { x: number; z: number; yaw: number; pitch: number }
+export interface PoseScene { getPlayerPose(): PoseLike; standAt(p: PoseLike): void }
+export function restorePose(scene: () => PoseScene | undefined, back: PoseLike,
+    schedule: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms), tries = 15): () => void {
+    let done = false, last: PoseLike | undefined, n = 0;
+    const tick = (): void => {
+        if (done) return;
+        const sc = scene(), p = sc?.getPlayerPose();
+        if (sc && p) {
+            if (!last || Math.hypot(p.x - last.x, p.z - last.z) > 2) { if (Math.hypot(p.x - back.x, p.z - back.z) > 0.05) sc.standAt(back); last = { ...back }; }
+            else if (Math.hypot(p.x - last.x, p.z - last.z) > 0.02 || Math.abs(p.yaw - last.yaw) > 0.01) { done = true; return; }
+        }
+        if (++n < tries) schedule(tick, 200); else done = true;
+    };
+    schedule(tick, 50);
+    return () => { done = true; };
+}
