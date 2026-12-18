@@ -97,3 +97,12 @@ test('home opened from a project has a way back: "Back to <project>" and Esc', (
     assert.match(c, /readonly back = \(\): void =>/);
     assert.match(c, /backTo: this\.returnTo\?\.name, onBack: this\.back/);
 });
+
+// persona C (breaks): "Newcomer stuck in Shape mode without knowing it: WASD does nothing, Esc ('Leave Shape (Esc)') didn't
+// leave while an object was selected". First Esc clears the selection and says so; the next Esc leaves Shape.
+test('in Shape, Esc clears a selection (and says "Esc again leaves Shape"), then the next Esc leaves Shape', () => {
+    const b = src('build-mode.ts');
+    const esc = b.slice(b.indexOf('private escape(): void'), b.indexOf('/** A plain click on the room'));
+    assert.match(esc, /Esc again leaves Shape/);
+    assert.match(esc, /if \(shapeStore\.open\) \{ shapeStore\.requestToggle\(\); return; \}/);
+});
