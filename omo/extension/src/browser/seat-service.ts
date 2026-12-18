@@ -43,12 +43,19 @@ export class OmoSeatService {
     private _seated = false;
     private lastMainId?: string; // r6: the last file tab in front (not the World)
     private _available = false;
+    private sitting = false; // look2: re-entry guard for G -> sit
     private readonly changed = new Emitter<boolean>();
     readonly onDidChange = this.changed.event;
 
     @postConstruct()
     protected init(): void {
         this.paintStatus();
+        // look2 (persona E): standing, G ("panels back") turned immersive off and squeezed the 3D world into a 605x25 px
+        // strip under the HUD, while WASD still drove it. With a desk to sit at, "panels back" means your desk: G sits you
+        // down (the same as Alt+Shift+D). Without a project (Explore) G keeps its old toggle.
+        this.immersive.mode.subscribe(() => {
+            if (this._available && !this._seated && this.immersive.mode.engaged && !this.immersive.mode.enabled && !this.sitting) { this.sitting = true; try { this.sit(); } finally { this.sitting = false; } }
+        });
         // Seated, a click anywhere in a terminal or editor panel gives that panel the keys, as in VS Code (also on the
         // panel's padding, and for clicks that do not reach xterm's own textarea). Without it, a click on the terminal
         // could leave the keys in the editor, and a shell command was typed into source code (first-5-minutes, 6 of 9 runs).
