@@ -33,6 +33,14 @@ export function HudOverlay(props: { hub: HudHub; view: HudView; chat: ChatState;
         const next = props.host ?? marker.current?.closest('.omo-stage')?.querySelector<HTMLElement>('.omo-scene-wrap') ?? null;
         if (next !== found) setFound(next);
     });
+    // look2 (persona E): the Agents popover ignored Esc and clicks outside it (another focus trap in the world).
+    React.useEffect(() => {
+        if (!open) return undefined;
+        const key = (e: KeyboardEvent): void => { if (e.key === 'Escape' && !document.body.classList.contains('omo-seated')) { e.preventDefault(); e.stopImmediatePropagation(); setOpen(false); } };
+        const down = (e: PointerEvent): void => { const t = e.target as Element | null; if (!t?.closest?.('.omo-hud-notices')) setOpen(false); };
+        window.addEventListener('keydown', key, true); window.addEventListener('pointerdown', down, true);
+        return () => { window.removeEventListener('keydown', key, true); window.removeEventListener('pointerdown', down, true); };
+    }, [open]);
     const host = found;
     if (!host) return <span ref={marker} hidden />;
     const time = (at: number): string => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

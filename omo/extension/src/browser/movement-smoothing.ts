@@ -46,17 +46,25 @@ export class WalkVelocity {
     forward = 0;
     right = 0;
     constructor(private readonly times: WalkAcceleration = DEFAULT_WALK_ACCELERATION) {}
-    /** Advance toward the input direction. Returns the current speed (0..1); 0 means at rest. Allocation-free. */
+    /**
+     * Advance toward the input direction. Returns the AVERAGE speed over this step (0..1); 0 means at rest.
+     * look2 (Kaviru: "the movement"): the average is the exact integral of the eased speed, so the distance walked is the
+     * same at 30, 60 or 120 fps (end-of-step speed walked ~4 % further per second at 30 fps). Allocation-free.
+     */
     step(inputForward: number, inputRight: number, seconds: number): number {
         const length = Math.hypot(inputForward, inputRight);
         const tf = length ? inputForward / length : 0, tr = length ? inputRight / length : 0;
         const dt = Math.min(Math.max(seconds, 0), 0.1);
         const tau = length ? this.times.accelerate : this.times.decelerate;
-        this.forward = damp(this.forward, tf, tau, dt);
-        this.right = damp(this.right, tr, tau, dt);
+        const f0 = this.forward, r0 = this.right;
+        this.forward = damp(f0, tf, tau, dt);
+        this.right = damp(r0, tr, tau, dt);
         const speed = Math.hypot(this.forward, this.right);
         if (!length && speed < STOP_SPEED) { this.forward = 0; this.right = 0; return 0; }
-        return speed;
+        if (dt <= 0 || tau <= 0) return speed;
+        // ∫ damp dt / dt per axis: target + (start - target) * tau * (1 - e^(-dt/tau)) / dt
+        const k = tau * (1 - Math.exp(-dt / tau)) / dt;
+        return Math.hypot(tf + (f0 - tf) * k, tr + (r0 - tr) * k);
     }
     stop(): void { this.forward = 0; this.right = 0; }
     get moving(): boolean { return this.forward !== 0 || this.right !== 0; }

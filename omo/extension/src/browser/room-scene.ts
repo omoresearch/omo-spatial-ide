@@ -189,7 +189,9 @@ const ORB: OrbSpot = { x: -2.9, y: 2.2, z: -4.2, ringZ: -4.1, scale: 0.62 }; // 
 const MAX_PIXEL_RATIO = 1.5;
 /** look-dev — the hall's calmer first-person camera: a narrower lens (less edge stretch) and a softer follow. */
 const CALM_FOV = 58;
-const CALM_SMOOTHING = { move: 0.085, look: 0.06 };
+// look2 (Kaviru: "laggy … also the movement"): the hall's camera trailed the body (317 ms to walking speed, 36 cm slide
+// after W). Now as tight as everywhere else (233 ms / 22 cm); the narrower lens keeps the calm.
+const CALM_SMOOTHING = { move: 0.035, look: 0.028 };
 /**
  * Dynamic resolution while the view moves. Frame cost on slow machines scales with canvas pixels, so
  * when sustained motion misses the frame budget the drawing buffer steps down (never below 0.75x CSS px)
@@ -204,6 +206,8 @@ const SHARPEN_DELAY_MS = 350;
 const SLOW_FRAME_MS = 25, SLOW_LIMIT = 2, SCALE_WINDOW = 30, SCALE_DOWN_COOLDOWN_MS = 500, SCALE_UP_COOLDOWN_MS = 4000;
 /** Inspection data (dataset JSON) while the view moves: at most this often; always once when it settles. */
 const DATA_INTERVAL_MS = 150;
+/** look2: the screen hint shows only for a screen this close (a click from here walks you there and attaches). */
+const AIM_REACH_M = 4;
 /** onPose (React-side consumers) while walking: at most this often; always once when movement stops. */
 const POSE_INTERVAL_MS = 200;
 /** Ambient-only motion (avatars bobbing while the player stands still) draws at ~30 fps. */
@@ -828,6 +832,8 @@ export class RoomScene {
         return out;
     }
     /** Test hook: stand the walker at a pose (walk mode) and draw it at once. */
+    /** look2: the world this scene draws (read-only), for code that must stand at a world desk (bell "Go to desk"). */
+    currentWorld(): WorldSpec | undefined { return this.world; }
     standAt(pose: PlayerPose): void {
         if (!this.walker) return;
         this.walker.pose = { ...pose }; this.smoother.snap(this.walker.pose);
@@ -1607,7 +1613,7 @@ export class RoomScene {
                     const to = { ...p0, x: center.x + (p0.x - center.x) * k, z: center.z + (p0.z - center.z) * k };
                     if (this.walker.canWalkTo(to) && this.walker.walkTo(to, 1100)) { this.renderer.domElement.dataset.clickWalk = id; this.options.onMessage('Walking to the screen. Click it again to use it.'); return; }
                     // r3 quit reason 3: a far web wall with no straight walk still answers: its address box opens (no click on the page).
-                    this.options.onSelect('web'); this.options.onMessage('Web wall: type an address in the box above. Walk up to the wall to click the page.'); return;
+                    this.options.onSelect('web'); this.options.onMessage('Web wall: type an address in the address box. Walk up to the wall to click the page.'); return;
                 }
                 this.options.onMessage(kind === 'review-screen' ? 'Walk closer to the code screen, or press Ctrl+K and choose Code.' : `${this.deskTitle(id)} is too far away. Walk closer.`);return;}
             if ((modifiers?.ctrlKey || modifiers?.metaKey) && kind === 'station' && hit.object === screen) {
@@ -1837,7 +1843,7 @@ export class RoomScene {
         if(this.navigation==='walk'&&this.screens.size){
             this.aimRay.setFromCamera(this.aimCentre,this.camera);
             const hit=this.aimRay.intersectObjects([...this.screens.values()],false)[0];
-            if(hit&&hit.distance<8)aim=String(hit.object.userData.screenOf??'screen');
+            if(hit&&hit.distance < AIM_REACH_M)aim=String(hit.object.userData.screenOf??'screen');
         }
         const d=this.renderer.domElement.dataset;
         if((d.aimScreen??'')!==aim){if(aim)d.aimScreen=aim;else delete d.aimScreen;}

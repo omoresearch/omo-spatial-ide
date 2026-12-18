@@ -1,5 +1,9 @@
 # macOS setup (developer alpha)
 
+> **Using the app download (`.dmg`)? You need none of this.** Since look2 the Mac app carries its own Node, tmux and
+> Python 3.12 (`Resources/omo/vendor/`). It runs on a fresh Mac with no Homebrew and no Xcode tools; a Python 3.11+ or
+> tmux you install yourself still wins. This page is only for building Omo from source.
+
 Status: NOT YET EXECUTED ON macOS.
 
 The macOS code paths in this checkout are written and were checked on Linux only

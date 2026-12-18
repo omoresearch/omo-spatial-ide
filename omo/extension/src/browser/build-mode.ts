@@ -22,6 +22,7 @@ import { entityTitle, describeChange } from './world-store';
 import type { WorldEntity, WorldOp, WorldSpec, StationConfig, Transform, RoomEntity, WallSide } from '../common/world-model';
 import { applyWorldOps, roomRect, ROOM_MIN, ROOM_MAX, WORLD_VERSION } from '../common/world-model';
 import { BuildLayer, GhostSpec, rendererApi, hasWorldRenderer, threeOf } from './build-scene';
+import { shapeStore } from './shape-store'; // look2: Esc leaves Shape
 import { walkAimFallback } from './builder-helpers'; // r5: walking placement aim fallback
 import { PaletteId, paletteItem, makeEntity, placement, footprint, normalizeRotation, defaultLinkTarget } from './build-catalog';
 import { growFor, roomFromDrag, quarterTurn, roomWalls, polygonHitsWalls, shrinkProblem, shellSizeOps } from './build-room'; // w3:build
@@ -441,7 +442,10 @@ export class BuildMode {
         if (this.state.setupFor) { this.closeSetup(); return; }
         if (this.roomAnchor) { this.roomAnchor = undefined; this.lastAim.key = ''; this.aim(); this.note('Room corner dropped. Drag or click again to draw a room.'); return; } // w3:build
         if (this.state.tool === 'place' || this.state.tool === 'move' || this.state.tool === 'link') { this.selectTool(); this.options.message('Build mode · Click a thing to select it · B to leave.'); return; }
-        if (this.state.selected) { this.select(undefined); return; }
+        if (this.state.selected) { this.select(undefined); if (shapeStore.open) this.options.message('Shape · Esc again leaves Shape.'); return; }
+        // look2 (persona C, breaks): inside Shape, Esc with nothing selected leaves Shape itself (WASD walks again), not only
+        // the build mode under it, which left a newcomer in an invisible Shape where WASD did nothing.
+        if (shapeStore.open) { shapeStore.requestToggle(); return; }
         this.exit();
     }
 

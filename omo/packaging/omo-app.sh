@@ -51,4 +51,6 @@ fi
 
 # tmux fallback: used only when OMO_SPATIAL_TMUX is unset and no tmux is on PATH (desktop-launch decides).
 if [ -x "$HERE/vendor/tmux/tmux" ]; then OMO_APP_BUNDLED_TMUX="$HERE/vendor/tmux/tmux"; export OMO_APP_BUNDLED_TMUX; fi
+# Python fallback (look2): used only when no Python 3.11+ is installed (desktop-launch decides).
+if [ -x "$HERE/vendor/python/bin/python3" ]; then OMO_APP_BUNDLED_PYTHON="$HERE/vendor/python/bin/python3"; export OMO_APP_BUNDLED_PYTHON; fi
 exec "$NODE" "$HERE/scripts/desktop-launch.cjs" "$@"

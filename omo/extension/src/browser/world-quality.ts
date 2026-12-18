@@ -11,7 +11,7 @@ export type QualityTier = 'high' | 'medium' | 'low';
 export interface QualitySettings { tier: QualityTier; maxPixelRatio: number; bloom: boolean; instanceShare: number; anisotropy: number; reason: string }
 
 const SETTINGS: Record<QualityTier, Omit<QualitySettings, 'tier' | 'reason'>> = {
-    high: { maxPixelRatio: 1.5, bloom: true, instanceShare: 1, anisotropy: 8 },
+    high: { maxPixelRatio: 1, bloom: true, instanceShare: 1, anisotropy: 8 }, // look2: 1x on Retina (Intel Mac: frames >20 ms per walk 110 -> 42 at 1x)
     medium: { maxPixelRatio: 1, bloom: true, instanceShare: 1, anisotropy: 4 },
     low: { maxPixelRatio: 0.75, bloom: false, instanceShare: 0.5, anisotropy: 2 }
 };

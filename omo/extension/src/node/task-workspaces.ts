@@ -102,6 +102,19 @@ function assertNoSymlinkParents(target: string, label: string): void {
     }
 }
 
+/** The real path of the deepest existing ancestor, with the not-yet-created rest appended unchanged. */
+function realExistingPrefix(target: string): string {
+    let existing = target;
+    const rest: string[] = [];
+    while (!fs.existsSync(existing)) {
+        const parent = path.dirname(existing);
+        if (parent === existing) return target;
+        rest.unshift(path.basename(existing));
+        existing = parent;
+    }
+    try { return path.join(fs.realpathSync(existing), ...rest); } catch { return target; }
+}
+
 function ensureDirectory(dir: string, label: string): void {
     assertNoSymlinkParents(dir, label);
     const existing = assertNoSymlink(dir, label);
@@ -265,7 +278,12 @@ export class TaskWorkspaceBackend implements TaskWorkspaceService {
     private readonly lockPath: string;
 
     constructor(host: Pick<RuntimeHost, 'locations'>) {
-        this.dataDir = path.resolve(host.locations.dataDir);
+        // look2 (persona D): a symlink ABOVE the data directory is the person's own layout (macOS /tmp -> /private/tmp,
+        // /var -> /private/var, a symlinked home or dotfiles folder). Refusing it broke Code review for good ("runtime
+        // data directory must not be a symlink"). Resolve the existing part once; every check from the data directory
+        // down (the state, worktree and manifest paths Omo owns) still refuses symlinks.
+        const dataDir = path.resolve(host.locations.dataDir);
+        this.dataDir = path.join(realExistingPrefix(path.dirname(dataDir)), path.basename(dataDir)); // review fix: the data dir itself is still checked
         this.stateDir = path.join(this.dataDir, TASK_DIR);
         this.worktreesDir = path.join(this.stateDir, WORKTREE_DIR);
         this.manifestPath = path.join(this.stateDir, MANIFEST_FILE);

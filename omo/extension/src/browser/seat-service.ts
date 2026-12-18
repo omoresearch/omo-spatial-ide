@@ -108,7 +108,21 @@ export class OmoSeatService {
         this.relayout();
         this.paintStatus();
         this.changed.fire(on);
-        if (on) { this.keepCodeInFront(); void this.deskReady.then(() => this.keepCodeInFront()); }
+        if (on) { this.keepCodeInFront(); void this.deskReady.then(() => { this.keepCodeInFront(); this.focusCode(); }); }
+    }
+
+    /**
+     * look2 (persona E): sitting back down gives the keys to the code you left. Before, focus stayed on the world's
+     * canvas (hidden behind the workbench) or fell to the file tree, so the first typed keys went nowhere or into
+     * the Explorer filter. Only when the keys are not already in a workbench panel (a click a person made wins).
+     */
+    private focusCode(): void {
+        if (!this._seated) return;
+        const a = document.activeElement;
+        if (a && a !== document.body && a.closest('#theia-main-content-panel, #theia-bottom-content-panel, #theia-right-content-panel') && !a.closest('.omo-root')) return;
+        const other = this.shell.getWidgets('main').filter(w => w.id !== WORLD_VIEW_ID);
+        const pick = other.find(w => w.id === this.lastMainId) ?? other[0];
+        if (pick) void this.shell.activateWidget(pick.id);
     }
 
     /** Files left, a terminal below, Claude right: what an IDE shows on a project. Idempotent. */

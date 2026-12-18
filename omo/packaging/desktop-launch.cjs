@@ -20,7 +20,8 @@
  *   OMO_APP_LOG_DIR        log directory          OMO_APP_STATE_DIR  settings/instance directory
  *   OMO_APP_LOG_TEE        1 = also copy the server output to this process's stdout
  *   OMO_APP_WORKSPACE      workspace folder (default: ~/Omo, created on first run)
- *   OMO_SPATIAL_TMUX / OMO_SPATIAL_PYTHON  pin tmux / Python (the shell wrapper pins the bundled tmux)
+ *   OMO_SPATIAL_TMUX / OMO_SPATIAL_PYTHON  pin tmux / Python
+ *   OMO_APP_BUNDLED_TMUX / OMO_APP_BUNDLED_PYTHON  the package's own copies, used when none is installed
  */
 'use strict';
 const fs = require('node:fs');
@@ -139,6 +140,33 @@ function pythonVersion(python) {
     return r.status === 0 ? r.stdout.trim() : undefined;
 }
 
+const pythonOk = version => { const [maj, min] = String(version || '0.0').split('.').map(Number); return maj > 3 || (maj === 3 && min >= 11); };
+
+/**
+ * look2: pin the bundled runtimes the packages carry (OMO_APP_BUNDLED_TMUX / OMO_APP_BUNDLED_PYTHON, set by the
+ * wrappers) when nothing usable is installed. An explicit OMO_SPATIAL_TMUX / OMO_SPATIAL_PYTHON is never touched,
+ * and an installed tmux / Python 3.11+ on PATH still wins. Returns the env to launch with and log notes.
+ */
+function bundledRuntimeEnv(env = process.env) {
+    const out = { ...env };
+    const notes = [];
+    if (!env.OMO_SPATIAL_TMUX && !which('tmux', env.PATH) && env.OMO_APP_BUNDLED_TMUX) {
+        out.OMO_SPATIAL_TMUX = env.OMO_APP_BUNDLED_TMUX;
+        notes.push(`tmux: using the bundled tmux ${env.OMO_APP_BUNDLED_TMUX}`);
+    }
+    if (!env.OMO_SPATIAL_PYTHON && env.OMO_APP_BUNDLED_PYTHON) {
+        const installed = which('python3', env.PATH);
+        const version = installed && pythonVersion(installed);
+        if (!installed || !pythonOk(version)) {
+            out.OMO_SPATIAL_PYTHON = env.OMO_APP_BUNDLED_PYTHON;
+            // Desk shells get the same python3 (and pip): on a fresh Mac /usr/bin/python3 only offers to install the CLT.
+            out.PATH = [path.dirname(env.OMO_APP_BUNDLED_PYTHON), env.PATH].filter(Boolean).join(path.delimiter);
+            notes.push(`python: using the bundled Python ${env.OMO_APP_BUNDLED_PYTHON} (installed: ${installed ? `${version || '?'} at ${installed}` : 'none'})`);
+        }
+    }
+    return { env: out, notes };
+}
+
 function checkPrerequisites(env = process.env) {
     const problems = [];
     const tmux = env.OMO_SPATIAL_TMUX || which('tmux', env.PATH);
@@ -147,9 +175,8 @@ function checkPrerequisites(env = process.env) {
     if (!tmuxVersion) problems.push({ id: 'tmux', fatal: true, text: tmux ? `tmux at ${tmux} does not run.` : 'tmux was not found.' });
     const python = env.OMO_SPATIAL_PYTHON || which('python3', env.PATH);
     const pyVersion = python && pythonVersion(python);
-    const [maj, min] = (pyVersion || '0.0').split('.').map(Number);
     if (!python || !pyVersion) problems.push({ id: 'python', fatal: false, text: 'Python 3 was not found.' });
-    else if (maj < 3 || (maj === 3 && min < 11)) problems.push({ id: 'python', fatal: false, text: `Python ${pyVersion} (${python}) is too old; Omo needs Python 3.11 or newer.` });
+    else if (!pythonOk(pyVersion)) problems.push({ id: 'python', fatal: false, text: `Python ${pyVersion} (${python}) is too old; Omo needs Python 3.11 or newer.` });
     const brew = ['/opt/homebrew/bin/brew', '/usr/local/bin/brew'].find(p => fs.existsSync(p));
     const pkgs = problems.map(p => p.id === 'python' ? (IS_MAC ? 'python' : 'python3') : 'tmux');
     let command = '';
@@ -261,12 +288,10 @@ async function main(argv = process.argv.slice(2), env = process.env) {
         return 0;
     }
 
-    // tmux: a user-installed tmux (PATH) wins; else the bundled, pinned static tmux.
-    let launchEnv = env;
-    if (!env.OMO_SPATIAL_TMUX && !which('tmux', env.PATH) && env.OMO_APP_BUNDLED_TMUX) {
-        launchEnv = { ...env, OMO_SPATIAL_TMUX: env.OMO_APP_BUNDLED_TMUX };
-        log(`tmux: using the bundled tmux ${env.OMO_APP_BUNDLED_TMUX}`);
-    }
+    // tmux and Python: a user-installed one wins; else the bundled, pinned copy (look2: no Homebrew needed).
+    const bundled = bundledRuntimeEnv(env);
+    const launchEnv = bundled.env;
+    for (const note of bundled.notes) log(note);
     const check = checkPrerequisites(launchEnv);
     log(`prerequisites: tmux=${check.found.tmuxVersion || 'missing'} (${check.found.tmux || '-'}), python=${check.found.pythonVersion || 'missing'} (${check.found.python || '-'})`);
     if (!explainPrerequisites(check, log, launchEnv)) { log('stopped: missing prerequisites'); return 3; }
@@ -348,7 +373,7 @@ function cleanupOrphanedExtract(parentPid, log, env = process.env) {
     try { fs.rmSync(real, { recursive: true, force: true }); log(`removed the AppImage extract folder ${real}`); } catch (e) { log(`could not remove ${real}: ${e.message}`); }
 }
 
-module.exports = { parseArgs, dirs, checkPrerequisites, choosePort, chromeAppCommand, ensureWorkspace };
+module.exports = { parseArgs, dirs, checkPrerequisites, bundledRuntimeEnv, choosePort, chromeAppCommand, ensureWorkspace };
 
 if (require.main === module) {
     main().then(code => { process.exitCode = code; }, error => {

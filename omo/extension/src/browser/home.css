@@ -54,3 +54,6 @@
 @media (prefers-reduced-motion: no-preference) { .omo-home-card { animation: omo-home-in .22s ease-out; } }
 @keyframes omo-home-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 body.omo-home-open #theia-app-shell { visibility: hidden !important; }
+/* look2: home opened from a project — the way back sits under the brand line. */
+.omo-home-back { display: inline-flex; align-items: center; gap: 8px; margin: -6px 0 10px; }
+.omo-home-back kbd { font-size: 11px; opacity: 0.7; }

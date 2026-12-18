@@ -21,7 +21,7 @@ import { entityTitle } from './world-store';
 import type { WorldSpec, WorldEntity } from '../common/world-model';
 import { activeKit, decorPropFor, kitProp } from '../common/world-style-kits';
 import { decorKitPlan } from './world-scene-decor'; // beauty:foundation
-import { shapeStore, SHAPE_TOGGLE_EVENT, setShapeKeyHandler } from './shape-store';
+import { shapeStore, SHAPE_TOGGLE_EVENT, setShapeKeyHandler, restorePose } from './shape-store';
 import { ShapeTopButton, ShapeGlyph } from './shape-topbar';
 import { ShapePill, captionFor, composePrompt, expandIdea, refinePrompt, resolveScreens, spokenNames, suggestionsFor, whereOf } from './shape-logic';
 import type { OmoAgent } from './omo-agent-ui';
@@ -65,6 +65,9 @@ export function ShapeMode(props: { build: BuildMode; admin?: AdminController; ad
     const wallFrame = React.useRef('');
     const enteredBuild = React.useRef(false);
     const navBefore = React.useRef<'walk' | 'overview' | undefined>(undefined);
+    const restoreCancel = React.useRef<(() => void) | undefined>(undefined); // look2 review: cancellable pose restore
+    React.useEffect(() => () => restoreCancel.current?.(), []);
+    const poseBefore = React.useRef<{ pose: { x: number; z: number; yaw: number; pitch: number }; shell: string } | undefined>(undefined); // look2
     const openRef = React.useRef(open); openRef.current = open;
     // promise-agent: the answer card, page making, voice.
     const [answer, setAnswer] = React.useState<Answer | undefined>();
@@ -109,7 +112,10 @@ export function ShapeMode(props: { build: BuildMode; admin?: AdminController; ad
             build.sync();
             if (!build.store || !build.scene) return;
             const nav = threeOf(build.scene).navigation;
-            navBefore.current = nav;
+            navBefore.current = nav; restoreCancel.current?.();
+            // look2 (persona D): leaving Shape put you back at the hall's arrival point, 20 m from where you worked. Remember
+            // where you stood; on close you are back there when the floor is the same (a new world keeps its own arrival).
+            poseBefore.current = nav === 'walk' && build.scene ? { pose: build.scene.getPlayerPose(), shell: JSON.stringify(build.store.world.shell) } : undefined;
             if (nav === 'walk') setNav('overview'); // the camera rises to the three-quarter overview of the room
             if (!build.active) { build.enter(); enteredBuild.current = build.active; }
             setOpen(true); shapeStore.set(true); focusPrompt();
@@ -121,6 +127,12 @@ export function ShapeMode(props: { build: BuildMode; admin?: AdminController; ad
             if (enteredBuild.current && build.active) build.exit(true);
             enteredBuild.current = false;
             if (navBefore.current === 'walk') setNav('walk');
+            const back = poseBefore.current; poseBefore.current = undefined;
+            // Walk mode rebuilds the scene and arrives at the kit's entrance: restorePose puts the person back, and stops as
+            // soon as they move (review fix: it used to pull them back every 200 ms for 3 s).
+            restoreCancel.current?.();
+            if (back && build.store && JSON.stringify(build.store.world.shell) === back.shell) restoreCancel.current = restorePose(() => { build.sync(); return build.scene; }, back.pose);
+
             setOpen(false); shapeStore.set(false); setBrowse(false); setPills([]); setText(''); setTurn(undefined); setDetails(false); setAnswer(undefined); setMaking('');
         }
     }, [build, admin]);
@@ -130,6 +142,8 @@ export function ShapeMode(props: { build: BuildMode; admin?: AdminController; ad
         const toggle = (): void => show(!openRef.current);
         const key = (event: KeyboardEvent): boolean => {
             if (event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return false;
+            // look2: seated, the keys belong to the code (Space from the file tree half-opened Shape behind the IDE).
+            if (document.body.classList.contains('omo-seated')) return false;
             build.sync();
             const canvas = threeOf(build.scene).canvas; if (!canvas) return false;
             const t = event.target;

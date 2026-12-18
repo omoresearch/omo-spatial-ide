@@ -52,6 +52,8 @@ export interface OmoHomeService {
      */
     ensureClaudeTrust(input: { root: string }): Promise<boolean>;
     createSample(): Promise<{ path: string }>;
+    /** look2: an empty git project ~/Omo/<name> (README + the New Project marker), never overwriting a folder. */
+    createProject(input: { name: string }): Promise<{ path: string }>;
     clone(input: { url: string }): Promise<{ path: string }>;
     claude(): Promise<ClaudeCommand>;
 }
@@ -61,6 +63,10 @@ export function validCloneUrl(url: string): boolean {
     const u = url.trim();
     if (u.length > 300 || /\s/.test(u) || u.startsWith('-')) return false;
     return /^https:\/\/[A-Za-z0-9.-]+(:\d+)?\/[A-Za-z0-9._~\/-]+$/.test(u) || /^git@[A-Za-z0-9.-]+:[A-Za-z0-9._~\/-]+$/.test(u);
+}
+/** look2: the folder name a new project gets: lower-case words joined by '-', safe characters only, at most 60. */
+export function newProjectName(name: string): string {
+    return String(name ?? '').trim().toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[.-]+|[.-]+$/g, '').replace(/-{2,}/g, '-').slice(0, 60).replace(/[.-]+$/, '');
 }
 /** The folder name a clone gets: the last path part without .git, safe characters only. */
 export function cloneName(url: string): string {

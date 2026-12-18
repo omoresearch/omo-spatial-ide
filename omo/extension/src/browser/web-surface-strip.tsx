@@ -43,14 +43,27 @@ export function pageErrorText(error: string, url: string): string {
     if (/^HTTP \d{3}/.test(error)) return `${host} answered ${error.replace(/^HTTP /, '')}.`;
     return `The page did not load: ${error.slice(0, 160)}`;
 }
+/**
+ * look2 (persona E, focus trap): Esc in the address box did nothing, and after Go the keys stayed in it, so WASD typed
+ * into the address. Esc / Ctrl+Shift+L (the walk key) leave the box, and Go hands the keys back once the page opens.
+ * The world's canvas gets them (the walk keys work again at once).
+ */
+export function leaveAddressBox(input: HTMLElement | null): void {
+    const canvas = input?.ownerDocument?.querySelector<HTMLElement>('canvas[data-testid="omo-world-canvas"]');
+    input?.blur(); canvas?.focus({ preventScroll: true });
+}
+export function isLeaveAddressKey(e: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>): boolean {
+    return e.key === 'Escape' || (e.code === 'KeyL' && e.shiftKey && !e.metaKey && e.ctrlKey !== e.altKey);
+}
 export function WebSurfaceStrip(props: { state: WebWallState; controller?: WebSurfaceController; initialUrl?: string }): React.ReactElement {
     const [url, setUrl] = React.useState(props.initialUrl ?? '');
     const [bad, setBad] = React.useState(''); // r3: the address box says what is wrong with an address before anything loads
     React.useEffect(() => { if (props.state.surface?.url) setUrl(props.state.surface.url); }, [props.state.surface?.url]);
     const waiting = props.state.phase === 'checking' || props.state.phase === 'loading';
     return <div className="omo-console-strip" data-testid="web-controls" data-phase={props.state.phase}>
-        <form className="omo-console-row" onSubmit={event => { event.preventDefault(); const bad = addressProblem(url); setBad(bad); if (!bad) void props.controller?.open(url); }}>
-            <label className="omo-web-address">Web address <input data-testid="web-address" aria-label="Web address" value={url} onChange={event => setUrl(event.target.value)} placeholder="localhost:3000 or example.com" spellCheck={false}/></label>
+        <form className="omo-console-row" onSubmit={event => { event.preventDefault(); const bad = addressProblem(url); setBad(bad); if (!bad) { void props.controller?.open(url); leaveAddressBox(event.currentTarget.querySelector('input')); } }}>
+            <label className="omo-web-address">Web address <input data-testid="web-address" aria-label="Web address" value={url} onChange={event => setUrl(event.target.value)} placeholder="localhost:3000 or example.com" spellCheck={false}
+                onKeyDown={event => { if (isLeaveAddressKey(event)) { event.preventDefault(); event.stopPropagation(); leaveAddressBox(event.currentTarget); } }}/></label>
             <button data-testid="web-open" disabled={waiting || !url.trim()}>{props.state.surface ? 'Go' : 'Open wall'}</button>
             <button type="button" data-testid="web-close" disabled={!waiting && !props.state.surface} onClick={()=>void props.controller?.close()}>Close page</button>
         </form>

@@ -2,7 +2,7 @@
 /*
  * Package a built Omo Spatial IDE for THIS host's platform/arch (native modules are host-built).
  *
- *   node scripts/package-release.cjs <outDir> [--formats tar,app,dmg,appimage] [--no-node] [--no-tmux]
+ *   node scripts/package-release.cjs <outDir> [--formats tar,app,dmg,appimage] [--no-node] [--no-tmux] [--no-python]
  *
  * Formats (default: tar + app + dmg on macOS, tar + appimage on Linux):
  *   tar       omo-spatial-ide-<v>-<platform>-<arch>.tar.gz      (./omo CLI launcher and ./omo-app desktop launcher)
@@ -11,10 +11,11 @@
  *   appimage  Omo-Spatial-IDE-<v>-<arch>.AppImage                (Linux only: pinned appimagetool + runtime)
  * Every artifact gets a <file>.sha256. The last stdout line is a JSON summary.
  *
- * Bundled runtimes (sha256-pinned in packaging/pins.json, opt out with --no-node / --no-tmux):
+ * Bundled runtimes (sha256-pinned in packaging/pins.json, opt out with --no-node / --no-tmux / --no-python):
  *   vendor/node   official Node.js 24 LTS for this platform, so users do not need to install Node.
  *   vendor/tmux   official tmux static build (tmux/tmux-builds); used only when no tmux is installed.
- * Python 3.11+ stays a prerequisite (the launchers explain how to install it).
+ *   vendor/python standalone CPython 3.12 (python-build-standalone, pruned); used only when no Python 3.11+ is
+ *                 installed (look2: a fresh Mac needs no Homebrew).
  */
 'use strict';
 const fs = require('node:fs');
@@ -29,7 +30,7 @@ const APP_NAME = 'Omo Spatial IDE';
 const BUNDLE_ID = 'space.omo.spatial-ide';
 
 function parseArgs(argv) {
-    const out = { outDir: undefined, formats: undefined, node: true, tmux: true, version: undefined };
+    const out = { outDir: undefined, formats: undefined, node: true, tmux: true, python: true, version: undefined };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (a === '--formats' && argv[i + 1]) out.formats = argv[++i].split(',').map(s => s.trim()).filter(Boolean);
@@ -41,6 +42,7 @@ function parseArgs(argv) {
         }
         else if (a === '--no-node') out.node = false;
         else if (a === '--no-tmux') out.tmux = false;
+        else if (a === '--no-python') out.python = false;
         else if (!a.startsWith('-') && out.outDir === undefined) out.outDir = a;
         else throw new Error(`Unknown option: ${a}`);
     }
@@ -118,7 +120,7 @@ function stagePayload(stage, version, platformArch) {
     fs.writeFileSync(path.join(stage, 'omo'), `#!/bin/sh
 # Omo Spatial IDE ${version} command-line launcher: ./omo [--workspace DIR] [--port N]
 # Uses the bundled Node.js (vendor/node) when present, else Node.js 24+ on PATH.
-# tmux: an installed tmux wins; else the bundled one (vendor/tmux). Python 3.11+ must be installed.
+# tmux and Python 3.11+: an installed one wins; else the bundled one (vendor/tmux, vendor/python).
 set -e
 HERE="$(cd "$(dirname "$0")" && pwd)"
 case "$(uname -s)" in Darwin) PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"; export PATH;; esac
@@ -130,6 +132,12 @@ fi
 if [ -z "\${OMO_SPATIAL_TMUX:-}" ] && ! command -v tmux >/dev/null 2>&1; then
     if [ -x "$HERE/vendor/tmux/tmux" ]; then OMO_SPATIAL_TMUX="$HERE/vendor/tmux/tmux"; export OMO_SPATIAL_TMUX
     else echo "Omo needs tmux (macOS: brew install tmux; Debian/Ubuntu: sudo apt install tmux)." >&2; exit 1; fi
+fi
+# Never run macOS's /usr/bin/python3 stub (3.9; without the Command Line Tools it pops an installer).
+PY="$(command -v python3 2>/dev/null || true)"
+case "$(uname -s):$PY" in Darwin:/usr/bin/python3) PY="";; esac
+if [ -z "\${OMO_SPATIAL_PYTHON:-}" ] && [ -x "$HERE/vendor/python/bin/python3" ] && ! { [ -n "$PY" ] && "$PY" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' >/dev/null 2>&1; }; then
+    OMO_SPATIAL_PYTHON="$HERE/vendor/python/bin/python3"; PATH="$HERE/vendor/python/bin:$PATH"; export OMO_SPATIAL_PYTHON PATH
 fi
 exec "$NODE" "$HERE/scripts/start.cjs" "$@"
 `, { mode: 0o755 });
@@ -156,9 +164,9 @@ that runs a private local IDE server. Logs: ~/Library/Logs/Omo/omo.log
 This tarball is the same app for the terminal:
 ` : `Easiest: the .AppImage (chmod +x it, then run it). Or use this tarball:
 `}
-1. Prerequisites: Python 3.11+${mac ? ' (brew install python)' : ' (sudo apt install python3)'}.
-   Node.js is bundled (vendor/node). tmux is bundled too (vendor/tmux) and an installed
-   tmux is preferred when present. Optional: Google Chrome for the in-world web wall.
+1. Prerequisites: none. Node.js (vendor/node), tmux (vendor/tmux) and Python 3.12 (vendor/python)
+   are bundled; an installed tmux or Python 3.11+ is preferred when present.
+   Optional: Google Chrome for the in-world web wall.
 2. Unpack:   tar -xzf omo-spatial-ide-${version}-${platformArch}.tar.gz && cd omo-spatial-ide-${version}-${platformArch}
 ${mac ? '   macOS may quarantine downloaded files:  xattr -dr com.apple.quarantine .\n' : ''}3. Run:      ./omo-app                      (desktop: free port, opens the browser, logs to a file)
    or:       ./omo --workspace /path/to/your/project   (terminal: http://127.0.0.1:3190)
@@ -166,7 +174,7 @@ ${mac ? '   macOS may quarantine downloaded files:  xattr -dr com.apple.quaranti
 
 Local single-user IDE: listens only on 127.0.0.1. ${mac ? 'Not code-signed unless the release notes say so. ' : ''}Agents (Hermes, Claude Code,
 Codex) are used only if their CLIs are installed and signed in; starting one always asks first.
-Third-party licenses for bundled runtimes: vendor/node/LICENSE, vendor/tmux/LICENSES/.
+Third-party licenses for bundled runtimes: vendor/node/LICENSE, vendor/tmux/LICENSES/, vendor/python/LICENSE.txt.
 `);
 }
 
@@ -216,6 +224,27 @@ function verifyPayload(stage) {
     if (fs.existsSync(tests)) fs.rmSync(tests, { recursive: true, force: true }); // the filter keeps an empty dir
 }
 
+/**
+ * look2: cut the standalone CPython down (~64 MB -> ~45 MB): no test suite, IDLE, Tk/Tcl, headers, man pages or
+ * build config. The stdlib, lib-dynload, pip and ensurepip stay, so `python3 -m venv` / pip work in desk shells.
+ */
+function prunePython(dir) {
+    const rm = rel => fs.rmSync(path.join(dir, rel), { recursive: true, force: true });
+    ['include', 'share'].forEach(rm);
+    const bin = path.join(dir, 'bin');
+    if (fs.existsSync(bin)) for (const f of fs.readdirSync(bin)) if (!/^(python3?(\.\d+)?|pip3?(\.\d+)?)$/.test(f)) rm(path.join('bin', f));
+    const lib = path.join(dir, 'lib');
+    if (!fs.existsSync(lib)) return;
+    for (const f of fs.readdirSync(lib)) if (/^(lib)?(tcl|tk|itcl|thread)/i.test(f)) rm(path.join('lib', f));
+    for (const f of fs.readdirSync(lib).filter(f => /^python3\.\d+$/.test(f))) {
+        const std = path.join('lib', f);
+        for (const sub of ['test', 'idlelib', 'tkinter', 'turtledemo', 'lib2to3']) rm(path.join(std, sub));
+        for (const f2 of fs.readdirSync(path.join(dir, std))) if (/^config-/.test(f2)) rm(path.join(std, f2));
+        const dyn = path.join(dir, std, 'lib-dynload');
+        if (fs.existsSync(dyn)) for (const so of fs.readdirSync(dyn)) if (/^_tkinter/.test(so)) rm(path.join(std, 'lib-dynload', so));
+    }
+}
+
 /** Copy the pinned runtimes into <stage>/vendor. */
 async function addRuntimes(stage, platformArch, opts) {
     const { fetchPinned } = require(path.join(PACKAGING, 'fetch-pinned.cjs'));
@@ -250,6 +279,23 @@ async function addRuntimes(stage, platformArch, opts) {
                 bundled.tmux = pins.tmux.version;
             } else {
                 console.error(`No pinned tmux build for ${platformArch}; tmux stays a prerequisite.`);
+            }
+        }
+        if (opts.python) {
+            const asset = pins.python && pins.python.assets[platformArch];
+            if (asset) {
+                const archive = await fetchPinned(asset);
+                const dest = path.join(stage, 'vendor');
+                fs.mkdirSync(dest, { recursive: true });
+                run('tar', ['-xzf', archive, '-C', dest, 'python']);
+                prunePython(path.join(dest, 'python'));
+                const lic = path.join(dest, 'python', 'lib', `python${pins.python.version.split('.').slice(0, 2).join('.')}`, 'LICENSE.txt');
+                if (!fs.existsSync(lic)) throw new Error(`Bundled Python has no LICENSE.txt (${lic})`);
+                fs.copyFileSync(lic, path.join(dest, 'python', 'LICENSE.txt'));
+                fs.writeFileSync(path.join(dest, 'python', 'SOURCE.txt'), `CPython ${pins.python.version} ${platformArch} (python-build-standalone, pruned: no tests, IDLE, Tk, headers)\n${asset.url}\nsha256 ${asset.sha256}\n`);
+                bundled.python = pins.python.version;
+            } else {
+                console.error(`No pinned Python build for ${platformArch}; Python 3.11+ stays a prerequisite.`);
             }
         }
     } finally {
@@ -459,4 +505,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { parseArgs, infoPlist, fixMacHelpers, verifyMachO, PAYLOAD_REQUIRED, KITS_REQUIRED, HALL_KIT_REQUIRED, LICENCE_FILES, writeLicenceFiles };
+module.exports = { parseArgs, prunePython, infoPlist, fixMacHelpers, verifyMachO, PAYLOAD_REQUIRED, KITS_REQUIRED, HALL_KIT_REQUIRED, LICENCE_FILES, writeLicenceFiles };

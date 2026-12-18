@@ -1,4 +1,4 @@
-import { commandJustFired, inTypingBurst, isTypedCharacter as isTypedLetter, noteKeyCommand } from './key-burst'; // agent-devs fix 2
+import { BURST_MS, commandJustFired, inTypingBurst, isTypedCharacter as isTypedLetter, noteKeyCommand } from './key-burst'; // agent-devs fix 2; look2: BURST_MS for F
 import * as THREE from 'three';
 import { advancePlayer, PLAYER_HOME, PlayerPose } from '../common/player-state';
 import type { RoomLayoutId } from '../common/player-state';
@@ -44,6 +44,8 @@ export const TURN_RATE = 1.75;
 const SPRINT = 3;
 const POINTER_LOOK_KEY = 'omo.pointerLook';
 const WALK_HINT = 'Walking · WASD to move (hold Shift to run). Drag to look. Click a monitor to use it.';
+/** look2 (Kaviru: "click on a monitor … all the time when walking"): the how-to shows once per device, then never. */
+const WALK_TIP_SEEN_KEY = 'omo.walkTipSeen';
 /** r3 quit reason 1: the key that leaves a desk. Esc goes to the program on the screen. */
 export const LEAVE_KEY_LABEL = 'Ctrl+Shift+L';
 export const FOCUS_MENU_CLOSE_EVENT = 'omo:focus-menu-close';
@@ -191,6 +193,7 @@ export class FirstPersonControls {
                 event.preventDefault(); if (!this.copyOverride?.()) this.selection?.copy(); return;
             }
             const attached = this.attached;
+            if (this.pendingFull !== undefined && !(event.key.toLowerCase() === 'f' && !event.repeat) && (isTypedLetter(event) || event.key === 'Enter')) this.cancelFull(); // look2: typing, not F
             // agent-devs fix 2: typing with no screen or text box focused. Drop command keys (B, G, L, F, ...) and say so once,
             // instead of letting the letters of a command or chat line open build mode, immersive view or mouse look.
             if (!this.typing && !attached && inTypingBurst(event) && !['w', 'a', 's', 'd'].includes(event.key.toLowerCase()) && !this.buildActive?.()) { // a b typed as the burst's first letter is undone by noteKeyCommand, so build mode is closed again here
@@ -199,6 +202,7 @@ export class FirstPersonControls {
                 return;
             }
             if (!inTypingBurst(event)) this.burstWarned = false;
+            if (!this.typing && !attached && ['w', 'a', 's', 'd'].includes(event.key.toLowerCase()) && !event.repeat) this.walkTip(); // look2 review: the one-time tip on the first walk
             // A letter right after a one-key command (the r of "brew" after b opened build mode) is held back: it is
             // either the start of typing (and the command gets undone) or a second deliberate key after a pause.
             if (!this.typing && !attached && isTypedLetter(event) && !['w', 'a', 's', 'd', 'b'].includes(event.key.toLowerCase()) && commandJustFired(event.timeStamp)) { event.preventDefault(); return; }
@@ -274,7 +278,9 @@ export class FirstPersonControls {
             if(attached){if(key==='f'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();this.setFull(!this.focusState.full);}
                 else if(key==='tab'&&this.deskRequest&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();this.deskRequest(event.shiftKey?'previous':'next');} // omo focus lane
                 return;}
-            if(key==='f'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&this.fullRequest){event.preventDefault();this.keys.clear();this.fullRequest();return;}
+            // look2 (persona D, blocker): F attached the nearest desk AT ONCE, so the rest of a typed line ("fecho …" + Enter)
+            // ran in that shell. F now waits BURST_MS; any typed character in that window means typing, and nothing attaches.
+            if(key==='f'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&this.fullRequest){event.preventDefault();this.keys.clear();if(!event.repeat)this.armFull();return;}
             // omo immersive lane: G while walking. Esc never leaves immersive, so walking away from a screen keeps it.
             if(key==='g'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();this.keys.clear();if(!event.repeat){window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT));noteKeyCommand(event,()=>window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT)));}return;} // agent-devs: undone if "git…" was typed
             if(key==='l'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.repeat){event.preventDefault();const was=this.lookEnabled;this.setPointerLook(!was);noteKeyCommand(event,()=>this.setPointerLook(was));return;}
@@ -313,11 +319,11 @@ export class FirstPersonControls {
         this.selection?.clear(); this.typing = false; this.keys.clear();
         if (attached) { this.detach(); return; }
         if (this.locked) { this.look?.exit(); return; }
-        this.apply(); this.message(this.walkHint());
+        this.apply(); this.walkTip();
     }
     releaseTyping():void{this.selecting=false;this.selection?.clear();if(!this.typing)return;this.typing=false;this.keys.clear();this.apply();}
     focusTerminal():void {this.look?.exit();this.typing=true;this.keys.clear();this.velocity.stop();this.canvas.focus({preventScroll:true});this.apply();this.message(this.attached?'Attached · Typing on this screen · Esc goes to the program · Ctrl+Shift+L to walk away.':'Typing on the in-world monitor · Esc goes to the program · Ctrl+Shift+L to walk away.');}
-    setEnabled(enabled:boolean):void{this.enabled=enabled;this.keys.clear();this.velocity.stop();this.typing=false;this.selecting=false;this.selection?.clear();this.look?.exit();this.dropFocus();if(enabled)this.apply();}
+    setEnabled(enabled:boolean):void{this.cancelFull();this.enabled=enabled;this.keys.clear();this.velocity.stop();this.typing=false;this.selecting=false;this.selection?.clear();this.look?.exit();this.dropFocus();if(enabled)this.apply();}
     /** Pointer-lock mouse look option. On: click open space to capture the mouse; Esc releases it. */
     get pointerLook(): boolean { return this.lookEnabled; }
     setPointerLook(on: boolean): void {
@@ -329,6 +335,12 @@ export class FirstPersonControls {
     }
     /** True while the mouse is captured for look. */
     get locked(): boolean { return !!this.look?.locked; }
+    /** look2: the walking how-to, once per device (first stand-up). Afterwards the world speaks for itself: the screen
+     *  hint appears only while you aim at a screen in reach. */
+    private walkTip(): void {
+        try { if (typeof localStorage !== 'undefined') { if (localStorage.getItem(WALK_TIP_SEEN_KEY) === '1') return; localStorage.setItem(WALK_TIP_SEEN_KEY, '1'); } } catch { /* storage blocked: show it */ }
+        const hint = this.walkHint(); this.message(hint);
+    }
     private walkHint(): string { return this.lookEnabled ? 'Walking · WASD to move. Click open space for mouse look. Click a monitor to use it.' : WALK_HINT; }
     private centre(): { x: number; y: number } { const r = this.canvas.getBoundingClientRect(); return { x: r.left + r.width/2, y: r.top + r.height/2 }; }
     private lookBy(dx: number, dy: number, speed: number): void {
@@ -347,7 +359,7 @@ export class FirstPersonControls {
             this.canvas.parentElement.appendChild(dot); this.crosshair = dot;
         }
         if (this.crosshair) this.crosshair.style.display = locked ? 'block' : 'none';
-        if (this.enabled) this.message(locked ? 'Mouse look · Move the mouse to look · Click a monitor to use it · Esc releases the mouse.' : this.walkHint());
+        if (this.enabled && locked) this.message('Mouse look · Esc releases the mouse.');
     }
     get focus(): FocusState { return this.focusState; }
     get element(): HTMLCanvasElement { return this.canvas; }
@@ -405,6 +417,17 @@ export class FirstPersonControls {
         }
         return true;
     }
+    /** look2: a pending F (full screen on the nearest desk), fired only if no typing follows within BURST_MS. */
+    private pendingFull?: ReturnType<typeof setTimeout>;
+    private armFull(): void {
+        this.cancelFull();
+        this.pendingFull = setTimeout(() => { this.pendingFull = undefined;
+            // review fix: only if nothing changed meanwhile (sat down, Shape opened, focus left the world)
+            const doc = typeof document !== 'undefined' ? document : undefined, cl = doc?.body?.classList;
+            if (this.enabled && !this.attached && !this.typing && this.focusState.phase === 'walk' && doc?.activeElement === this.canvas
+                && !cl?.contains?.('omo-seated') && !cl?.contains?.('omo-shaping')) this.fullRequest?.(); }, BURST_MS);
+    }
+    private cancelFull(): void { if (this.pendingFull !== undefined) { clearTimeout(this.pendingFull); this.pendingFull = undefined; } }
     /** Ease back to the exact walking pose. */
     detach(): void {
         if (!this.attached) return;
@@ -412,7 +435,7 @@ export class FirstPersonControls {
         this.flight = { from: this.currentView(), start: performance.now() - (reducedMotion() ? EASE_MS : 0) };
         this.setFocus({ ...this.focusState, phase: 'returning', full: false });
         this.apply();
-        this.message('Walking · WASD to move. Drag to look. Click a monitor to use it.');
+        this.walkTip();
     }
     setFull(full: boolean): void { if (this.attached && this.focusState.full !== full) this.setFocus({ ...this.focusState, full }); }
     /** The attached screen's on-canvas rectangle, in canvas CSS pixels. */
@@ -485,5 +508,5 @@ export class FirstPersonControls {
         if (typing !== w.typing) { w.typing = typing; d.typing = typing; }
     }
     reset():void{this.selection?.clear();this.selecting=false;this.dropFocus();this.pose={...(this.home??PLAYER_HOME)}; /* w2:render */this.typing=false;this.keys.clear();this.velocity.stop();this.apply();}
-    dispose():void{this.listeners.forEach(dispose=>dispose());this.keys.clear();this.focusListeners.clear();}
+    dispose():void{this.cancelFull();this.listeners.forEach(dispose=>dispose());this.keys.clear();this.focusListeners.clear();}
 }

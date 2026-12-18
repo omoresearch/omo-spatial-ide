@@ -17,6 +17,11 @@ export interface HomeScreenProps {
     onOpenFolder(): void;
     onClone(url: string): void;
     onSample(): void;
+    /** look2: an empty project ~/Omo/<name>. */
+    onNewProject(name: string): void;
+    /** look2: home opened from this project (File > Open Project): Esc / "Back to …" returns to it. */
+    backTo?: string;
+    onBack?(): void;
     onOpenProject(path: string): void;
     onExplore(): void;
 }
@@ -24,10 +29,13 @@ export interface HomeScreenProps {
 export function HomeScreen(props: HomeScreenProps): React.ReactElement {
     const [cloning, setCloning] = React.useState(false);
     const [url, setUrl] = React.useState('');
+    const [naming, setNaming] = React.useState(false); // look2: New project
+    const [name, setName] = React.useState('');
+    const nameBox = React.useRef<HTMLInputElement>(null);
     const first = React.useRef<HTMLButtonElement>(null);
     const urlBox = React.useRef<HTMLInputElement>(null);
     const mac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
-    React.useEffect(() => { const id = window.setTimeout(() => (cloning ? urlBox.current : first.current)?.focus(), 50); return () => window.clearTimeout(id); }, [cloning]);
+    React.useEffect(() => { const id = window.setTimeout(() => (naming ? nameBox.current : cloning ? urlBox.current : first.current)?.focus(), 50); return () => window.clearTimeout(id); }, [cloning, naming]);
     // The home screen is the whole window: the workbench behind it is hidden and inert (no stray focus, no reading it).
     React.useEffect(() => {
         document.body.classList.add('omo-home-open');
@@ -37,22 +45,32 @@ export function HomeScreen(props: HomeScreenProps): React.ReactElement {
     React.useEffect(() => {
         const key = (e: KeyboardEvent): void => {
             if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') { e.preventDefault(); e.stopImmediatePropagation(); props.onOpenFolder(); }
+            else if (e.key === 'Escape' && props.backTo && props.onBack && !props.busy && (e.target as Element | null)?.closest?.('[data-testid="omo-home"]') && !(e.target instanceof HTMLInputElement && e.target.value)) { e.preventDefault(); e.stopImmediatePropagation(); props.onBack(); }
         };
         window.addEventListener('keydown', key, true); return () => window.removeEventListener('keydown', key, true);
-    }, [props.onOpenFolder]);
+    }, [props.onOpenFolder, props.backTo, props.onBack, props.busy]);
     const busy = !!props.busy;
     const projects = props.info?.projects ?? [];
     const okUrl = validCloneUrl(url);
     const layer = <section className="omo-home" data-testid="omo-home" role="dialog" aria-modal="true" aria-label="Open a project" onKeyDown={e => e.stopPropagation()}>
         <div className="omo-home-card">
             <div className="omo-home-brand"><i aria-hidden="true" /><b>omo</b><span>Spatial IDE</span></div>
+            {props.backTo && props.onBack && <button type="button" className="omo-home-link omo-home-back" data-testid="home-back" disabled={busy} onClick={props.onBack}>‹ Back to {props.backTo} <kbd>Esc</kbd></button>}
             <h1>Open a project to start</h1>
             <p className="omo-home-sub">Your files, editor, terminal and Claude open at your desk, with your world all around.</p>
             <div className="omo-home-actions">
                 <button ref={first} type="button" className="omo-home-action is-primary" data-testid="home-open-folder" disabled={busy} onClick={props.onOpenFolder}>
                     <span className="omo-home-ico codicon codicon-folder-opened" aria-hidden="true" /><span><strong>Open folder…</strong><small>A project already on this computer</small></span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd>
                 </button>
-                <button type="button" className="omo-home-action" data-testid="home-clone" disabled={busy} aria-expanded={cloning} onClick={() => setCloning(c => !c)}>
+                <button type="button" className="omo-home-action" data-testid="home-new-project" disabled={busy} aria-expanded={naming} onClick={() => { setNaming(n => !n); setCloning(false); }}>
+                    <span className="omo-home-ico codicon codicon-new-folder" aria-hidden="true" /><span><strong>New project</strong><small>An empty project in ~/Omo, ready for your first file</small></span>
+                </button>
+                {naming && <form className="omo-home-clone" onSubmit={e => { e.preventDefault(); if (name.trim() && !busy) props.onNewProject(name.trim()); }}>
+                    <input ref={nameBox} data-testid="home-new-name" type="text" spellCheck={false} autoComplete="off" placeholder="Project name, e.g. my-app" value={name} maxLength={80}
+                        onChange={e => setName(e.target.value)} aria-label="Project name" />
+                    <button type="submit" data-testid="home-new-go" disabled={!name.trim() || busy}>Create</button>
+                </form>}
+                <button type="button" className="omo-home-action" data-testid="home-clone" disabled={busy} aria-expanded={cloning} onClick={() => { setCloning(c => !c); setNaming(false); }}>
                     <span className="omo-home-ico codicon codicon-repo-clone" aria-hidden="true" /><span><strong>Clone a repository</strong><small>From GitHub or any Git address</small></span>
                 </button>
                 {cloning && <form className="omo-home-clone" onSubmit={e => { e.preventDefault(); if (okUrl && !busy) props.onClone(url.trim()); }}>
@@ -70,7 +88,8 @@ export function HomeScreen(props: HomeScreenProps): React.ReactElement {
                 <ol>
                     <li>Open the sample (or your folder) and make a small edit, then save — <kbd>{mac ? '⌘S' : 'Ctrl+S'}</kbd></li>
                     <li>Run it in the terminal at the bottom, and ask Claude (panel on the right) to explain or change it</li>
-                    <li>Press <kbd>Space</kbd> to stand up in your 3D desk room, click a screen to use it, <kbd>Esc</kbd> to come back</li>
+                    {/* look2: the real keys. You land with the keys in your code, so Space types a space; Esc stays with the program. */}
+                    <li><b>Stand up</b> (bottom left, or <kbd>{mac ? '⌥⇧D' : 'Alt+Shift+D'}</kbd>) to walk your 3D office, click a screen to use it, <kbd>{mac ? '⌃⇧L' : 'Ctrl+Shift+L'}</kbd> to step back</li>
                 </ol>
                 <p>Help → Send Feedback opens an email to us with the app version filled in.</p>
             </div>

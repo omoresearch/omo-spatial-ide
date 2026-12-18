@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile } from 'node:child_process';
-import { ClaudeCommand, cloneName, HomeInfo, HomeTrust, HomeProject, LAUNCHER_README_HEAD, MAX_PROJECTS, OmoHomeService, PROJECT_ROOTS, validCloneUrl } from '../common/home-protocol';
+import { ClaudeCommand, cloneName, HomeInfo, HomeTrust, HomeProject, LAUNCHER_README_HEAD, MAX_PROJECTS, newProjectName, OmoHomeService, PROJECT_ROOTS, validCloneUrl } from '../common/home-protocol';
 
 export interface HomeBackendOptions {
     /** The user's home directory (tests: a fixture folder). */
@@ -205,6 +205,21 @@ export class HomeBackend implements OmoHomeService {
     }
     private isSample(dir: string): boolean { return fs.existsSync(path.join(dir, 'hello.py')); }
 
+    /** look2: Home > New project — the same empty project as the desktop File > New Project, inside ~/Omo. */
+    async createProject(input: { name: string }): Promise<{ path: string }> {
+        const title = String(input?.name ?? '').trim().slice(0, 80);
+        const base = newProjectName(title);
+        if (!base) throw new Error('Type a project name (letters or numbers).');
+        fs.mkdirSync(this.homeFolder, { recursive: true, mode: 0o755 });
+        let dir = path.join(this.homeFolder, base);
+        for (let i = 2; fs.existsSync(dir); i++) dir = path.join(this.homeFolder, `${base}-${i}`);
+        fs.mkdirSync(dir);
+        fs.writeFileSync(path.join(dir, 'README.md'), `# ${title.replace(/[\r\n]/g, ' ')}\n`, { flag: 'wx' });
+        fs.writeFileSync(path.join(dir, NEW_PROJECT_MARKER), 'Made by Omo (New project). Delete this file to be asked about trust like any other folder.\n', { flag: 'wx' });
+        await this.run(['init', '-q'], dir).catch(() => undefined);
+        return { path: fs.realpathSync(dir) };
+    }
+
     async clone(input: { url: string }): Promise<{ path: string }> {
         const url = String(input?.url ?? '').trim();
         if (!validCloneUrl(url)) throw new Error('Paste an https:// or git@ address of a Git repository (for example https://github.com/owner/repo).');
@@ -264,6 +279,7 @@ export function homeConnection(backend: OmoHomeService): OmoHomeService {
         trustFor: (input: { root: string }) => backend.trustFor(input),
         ensureClaudeTrust: (input: { root: string }) => backend.ensureClaudeTrust(input),
         createSample: () => backend.createSample(),
+        createProject: (input: { name: string }) => backend.createProject(input),
         clone: (input: { url: string }) => backend.clone(input),
         claude: () => backend.claude()
     }));

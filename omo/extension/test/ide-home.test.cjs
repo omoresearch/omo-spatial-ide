@@ -159,9 +159,9 @@ test('HomeBackend: Claude in the IDE starts in manual mode (asks before edits) u
     assert.match(src('claude-panel.tsx'), /return \[\.\.\.\(mode \?\? \[\]\), '--session-id', session\.id, \.\.\.\(question \? \[question\] : \[\]\)\];/); // r4: claudeArgs
 });
 
-test('RPC: only the six home methods reach the peer (r5 added ensureClaudeTrust)', () => {
+test('RPC: only the seven home methods reach the peer (r5 added ensureClaudeTrust, look2 createProject)', () => {
     const c = homeConnection(new HomeBackend({ home: tmp(), env: {} }));
-    assert.deepEqual(Object.keys(c).sort(), ['claude', 'clone', 'createSample', 'describe', 'ensureClaudeTrust', 'trustFor']);
+    assert.deepEqual(Object.keys(c).sort(), ['claude', 'clone', 'createProject', 'createSample', 'describe', 'ensureClaudeTrust', 'trustFor']);
     assert.equal(Object.getPrototypeOf(c), null); assert.ok(Object.isFrozen(c));
 });
 

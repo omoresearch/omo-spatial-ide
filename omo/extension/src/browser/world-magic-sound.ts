@@ -11,6 +11,8 @@
 import { onWorldMagicChange, worldMagicSettings } from './world-magic-settings';
 
 type Ctx = AudioContext;
+/** look2: input-quiet time before the audio graph is built (never inside a key/click; ~190 ms on an Intel Mac). */
+export const QUIET_MS = 2500;
 
 export class WorldMagicSound {
     private ctx?: Ctx;
@@ -23,11 +25,21 @@ export class WorldMagicSound {
 
     constructor(private readonly roomTone = true) {
         if (typeof window === 'undefined') return;
-        const unlock = (): void => { this.unlocked = true; this.ensure(); };
+        // look2 (Kaviru: "laggy at some points"): building the audio graph + room-tone noise ran INSIDE the first key or
+        // click (about 190 ms of script on the Intel MacBook, on the first step). A key or click only unlocks audio; the
+        // device starts once input has been quiet for 2.5 s, or when a sound is actually needed (a chime).
+        const unlock = (): void => { this.unlocked = true; this.armQuietStart(); };
         for (const name of ['pointerdown', 'keydown'] as const) { window.addEventListener(name, unlock, { capture: true, passive: true }); this.off.push(() => window.removeEventListener(name, unlock, { capture: true } as EventListenerOptions)); }
         this.off.push(onWorldMagicChange(() => this.applyVolume()));
     }
 
+    private quietTimer?: ReturnType<typeof setTimeout>;
+    /** Start the audio device only after input has been quiet for QUIET_MS (re-armed by every key/click). */
+    private armQuietStart(): void {
+        if (this.ctx) return;
+        if (this.quietTimer !== undefined) clearTimeout(this.quietTimer);
+        this.quietTimer = setTimeout(() => { this.quietTimer = undefined; this.ensure(); }, QUIET_MS);
+    }
     private level(): number { return worldMagicSettings.enabled && !worldMagicSettings.muted ? worldMagicSettings.volume : 0; }
 
     private ensure(): Ctx | undefined {
@@ -77,7 +89,7 @@ export class WorldMagicSound {
         const ctx = this.ctx!, master = this.master!;
         const gain = ctx.createGain(); gain.gain.value = 0; gain.connect(master);
         // Filtered noise: soft room air.
-        const len = ctx.sampleRate * 4, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+        const len = Math.round(ctx.sampleRate * 1.5), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0); // look2: 1.5 s loop (was 4 s): a third of the work
         let b = 0; for (let i = 0; i < len; i++) { b = 0.985 * b + 0.015 * (Math.random() * 2 - 1); d[i] = b * 3.2; }
         const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
         const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
@@ -91,6 +103,7 @@ export class WorldMagicSound {
     }
 
     dispose(): void {
+        if (this.quietTimer !== undefined) clearTimeout(this.quietTimer);
         this.off.forEach(fn => fn()); this.off.length = 0;
         this.tone?.stop(); this.tone = undefined;
         void this.ctx?.close().catch(() => undefined); this.ctx = undefined;

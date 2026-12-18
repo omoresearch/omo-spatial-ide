@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { advancePlayer, ROOM_LAYOUTS } from '../common/player-state';
 import { stationPosition } from './world-stations'; // w2:runtime
+import { placePose } from '../common/omo-agent'; // look2
 import type { PlayerPose, RoomLayoutId } from '../common/player-state';
 import type { ChatEmote, PresenceColour, RoomMember } from '../common/presence-protocol';
 import { PRESENCE_COLOUR_HEX } from '../common/presence-protocol';
@@ -144,7 +145,10 @@ export class HudPeers {
     jumpToDesk(desk: DeskId): boolean {
         const controls = sceneControls(this.scene());
         if (!controls?.enabled || controls.cameraOwned) return false;
-        controls.releaseTyping(); controls.pose = deskSpot(this.layout(), desk); this.scene()?.invalidate();
+        // look2 (persona B, "breaks"): in the Bright hall "Go to desk" put you at the classic room's desk spot (-3.3, 0.9),
+        // 13 m from Desk 1, so Walk away left you lost. A world desk stands where its own monitor faces (placePose).
+        const world = this.scene()?.currentWorld?.(), ent = world?.entities.find(e => e.id === desk && e.kind === 'station');
+        controls.releaseTyping(); controls.pose = ent && world ? { ...placePose(ent, world), pitch: -0.05 } : deskSpot(this.layout(), desk); this.scene()?.invalidate();
         return true;
     }
     follow(id: string | undefined): void { this.following = id; this.stuckSince = 0; }

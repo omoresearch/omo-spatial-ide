@@ -93,19 +93,22 @@ export class HomeController {
         this.phase = 'seat';
         try { local()?.setItem(LAST_PROJECT_KEY, project!.path.fsPath()); } catch { /* private mode */ }
         this.host.update();
-        if (!this.host.hasRoom()) await this.host.createStarterRoom();
-        this.roomReady();
+        // look2 (persona C): a project opened for the first time (no room yet) always starts seated at its code, even when
+        // the person stood up in another project before; "keep standing" is for coming back to a project.
+        const fresh = !this.host.hasRoom();
+        if (fresh) await this.host.createStarterRoom();
+        this.roomReady(fresh);
     }
 
     /** A room exists for a real project. Seat the person once per load (unless they prefer standing), open a file. */
-    roomReady(): void {
+    roomReady(fresh = false): void {
         if (this.phase !== 'seat' || !this.host.hasRoom()) return;
         this.deps.seat.setAvailable(true);
         if (this.seatedOnce) return;
         this.seatedOnce = true;
         const pose = seatPose(this.host.world());
         if (pose) this.host.placeAt(pose);
-        if (this.deps.seat.preferSeated) { this.deps.seat.sit(false); void this.openStartFile(); }
+        if (fresh || this.deps.seat.preferSeated) { this.deps.seat.sit(false); void this.openStartFile(); }
         else { worldLoadGate.open('standing'); void this.deps.claude?.reveal(false); } // r6: standing = the world is the view
     }
 
@@ -143,22 +146,36 @@ export class HomeController {
         if (picked) this.open(picked.path.fsPath());
     })(); };
     readonly clone = (url: string): void => { void this.run(`Cloning ${url}…`, async () => { const r = await this.deps.service!.clone({ url }); this.open(r.path); }); };
+    readonly newProject = (name: string): void => { void this.run(`Making ${name.trim()}…`, async () => { const r = await this.deps.service!.createProject({ name }); this.open(r.path); }); };
     readonly sample = (): void => { void this.run('Making the sample project…', async () => { const r = await this.deps.service!.createSample(); this.open(r.path); }); };
     readonly explore = (): void => { try { session()?.setItem(SKIP_REOPEN_KEY, '1'); } catch { /* private mode */ } this.phase = 'legacy'; worldLoadGate.open('explore'); this.host.update(); };
     /** "Open project…" from the palette / File menu while working: back to the home screen. */
+    /** look2 (persona E): home opened from a project (File > Open Project) can go back to it: Esc or "Back to <project>". */
+    private returnTo?: { phase: HomeController['phase']; name: string };
     showHome(): void {
         try { session()?.setItem(SKIP_REOPEN_KEY, '1'); } catch { /* private mode */ }
+        const project = this.host.project();
+        this.returnTo = this.phase === 'seat' && project && this.host.hasRoom() ? { phase: this.phase, name: project.path.base } : undefined;
         this.phase = 'home'; this.error = ''; this.busy = '';
         void this.deps.service?.describe({ root: this.host.project()?.path.fsPath() }).then(i => { this.info = { ...i, isHome: true }; this.host.update(); });
         this.host.update();
     }
+    /** Back to the project home was opened from (nothing reloads: the room and the desk are still there). */
+    readonly back = (): void => {
+        const r = this.returnTo; if (!r) return;
+        this.returnTo = undefined; this.phase = r.phase; this.error = ''; this.busy = '';
+        try { session()?.removeItem(SKIP_REOPEN_KEY); } catch { /* private mode */ }
+        this.deps.seat.setAvailable(true); this.deps.seat.sit(false); this.host.update();
+    };
     private async run(label: string, action: () => Promise<void>): Promise<void> {
         if (this.busy) return;
         this.busy = label; this.error = ''; this.host.update();
         try { await action(); } catch (e) { this.busy = ''; this.error = e instanceof Error ? e.message.replace(/^Request '\w+' failed\s*/, '') : String(e); this.host.update(); }
     }
     homeProps(): HomeScreenProps {
-        return { info: this.info, busy: this.busy, error: this.error, onOpenFolder: this.openFolder, onClone: this.clone, onSample: this.sample,
+        return { info: this.info, busy: this.busy, error: this.error, onOpenFolder: this.openFolder, onClone: this.clone, onSample: this.sample, onNewProject: this.newProject,
+            backTo: this.returnTo?.name, onBack: this.back,
+
             onOpenProject: path => this.open(path), onExplore: this.explore };
     }
 }

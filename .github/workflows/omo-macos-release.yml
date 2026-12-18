@@ -257,6 +257,11 @@ jobs:
           file "$APP/Contents/MacOS/Omo Spatial IDE" "$APP/Contents/Resources/omo/vendor/node/bin/node" "$APP/Contents/Resources/omo/vendor/tmux/tmux"
           # r6: the .app is the native desktop app (Electron window); the server payload sits in Resources/omo.
           for f in LICENSE-EPL NOTICE.md SOURCE.txt; do test -s "$APP/Contents/Resources/omo/$f" || { echo "missing $f in the .app"; exit 1; }; done
+          # look2: the bundled Python (a fresh Mac has only Apple's 3.9, or none): it runs, has ssl/sqlite/venv, and the
+          # runtime host starts on it.
+          PY="$APP/Contents/Resources/omo/vendor/python/bin/python3"; test -s "$APP/Contents/Resources/omo/vendor/python/LICENSE.txt"
+          "$PY" -c 'import sys, ssl, sqlite3, venv, termios; assert sys.version_info >= (3, 11); print(sys.version.split()[0], ssl.OPENSSL_VERSION)'
+          lipo -archs "$PY" 2>/dev/null || file "$PY"
           sh packaging/smoke-desktop.sh "$APP/Contents/Resources/omo/omo-app" "$PWD/node_modules/puppeteer-core" "$CHROME" \
             --bundled-tmux "$APP/Contents/Resources/omo/vendor/tmux/tmux"
       - name: Self-test the native desktop window (real menu bar, sandboxed bridge, workbench loads)
@@ -267,14 +272,14 @@ jobs:
           # `exec @ARGV` goes through word splitting and silently runs nothing.
           HOME="$R/home" OMO_APP_NONINTERACTIVE=1 OMO_APP_STATE_DIR="$R/state" OMO_APP_LOG_DIR="$R/logs" THEIA_CONFIG_DIR="$R/theia" \
             OMO_SPATIAL_DATA="$R/data" OMO_SPATIAL_TMUX_SOCKET=omo-desktop-ci OMO_DESKTOP_USER_DATA="$R/ud" OMO_DESKTOP_SELF_TEST="$R/self.json" \
-            OMO_SPATIAL_TMUX="$APP/Contents/Resources/omo/vendor/tmux/tmux" \
+            OMO_SPATIAL_TMUX="$APP/Contents/Resources/omo/vendor/tmux/tmux" PATH="/usr/bin:/bin:/usr/sbin:/sbin" \
             perl -e 'alarm shift; exec { $ARGV[0] } @ARGV or die "exec $ARGV[0]: $!\n"' 240 "$APP/Contents/MacOS/Omo Spatial IDE" || true
           cat "$R/self.json" || { echo "no self-test result"; tail -50 "$R/logs/omo.log" || true; exit 1; }
           node -e "const r=require('$R/self.json'); if(!r.ok){console.error('desktop self-test failed'); process.exit(1)}"
       - name: Licence files in every package (EPL-2.0 needs them with compiled Theia code)
         run: |
           for t in "$DIST"/omo-spatial-ide-*-${{ matrix.platform }}.tar.gz; do
-            for f in LICENSE-EPL NOTICE.md SOURCE.txt; do tar -tzf "$t" | grep -q "^omo-spatial-ide-[^/]*/$f$" || { echo "missing $f in $t"; exit 1; }; done
+            for f in LICENSE-EPL NOTICE.md SOURCE.txt vendor/python/LICENSE.txt vendor/python/bin/python3; do tar -tzf "$t" | grep -q "^omo-spatial-ide-[^/]*/$f$" || { echo "missing $f in $t"; exit 1; }; done
           done
           if [ "$RUNNER_OS" = macOS ]; then
             MNT="$RUNNER_TEMP/omo-dmg-lic"; mkdir -p "$MNT"
