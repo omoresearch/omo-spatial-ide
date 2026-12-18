@@ -19,6 +19,9 @@ export interface HomeScreenProps {
     onSample(): void;
     /** look2: an empty project ~/Omo/<name>. */
     onNewProject(name: string): void;
+    /** look2: home opened from this project (File > Open Project): Esc / "Back to …" returns to it. */
+    backTo?: string;
+    onBack?(): void;
     onOpenProject(path: string): void;
     onExplore(): void;
 }
@@ -42,15 +45,17 @@ export function HomeScreen(props: HomeScreenProps): React.ReactElement {
     React.useEffect(() => {
         const key = (e: KeyboardEvent): void => {
             if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') { e.preventDefault(); e.stopImmediatePropagation(); props.onOpenFolder(); }
+            else if (e.key === 'Escape' && props.backTo && props.onBack && !(e.target instanceof HTMLInputElement && e.target.value)) { e.preventDefault(); e.stopImmediatePropagation(); props.onBack(); }
         };
         window.addEventListener('keydown', key, true); return () => window.removeEventListener('keydown', key, true);
-    }, [props.onOpenFolder]);
+    }, [props.onOpenFolder, props.backTo, props.onBack]);
     const busy = !!props.busy;
     const projects = props.info?.projects ?? [];
     const okUrl = validCloneUrl(url);
     const layer = <section className="omo-home" data-testid="omo-home" role="dialog" aria-modal="true" aria-label="Open a project" onKeyDown={e => e.stopPropagation()}>
         <div className="omo-home-card">
             <div className="omo-home-brand"><i aria-hidden="true" /><b>omo</b><span>Spatial IDE</span></div>
+            {props.backTo && props.onBack && <button type="button" className="omo-home-link omo-home-back" data-testid="home-back" disabled={busy} onClick={props.onBack}>‹ Back to {props.backTo} <kbd>Esc</kbd></button>}
             <h1>Open a project to start</h1>
             <p className="omo-home-sub">Your files, editor, terminal and Claude open at your desk, with your world all around.</p>
             <div className="omo-home-actions">

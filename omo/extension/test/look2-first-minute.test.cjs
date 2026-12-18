@@ -87,3 +87,13 @@ test('a project opened for the first time (no room yet) seats you at its code ev
     assert.match(c, /this\.roomReady\(fresh\)/);
     assert.match(c, /if \(fresh \|\| this\.deps\.seat\.preferSeated\)/);
 });
+
+// persona E (breaks): "File > Open Project (Omo home)… opens the home overlay with no way back to the project you are in:
+// Esc, Alt+Shift+D do not close it".
+test('home opened from a project has a way back: "Back to <project>" and Esc', () => {
+    const h = src('home-screen.tsx'), c = src('home-controller.ts');
+    assert.match(h, /data-testid="home-back"/);
+    assert.match(h, /e\.key === 'Escape' && props\.backTo && props\.onBack/);
+    assert.match(c, /readonly back = \(\): void =>/);
+    assert.match(c, /backTo: this\.returnTo\?\.name, onBack: this\.back/);
+});
