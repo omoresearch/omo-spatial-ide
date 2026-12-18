@@ -1,4 +1,4 @@
-import { commandJustFired, inTypingBurst, isTypedCharacter as isTypedLetter, noteKeyCommand } from './key-burst'; // agent-devs fix 2
+import { BURST_MS, commandJustFired, inTypingBurst, isTypedCharacter as isTypedLetter, noteKeyCommand } from './key-burst'; // agent-devs fix 2; look2: BURST_MS for F
 import * as THREE from 'three';
 import { advancePlayer, PLAYER_HOME, PlayerPose } from '../common/player-state';
 import type { RoomLayoutId } from '../common/player-state';
@@ -191,6 +191,7 @@ export class FirstPersonControls {
                 event.preventDefault(); if (!this.copyOverride?.()) this.selection?.copy(); return;
             }
             const attached = this.attached;
+            if (this.pendingFull !== undefined && !(event.key.toLowerCase() === 'f' && !event.repeat) && (isTypedLetter(event) || event.key === 'Enter')) this.cancelFull(); // look2: typing, not F
             // agent-devs fix 2: typing with no screen or text box focused. Drop command keys (B, G, L, F, ...) and say so once,
             // instead of letting the letters of a command or chat line open build mode, immersive view or mouse look.
             if (!this.typing && !attached && inTypingBurst(event) && !['w', 'a', 's', 'd'].includes(event.key.toLowerCase()) && !this.buildActive?.()) { // a b typed as the burst's first letter is undone by noteKeyCommand, so build mode is closed again here
@@ -274,7 +275,9 @@ export class FirstPersonControls {
             if(attached){if(key==='f'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();this.setFull(!this.focusState.full);}
                 else if(key==='tab'&&this.deskRequest&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();this.deskRequest(event.shiftKey?'previous':'next');} // omo focus lane
                 return;}
-            if(key==='f'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&this.fullRequest){event.preventDefault();this.keys.clear();this.fullRequest();return;}
+            // look2 (persona D, blocker): F attached the nearest desk AT ONCE, so the rest of a typed line ("fecho …" + Enter)
+            // ran in that shell. F now waits BURST_MS; any typed character in that window means typing, and nothing attaches.
+            if(key==='f'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&this.fullRequest){event.preventDefault();this.keys.clear();if(!event.repeat)this.armFull();return;}
             // omo immersive lane: G while walking. Esc never leaves immersive, so walking away from a screen keeps it.
             if(key==='g'&&!event.ctrlKey&&!event.metaKey&&!event.altKey){event.preventDefault();this.keys.clear();if(!event.repeat){window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT));noteKeyCommand(event,()=>window.dispatchEvent(new CustomEvent(IMMERSIVE_TOGGLE_EVENT)));}return;} // agent-devs: undone if "git…" was typed
             if(key==='l'&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.repeat){event.preventDefault();const was=this.lookEnabled;this.setPointerLook(!was);noteKeyCommand(event,()=>this.setPointerLook(was));return;}
@@ -405,6 +408,13 @@ export class FirstPersonControls {
         }
         return true;
     }
+    /** look2: a pending F (full screen on the nearest desk), fired only if no typing follows within BURST_MS. */
+    private pendingFull?: ReturnType<typeof setTimeout>;
+    private armFull(): void {
+        this.cancelFull();
+        this.pendingFull = setTimeout(() => { this.pendingFull = undefined; if (this.enabled && !this.attached && !this.typing) this.fullRequest?.(); }, BURST_MS);
+    }
+    private cancelFull(): void { if (this.pendingFull !== undefined) { clearTimeout(this.pendingFull); this.pendingFull = undefined; } }
     /** Ease back to the exact walking pose. */
     detach(): void {
         if (!this.attached) return;
@@ -485,5 +495,5 @@ export class FirstPersonControls {
         if (typing !== w.typing) { w.typing = typing; d.typing = typing; }
     }
     reset():void{this.selection?.clear();this.selecting=false;this.dropFocus();this.pose={...(this.home??PLAYER_HOME)}; /* w2:render */this.typing=false;this.keys.clear();this.velocity.stop();this.apply();}
-    dispose():void{this.listeners.forEach(dispose=>dispose());this.keys.clear();this.focusListeners.clear();}
+    dispose():void{this.cancelFull();this.listeners.forEach(dispose=>dispose());this.keys.clear();this.focusListeners.clear();}
 }

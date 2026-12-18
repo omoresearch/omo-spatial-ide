@@ -114,3 +114,26 @@ test('a typed "git log" does not leave the immersive view toggled; a held V neve
         c.dispose();
     } finally { f.restore(); }
 });
+
+// look2 (persona D, look1 bug hunt, BLOCKER): walking with no screen selected, typing "fecho leaked2" + Enter: F (full
+// screen on the nearest desk) attached Desk 1 at once, then "echo leaked2" + Enter RAN in that shell. A wrong shell can
+// run "rm -f …". F now waits BURST_MS: more typed letters in that window mean typing, and nothing attaches.
+test('a typed word starting with f never attaches a desk (the rest would run in its shell); a lone F still goes full screen', async () => {
+    const f = fresh(); try {
+        const { FirstPersonControls } = require(lib('first-person-controls.js'));
+        const { BURST_MS } = require(lib('key-burst.js'));
+        const input = [];
+        const c = new FirstPersonControls(f.canvas, new THREE.PerspectiveCamera(), () => undefined, t => input.push(t), () => {});
+        c.setEnabled(true);
+        let full = 0; c.fullRequest = () => { full++; };
+        const now = () => performance.now();
+        let t = now(); for (const ch of 'fecho leaked2') { key(f.canvas, ch, t); t += 40; } key(f.canvas, 'Enter', t);
+        await new Promise(r => setTimeout(r, BURST_MS + 200));
+        assert.equal(full, 0, 'F inside a typed word must not attach the nearest desk');
+        assert.deepEqual(input, [], 'nothing reaches a shell');
+        key(f.canvas, 'f', t + 5000); // a deliberate F, well after the typed line
+        await new Promise(r => setTimeout(r, BURST_MS + 200));
+        assert.equal(full, 1, 'a lone F still goes full screen on the nearest desk');
+        c.dispose();
+    } finally { f.restore(); }
+});
