@@ -32,3 +32,15 @@ test('opening a starter world while seated stands you up, so the preview and App
     assert.match(fn, /seat\.seated/);
     assert.match(fn, /seat\.stand\(/);
 });
+
+// persona E: "Esc does not leave the web wall address field; WASD then types into the URL (focus trap)".
+test('web wall address box: Esc or Ctrl+Shift+L leaves it, and Go hands the keys back to the world', () => {
+    const w = src('web-surface-strip.tsx');
+    assert.match(w, /onKeyDown=\{event => \{ if \(isLeaveAddressKey\(event\)\)/);
+    assert.match(w, /void props\.controller\?\.open\(url\); leaveAddressBox\(/);
+    const m = require('../lib/browser/web-surface-strip.js');
+    const k = (o) => ({ key: '', code: '', ctrlKey: false, shiftKey: false, altKey: false, metaKey: false, ...o });
+    assert.equal(m.isLeaveAddressKey(k({ key: 'Escape' })), true);
+    assert.equal(m.isLeaveAddressKey(k({ code: 'KeyL', key: 'L', ctrlKey: true, shiftKey: true })), true);
+    assert.equal(m.isLeaveAddressKey(k({ code: 'KeyL', key: 'l' })), false, 'typing an l stays in the box');
+});
