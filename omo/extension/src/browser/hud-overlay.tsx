@@ -36,7 +36,7 @@ export function HudOverlay(props: { hub: HudHub; view: HudView; chat: ChatState;
     // look2 (persona E): the Agents popover ignored Esc and clicks outside it (another focus trap in the world).
     React.useEffect(() => {
         if (!open) return undefined;
-        const key = (e: KeyboardEvent): void => { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); setOpen(false); } };
+        const key = (e: KeyboardEvent): void => { if (e.key === 'Escape' && !document.body.classList.contains('omo-seated')) { e.preventDefault(); e.stopImmediatePropagation(); setOpen(false); } };
         const down = (e: PointerEvent): void => { const t = e.target as Element | null; if (!t?.closest?.('.omo-hud-notices')) setOpen(false); };
         window.addEventListener('keydown', key, true); window.addEventListener('pointerdown', down, true);
         return () => { window.removeEventListener('keydown', key, true); window.removeEventListener('pointerdown', down, true); };

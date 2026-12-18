@@ -323,3 +323,11 @@ test('a symlinked folder above the data directory works; a symlink inside Omo st
   fs.symlinkSync(outside, path.join(real, 'omo-data', 'task-workspaces'), 'dir');
   await assert.rejects(backend().list(s.uri), /symlink/);
 });
+
+// look2 review: only folders ABOVE the data directory may be symlinks; a symlinked data directory itself is still refused.
+test('a symlinked data directory itself is still refused', async () => {
+  const s = makeRepo('linked-datadir');
+  const real = path.join(s.root, 'real-data'); fs.mkdirSync(real);
+  const link = path.join(s.root, 'data-link'); fs.symlinkSync(real, link, 'dir');
+  await assert.rejects(new TaskWorkspaceBackend({ locations: { dataDir: link } }).list(s.uri), /symlink/);
+});

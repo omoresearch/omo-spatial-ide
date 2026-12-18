@@ -202,6 +202,7 @@ export class FirstPersonControls {
                 return;
             }
             if (!inTypingBurst(event)) this.burstWarned = false;
+            if (!this.typing && !attached && ['w', 'a', 's', 'd'].includes(event.key.toLowerCase()) && !event.repeat) this.walkTip(); // look2 review: the one-time tip on the first walk
             // A letter right after a one-key command (the r of "brew" after b opened build mode) is held back: it is
             // either the start of typing (and the command gets undone) or a second deliberate key after a pause.
             if (!this.typing && !attached && isTypedLetter(event) && !['w', 'a', 's', 'd', 'b'].includes(event.key.toLowerCase()) && commandJustFired(event.timeStamp)) { event.preventDefault(); return; }
@@ -322,7 +323,7 @@ export class FirstPersonControls {
     }
     releaseTyping():void{this.selecting=false;this.selection?.clear();if(!this.typing)return;this.typing=false;this.keys.clear();this.apply();}
     focusTerminal():void {this.look?.exit();this.typing=true;this.keys.clear();this.velocity.stop();this.canvas.focus({preventScroll:true});this.apply();this.message(this.attached?'Attached · Typing on this screen · Esc goes to the program · Ctrl+Shift+L to walk away.':'Typing on the in-world monitor · Esc goes to the program · Ctrl+Shift+L to walk away.');}
-    setEnabled(enabled:boolean):void{this.enabled=enabled;this.keys.clear();this.velocity.stop();this.typing=false;this.selecting=false;this.selection?.clear();this.look?.exit();this.dropFocus();if(enabled)this.apply();}
+    setEnabled(enabled:boolean):void{this.cancelFull();this.enabled=enabled;this.keys.clear();this.velocity.stop();this.typing=false;this.selecting=false;this.selection?.clear();this.look?.exit();this.dropFocus();if(enabled)this.apply();}
     /** Pointer-lock mouse look option. On: click open space to capture the mouse; Esc releases it. */
     get pointerLook(): boolean { return this.lookEnabled; }
     setPointerLook(on: boolean): void {
@@ -420,7 +421,11 @@ export class FirstPersonControls {
     private pendingFull?: ReturnType<typeof setTimeout>;
     private armFull(): void {
         this.cancelFull();
-        this.pendingFull = setTimeout(() => { this.pendingFull = undefined; if (this.enabled && !this.attached && !this.typing) this.fullRequest?.(); }, BURST_MS);
+        this.pendingFull = setTimeout(() => { this.pendingFull = undefined;
+            // review fix: only if nothing changed meanwhile (sat down, Shape opened, focus left the world)
+            const doc = typeof document !== 'undefined' ? document : undefined, cl = doc?.body?.classList;
+            if (this.enabled && !this.attached && !this.typing && this.focusState.phase === 'walk' && doc?.activeElement === this.canvas
+                && !cl?.contains?.('omo-seated') && !cl?.contains?.('omo-shaping')) this.fullRequest?.(); }, BURST_MS);
     }
     private cancelFull(): void { if (this.pendingFull !== undefined) { clearTimeout(this.pendingFull); this.pendingFull = undefined; } }
     /** Ease back to the exact walking pose. */

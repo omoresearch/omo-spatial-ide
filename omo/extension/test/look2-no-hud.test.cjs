@@ -28,3 +28,9 @@ test('the walking how-to is a one-time first-run hint, not repeated on every wal
     assert.doesNotMatch(c, /this\.message\('Walking · WASD to move\. Drag to look\. Click a monitor to use it\.'\)/);
     assert.doesNotMatch(c, /this\.message\(locked \? 'Mouse look[^']*' : this\.walkHint\(\)\)/);
 });
+
+// review fix: the one-time tip was only shown on Esc / walk-away, so a newcomer who stood up and walked never saw it.
+test('the one-time walking tip appears on the first walk key, then never again', () => {
+    const c = src('first-person-controls.ts');
+    assert.match(c, /\['w', 'a', 's', 'd'\]\.includes\(event\.key\.toLowerCase\(\)\) && !event\.repeat\) this\.walkTip\(\)/);
+});

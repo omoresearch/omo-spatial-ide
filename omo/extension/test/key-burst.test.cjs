@@ -137,3 +137,21 @@ test('a typed word starting with f never attaches a desk (the rest would run in 
         c.dispose();
     } finally { f.restore(); }
 });
+
+// look2 review: a pending F must not fire if you sat down (or opened Shape / moved focus) within BURST_MS.
+test('a lone F does not attach when you sit down before it fires, or when the walker is disabled', async () => {
+    const f = fresh(); try {
+        const { FirstPersonControls } = require(lib('first-person-controls.js'));
+        const { BURST_MS } = require(lib('key-burst.js'));
+        const c = new FirstPersonControls(f.canvas, new THREE.PerspectiveCamera(), () => undefined, () => {}, () => {});
+        c.setEnabled(true); let full = 0; c.fullRequest = () => { full++; };
+        const seated = new Set(); global.document.body.classList.contains = k => seated.has(k);
+        key(f.canvas, 'f', performance.now() + 5000); seated.add('omo-seated');
+        await new Promise(r => setTimeout(r, BURST_MS + 200));
+        assert.equal(full, 0, 'sat down meanwhile: no attach behind the IDE');
+        seated.clear(); key(f.canvas, 'f', performance.now() + 10000); c.setEnabled(false);
+        await new Promise(r => setTimeout(r, BURST_MS + 200));
+        assert.equal(full, 0, 'disabled meanwhile: cancelled');
+        c.dispose();
+    } finally { f.restore(); }
+});

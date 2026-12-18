@@ -282,7 +282,8 @@ export class TaskWorkspaceBackend implements TaskWorkspaceService {
         // /var -> /private/var, a symlinked home or dotfiles folder). Refusing it broke Code review for good ("runtime
         // data directory must not be a symlink"). Resolve the existing part once; every check from the data directory
         // down (the state, worktree and manifest paths Omo owns) still refuses symlinks.
-        this.dataDir = realExistingPrefix(path.resolve(host.locations.dataDir));
+        const dataDir = path.resolve(host.locations.dataDir);
+        this.dataDir = path.join(realExistingPrefix(path.dirname(dataDir)), path.basename(dataDir)); // review fix: the data dir itself is still checked
         this.stateDir = path.join(this.dataDir, TASK_DIR);
         this.worktreesDir = path.join(this.stateDir, WORKTREE_DIR);
         this.manifestPath = path.join(this.stateDir, MANIFEST_FILE);

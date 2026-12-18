@@ -45,10 +45,10 @@ export function HomeScreen(props: HomeScreenProps): React.ReactElement {
     React.useEffect(() => {
         const key = (e: KeyboardEvent): void => {
             if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') { e.preventDefault(); e.stopImmediatePropagation(); props.onOpenFolder(); }
-            else if (e.key === 'Escape' && props.backTo && props.onBack && !(e.target instanceof HTMLInputElement && e.target.value)) { e.preventDefault(); e.stopImmediatePropagation(); props.onBack(); }
+            else if (e.key === 'Escape' && props.backTo && props.onBack && !props.busy && (e.target as Element | null)?.closest?.('[data-testid="omo-home"]') && !(e.target instanceof HTMLInputElement && e.target.value)) { e.preventDefault(); e.stopImmediatePropagation(); props.onBack(); }
         };
         window.addEventListener('keydown', key, true); return () => window.removeEventListener('keydown', key, true);
-    }, [props.onOpenFolder, props.backTo, props.onBack]);
+    }, [props.onOpenFolder, props.backTo, props.onBack, props.busy]);
     const busy = !!props.busy;
     const projects = props.info?.projects ?? [];
     const okUrl = validCloneUrl(url);

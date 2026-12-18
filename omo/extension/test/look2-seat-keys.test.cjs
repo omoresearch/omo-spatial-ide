@@ -84,6 +84,6 @@ test('closing Shape puts you back where you stood; a re-home is undone; once you
 // persona E: "Esc does not close the Agents (bell) popover; neither does clicking the world".
 test('the Agents popover closes on Esc and on a click outside it', () => {
     const h = src('hud-overlay.tsx');
-    assert.match(h, /if \(e\.key === 'Escape'\) \{[^}]*setOpen\(false\)/);
+    assert.match(h, /if \(e\.key === 'Escape' && !document\.body\.classList\.contains\('omo-seated'\)\) \{[^}]*setOpen\(false\)/); // review: seated, Esc belongs to the editor
     assert.match(h, /closest\?\.\('\.omo-hud-notices'\)\) setOpen\(false\)/);
 });
