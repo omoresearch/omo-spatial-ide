@@ -202,8 +202,6 @@ const SCALE_STEPS = [1, 0.85, 0.72, 0.6, 0.5];
 const MIN_PIXEL_RATIO = 0.75;
 /** A still view is redrawn sharp after this pause (a short stop between keys keeps the reduced step). */
 const SHARPEN_DELAY_MS = 350;
-/** look2: sharpening a still view costs two render-target reallocations per walk (942 ms on an Intel Mac): off. */
-const SHARPEN_ON_STILL = false;
 /** A rendered interval above SLOW_FRAME_MS missed a 60 Hz vsync. SLOW_LIMIT misses in a window step down. */
 const SLOW_FRAME_MS = 25, SLOW_LIMIT = 2, SCALE_WINDOW = 30, SCALE_DOWN_COOLDOWN_MS = 500, SCALE_UP_COOLDOWN_MS = 4000;
 /** Inspection data (dataset JSON) while the view moves: at most this often; always once when it settles. */
@@ -1832,12 +1830,8 @@ export class RoomScene {
             this.idle=true;
             // Settled: flush throttled inspection data and give the resolution back.
             if(this.dataPending)this.updateOverlays(w,h,now,false);
-            // look2 (Kaviru: "laggy at some points"): a still view used to sharpen to full resolution after 350 ms, and the
-            // first step afterwards dropped back — two resizes of every HalfFloat MSAA render target. On the Intel MacBook
-            // the drop alone froze the FIRST STEP of every walk for 942 ms. A still view now keeps the walking resolution
-            // (it was chosen because full resolution missed frames here); the governor still steps back up after a long
-            // clean run of motion. One resize per real change, never one per start/stop.
-            if(SHARPEN_ON_STILL&&this.scaleStep&&this.sharpTimer===undefined)this.sharpTimer=window.setTimeout(()=>{
+            // A still view is redrawn at full resolution after a short pause. The step is remembered for the next walk.
+            if(this.scaleStep&&this.sharpTimer===undefined)this.sharpTimer=window.setTimeout(()=>{
                 this.sharpTimer=undefined;if(this.disposed||!this.idle||!this.scaleStep)return;
                 this.sharpStep=this.scaleStep;this.applyScale(0);this.invalidate();
             },SHARPEN_DELAY_MS);
