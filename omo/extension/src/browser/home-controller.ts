@@ -93,19 +93,22 @@ export class HomeController {
         this.phase = 'seat';
         try { local()?.setItem(LAST_PROJECT_KEY, project!.path.fsPath()); } catch { /* private mode */ }
         this.host.update();
-        if (!this.host.hasRoom()) await this.host.createStarterRoom();
-        this.roomReady();
+        // look2 (persona C): a project opened for the first time (no room yet) always starts seated at its code, even when
+        // the person stood up in another project before; "keep standing" is for coming back to a project.
+        const fresh = !this.host.hasRoom();
+        if (fresh) await this.host.createStarterRoom();
+        this.roomReady(fresh);
     }
 
     /** A room exists for a real project. Seat the person once per load (unless they prefer standing), open a file. */
-    roomReady(): void {
+    roomReady(fresh = false): void {
         if (this.phase !== 'seat' || !this.host.hasRoom()) return;
         this.deps.seat.setAvailable(true);
         if (this.seatedOnce) return;
         this.seatedOnce = true;
         const pose = seatPose(this.host.world());
         if (pose) this.host.placeAt(pose);
-        if (this.deps.seat.preferSeated) { this.deps.seat.sit(false); void this.openStartFile(); }
+        if (fresh || this.deps.seat.preferSeated) { this.deps.seat.sit(false); void this.openStartFile(); }
         else { worldLoadGate.open('standing'); void this.deps.claude?.reveal(false); } // r6: standing = the world is the view
     }
 

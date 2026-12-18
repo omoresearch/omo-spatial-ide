@@ -78,3 +78,12 @@ test('Open folder replaces the project in this window (workspace.preserveWindow)
     const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../../browser-app/package.json'), 'utf8'));
     assert.equal(pkg.theia.frontend.config.preferences['workspace.preserveWindow'], true);
 });
+
+// persona C: "Opening a real folder lands in the 3D World (standing), not seated at the editor like the sample did" —
+// the device remembered an earlier stand-up. A project opened for the first time starts at its code.
+test('a project opened for the first time (no room yet) seats you at its code even after an earlier stand-up', () => {
+    const c = src('home-controller.ts');
+    assert.match(c, /const fresh = !this\.host\.hasRoom\(\)/);
+    assert.match(c, /this\.roomReady\(fresh\)/);
+    assert.match(c, /if \(fresh \|\| this\.deps\.seat\.preferSeated\)/);
+});
