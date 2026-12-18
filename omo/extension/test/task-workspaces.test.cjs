@@ -302,3 +302,24 @@ test('refuses configured partial clones before any remote helper can run', async
   }
   assert.equal(fs.existsSync(sentinel), false, 'partial-clone refusal must not invoke a remote helper');
 });
+
+// look2 (persona D, look1 bug hunt): Code review / task workspaces failed for good with "runtime data directory must not
+// be a symlink" when any folder ABOVE the data directory was a symlink (macOS /tmp and /var, a symlinked home or
+// dotfiles folder). A symlink above is the person's own layout; Omo's own state below it still refuses symlinks.
+test('a symlinked folder above the data directory works; a symlink inside Omo state is still refused', async () => {
+  const s = makeRepo('linked-parent');
+  const real = path.join(s.root, 'real-home');
+  fs.mkdirSync(real);
+  const link = path.join(s.root, 'home-link');
+  fs.symlinkSync(real, link, 'dir');
+  const backend = () => new TaskWorkspaceBackend({ locations: { dataDir: path.join(link, 'omo-data') } });
+  const created = await backend().create({ projectUri: s.uri, name: 'Linked', confirmedCreate: true });
+  assert.ok(created && created.id, JSON.stringify(created));
+  const listed = await backend().list(s.uri);
+  assert.equal(listed.length, 1);
+  assert.ok(fs.existsSync(path.join(real, 'omo-data', 'task-workspaces')), 'state lives under the real folder');
+  fs.rmSync(path.join(real, 'omo-data', 'task-workspaces'), { recursive: true, force: true });
+  const outside = path.join(s.root, 'outside2'); fs.mkdirSync(outside);
+  fs.symlinkSync(outside, path.join(real, 'omo-data', 'task-workspaces'), 'dir');
+  await assert.rejects(backend().list(s.uri), /symlink/);
+});

@@ -1,0 +1,25 @@
+'use strict';
+// look2 (Kaviru, 19 Dec 2026): sit/stand must never leave the keys in a dead place (persona E, look1 bug hunt).
+//   - "Sit back down (Alt+Shift+D) does not return focus to the editor you left; keys typed go nowhere."
+//   - "Sitting down while attached to a busy desk monitor: keys go to the Explorer tree filter, canvas still says
+//      typing=true" (the desk kept the keys behind the IDE).
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
+const src = f => fs.readFileSync(path.join(__dirname, '../src/browser', f), 'utf8');
+
+test('sitting down hands the keys back to the code you left (the last file tab), not the file tree', () => {
+    const s = src('seat-service.ts');
+    assert.match(s, /focusCode\(/, 'a focusCode step runs after sitting');
+    const apply = s.slice(s.indexOf('private apply('), s.indexOf('/** Files left, a terminal below'));
+    assert.match(apply, /focusCode/, 'apply(true) gives the keys to the code');
+    const fc = s.slice(s.indexOf('focusCode('));
+    assert.match(fc, /lastMainId/, 'the tab you had in front');
+    assert.match(fc, /activateWidget/, 'activateWidget gives it the keys (Theia focuses the editor)');
+});
+
+test('sitting down while attached to a desk monitor detaches it first (the desk never keeps the keys behind the IDE)', () => {
+    const w = src('omo-world-widget.tsx');
+    assert.match(w, /seat\.onDidChange\(/, 'the world listens to sit/stand');
+    const hook = w.slice(w.indexOf('seat.onDidChange('), w.indexOf('seat.onDidChange(') + 400);
+    assert.match(hook, /focusMode\.controls\?\.attached/);
+    assert.match(hook, /detach\(\)|exit\(\)/);
+});

@@ -548,6 +548,10 @@ export class OmoWorldWidget extends ReactWidget {
         this.toDispose.push(this.workspace.onWorkspaceChanged(roots => this.projectChanged(roots[0]?.resource)));
         this.initialize().catch(error => { this.error = String(error); this.initialized = true; this.update(); });
         // ide-home: File → Open Project (Omo home) / palette "Omo: Open project…" brings the home screen back.
+        // look2 (persona E): sitting down while attached to a desk monitor detached nothing, so the desk kept the keys behind
+        // the IDE (canvas typing=true, keys landed in the Explorer filter). Sitting walks away from the desk first; the
+        // desk's programs keep running.
+        this.toDispose.push(this.seat.onDidChange(seated => { if (seated && this.focusMode.controls?.attached) { this.worldScene?.releaseTyping(); this.focusMode.controls.detach(); } }));
         const showHome = (): void => { this.seat.setAvailable(false); this.homeController().showHome(); };
         window.addEventListener(HOME_SHOW_EVENT, showHome);
         this.toDispose.push({ dispose: () => { window.removeEventListener(HOME_SHOW_EVENT, showHome); this.seat.setAvailable(false); } });
