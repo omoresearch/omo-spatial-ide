@@ -1,0 +1,40 @@
+FAIL omo-spatial-ide-0.14.0-darwin-arm64.tar.gz
+     - missing omo-spatial-ide-0.14.0-darwin-arm64/LICENSE-EPL
+     - missing omo-spatial-ide-0.14.0-darwin-arm64/LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION
+     - missing omo-spatial-ide-0.14.0-darwin-arm64/NOTICE.md
+     - omo-spatial-ide-0.14.0-darwin-arm64/INSTALL.txt: no "Source: https://github.com/omoresearch/omo-spatial-ide" line
+     - omo-spatial-ide-0.14.0-darwin-arm64/README.md: no "Source: https://github.com/omoresearch/omo-spatial-ide" line
+     - missing omo-spatial-ide-0.14.0-darwin-arm64/THIRD-PARTY-NOTICES.md
+     - missing omo-spatial-ide-0.14.0-darwin-arm64/licenses/GPL-3.0.txt
+FAIL omo-spatial-ide-0.14.0-darwin-x64.tar.gz
+     - missing omo-spatial-ide-0.14.0-darwin-x64/LICENSE-EPL
+     - missing omo-spatial-ide-0.14.0-darwin-x64/LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION
+     - missing omo-spatial-ide-0.14.0-darwin-x64/NOTICE.md
+     - omo-spatial-ide-0.14.0-darwin-x64/INSTALL.txt: no "Source: https://github.com/omoresearch/omo-spatial-ide" line
+     - omo-spatial-ide-0.14.0-darwin-x64/README.md: no "Source: https://github.com/omoresearch/omo-spatial-ide" line
+     - missing omo-spatial-ide-0.14.0-darwin-x64/THIRD-PARTY-NOTICES.md
+     - missing omo-spatial-ide-0.14.0-darwin-x64/licenses/GPL-3.0.txt
+FAIL omo-spatial-ide-0.14.0-linux-x64.tar.gz
+     - missing omo-spatial-ide-0.14.0-linux-x64/LICENSE-EPL
+     - missing omo-spatial-ide-0.14.0-linux-x64/LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION
+     - missing omo-spatial-ide-0.14.0-linux-x64/NOTICE.md
+     - omo-spatial-ide-0.14.0-linux-x64/INSTALL.txt: no "Source: https://github.com/omoresearch/omo-spatial-ide" line
+     - omo-spatial-ide-0.14.0-linux-x64/README.md: no "Source: https://github.com/omoresearch/omo-spatial-ide" line
+     - missing omo-spatial-ide-0.14.0-linux-x64/THIRD-PARTY-NOTICES.md
+     - missing omo-spatial-ide-0.14.0-linux-x64/licenses/GPL-3.0.txt
+FAIL Omo-Spatial-IDE-0.1.0-darwin-arm64.app.zip
+     - the zip must hold ONE top folder that does not end in .app (found: Omo Spatial IDE.app)
+FAIL Omo-Spatial-IDE-0.1.0-darwin-x64.app.zip
+     - the zip must hold ONE top folder that does not end in .app (found: Omo Spatial IDE.app)
+FAIL Omo-Spatial-IDE-0.14.0-x86_64.AppImage
+     - missing LICENSE-EPL
+     - missing LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION
+     - missing NOTICE.md
+     - missing app/LICENSE-EPL
+     - missing app/LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION
+     - missing app/NOTICE.md
+     - app/INSTALL.txt: no "Source: https://github.com/omoresearch/omo-spatial-ide" line
+     - app/README.md: no "Source: https://github.com/omoresearch/omo-spatial-ide" line
+     - missing app/THIRD-PARTY-NOTICES.md
+     - missing app/licenses/GPL-3.0.txt
+{"ok":false,"checked":6,"failed":["omo-spatial-ide-0.14.0-darwin-arm64.tar.gz","omo-spatial-ide-0.14.0-darwin-x64.tar.gz","omo-spatial-ide-0.14.0-linux-x64.tar.gz","Omo-Spatial-IDE-0.1.0-darwin-arm64.app.zip","Omo-Spatial-IDE-0.1.0-darwin-x64.app.zip","Omo-Spatial-IDE-0.14.0-x86_64.AppImage"]}

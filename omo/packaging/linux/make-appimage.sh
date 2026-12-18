@@ -19,6 +19,11 @@ trap 'rm -rf "$WORK"' EXIT INT TERM
 APPDIR="$WORK/Omo_Spatial_IDE.AppDir"
 mkdir -p "$APPDIR/usr/share/icons/hicolor/256x256/apps" "$APPDIR/usr/share/applications"
 cp -a "$STAGE" "$APPDIR/app"
+# Licence fix: LICENSE-EPL and NOTICE.md (with the Source line) also at the AppImage root (--appimage-extract shows them first).
+for f in LICENSE-EPL LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION NOTICE.md; do
+    [ -f "$STAGE/$f" ] || { echo "make-appimage: $STAGE/$f is missing" >&2; exit 1; }
+    cp "$STAGE/$f" "$APPDIR/$f"
+done
 cp "$ICON" "$APPDIR/omo-spatial-ide.png"
 cp "$ICON" "$APPDIR/usr/share/icons/hicolor/256x256/apps/omo-spatial-ide.png"
 ln -s omo-spatial-ide.png "$APPDIR/.DirIcon"

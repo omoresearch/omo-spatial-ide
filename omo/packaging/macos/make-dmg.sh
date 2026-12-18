@@ -24,6 +24,12 @@ mkdir -p "$SRC"
 # ditto keeps bundle metadata, symlinks and any code signature intact.
 ditto "$APP" "$SRC/$NAME.app"
 ln -s /Applications "$SRC/Applications"
+# Licence fix: the EPL-2.0 text and NOTICE.md (with the Source line) sit visibly at the top of the disk image, next to
+# the app (package-release.cjs writes them into Contents/Resources; the app is copied unchanged).
+for f in LICENSE-EPL LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION NOTICE.md; do
+    [ -f "$APP/Contents/Resources/$f" ] || { echo "make-dmg: $APP/Contents/Resources/$f is missing" >&2; exit 1; }
+    cp "$APP/Contents/Resources/$f" "$SRC/$f"
+done
 
 # Read-write image first (so Finder can store the window layout), then compress to UDZO.
 SIZE_MB=$(( $(du -sm "$SRC" | cut -f1) + 200 ))
@@ -42,12 +48,15 @@ tell application "Finder"
         set current view of container window to icon view
         set toolbar visible of container window to false
         set statusbar visible of container window to false
-        set the bounds of container window to {200, 120, 760, 480}
+        set the bounds of container window to {200, 120, 760, 560}
         set opts to the icon view options of container window
         set arrangement of opts to not arranged
         set icon size of opts to 128
         set position of item "$NAME.app" of container window to {140, 170}
         set position of item "Applications" of container window to {420, 170}
+        set position of item "NOTICE.md" of container window to {140, 330}
+        set position of item "LICENSE-EPL" of container window to {280, 330}
+        set position of item "LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION" of container window to {420, 330}
         close
     end tell
 end tell

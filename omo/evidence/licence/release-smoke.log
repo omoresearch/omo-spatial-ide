@@ -1,0 +1,5 @@
+PASS packaged app serves HTTP on 127.0.0.1
+PASS first-person room renders in a real browser
+PASS real shell runs on the physical in-world monitor (omo-release-42)
+PASS no page errors
+EXIT 0
