@@ -603,6 +603,33 @@ export function kitCityBackdrop(base = ''): THREE.Mesh | undefined {
 export function adoptKitMaterial<T extends THREE.Material>(m: T, group: string): T {
     m.userData.look = `kit:${group}`; m.userData.lookShared = true; return m;
 }
+/** office-proof — an Omo Office baked mesh's material, the way Office's own viewer draws it: the JPG lightmap is the
+ * full-colour Cycles radiance (albedo x light already multiplied in), so non-CC0 groups draw white x lightmap at the
+ * recorded radiance scale; CC0 groups keep their model map and multiply the light on top. (three divides a basic
+ * material's lightmap by pi, hence intensity = scale * pi, as in omo-office web/index.html.) */
+export function lookOfficeBaked(m0: THREE.MeshStandardMaterial, lm: THREE.Texture, intensity: number, shared: boolean): THREE.Material {
+    const mm = shared
+        ? new THREE.MeshBasicMaterial({ map: m0.map || null, color: m0.color ? m0.color.clone() : new THREE.Color(1, 1, 1), lightMap: lm, lightMapIntensity: intensity, transparent: m0.transparent, alphaTest: m0.alphaTest, side: m0.side })
+        : new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 1, 1), lightMap: lm, lightMapIntensity: intensity, side: m0.side });
+    return adoptKitMaterial(mm, shared ? 'office-cc0' : 'office-baked');
+}
+/** look-dev — brighten an Office sky dome material (the hall's view out reads as daylight, brighter than the room). */
+export function lookSkyGain(m: THREE.Material, gain: number): void { (m as THREE.MeshBasicMaterial).color.setScalar(gain); }
+/** look-dev — the bright hall's sign system: navy room/zone plates, bronze service plates, white quiet-floor plates. */
+export const HALL_SIGN_TONES = {
+    navy: { bg: '#1f2d4a', fg: '#f4f1ea', sub: '#c9d3e6', edge: '#c8a36a' },
+    bronze: { bg: '#6e4b2c', fg: '#f6efe4', sub: '#e9d8c0', edge: '#3a2a1a' },
+    white: { bg: '#f3f2ee', fg: '#1c2433', sub: '#58627a', edge: '#b9b6ae' }
+} as const;
+/** look-dev — a hall sign: painted canvas on a matte PBR plate, a little self-lit so it reads under the baked light. */
+export function lookHallSign(map: THREE.Texture): THREE.MeshStandardMaterial {
+    return adoptKitMaterial(new THREE.MeshStandardMaterial({ map, roughness: 0.55, metalness: 0, envMapIntensity: 0.4, emissive: new THREE.Color(1, 1, 1), emissiveMap: map, emissiveIntensity: 0.55 }), 'hall-sign');
+}
+/** office-proof — the Office world's equirect sky as a backdrop dome (seen through the north glass). */
+export function lookOfficeSky(tex: THREE.Texture): THREE.Material {
+    const m = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false });
+    return adoptKitMaterial(m, 'office-sky');
+}
 /** An invisible hit box material (a click on a kit desk selects the station; the mesh stays visible to raycasts). */
 let hitMat: THREE.Material | undefined;
 export function lookHitBox(): THREE.Material { return hitMat ??= tag(new THREE.MeshBasicMaterial({ visible: false }), 'hit'); }
