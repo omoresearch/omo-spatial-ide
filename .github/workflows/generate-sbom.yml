@@ -22,6 +22,8 @@ permissions:
 jobs:
   generate-sbom:
     name: Generate SBOM
+    # The upload goes to Eclipse's pia.eclipse.org, which only accepts eclipse-theia tokens (401 in omoresearch forks).
+    if: github.repository_owner == 'eclipse-theia'
     runs-on: ubuntu-22.04
     permissions:
       id-token: write
