@@ -143,6 +143,7 @@ export class HomeController {
         if (picked) this.open(picked.path.fsPath());
     })(); };
     readonly clone = (url: string): void => { void this.run(`Cloning ${url}…`, async () => { const r = await this.deps.service!.clone({ url }); this.open(r.path); }); };
+    readonly newProject = (name: string): void => { void this.run(`Making ${name.trim()}…`, async () => { const r = await this.deps.service!.createProject({ name }); this.open(r.path); }); };
     readonly sample = (): void => { void this.run('Making the sample project…', async () => { const r = await this.deps.service!.createSample(); this.open(r.path); }); };
     readonly explore = (): void => { try { session()?.setItem(SKIP_REOPEN_KEY, '1'); } catch { /* private mode */ } this.phase = 'legacy'; worldLoadGate.open('explore'); this.host.update(); };
     /** "Open project…" from the palette / File menu while working: back to the home screen. */
@@ -158,7 +159,8 @@ export class HomeController {
         try { await action(); } catch (e) { this.busy = ''; this.error = e instanceof Error ? e.message.replace(/^Request '\w+' failed\s*/, '') : String(e); this.host.update(); }
     }
     homeProps(): HomeScreenProps {
-        return { info: this.info, busy: this.busy, error: this.error, onOpenFolder: this.openFolder, onClone: this.clone, onSample: this.sample,
+        return { info: this.info, busy: this.busy, error: this.error, onOpenFolder: this.openFolder, onClone: this.clone, onSample: this.sample, onNewProject: this.newProject,
+
             onOpenProject: path => this.open(path), onExplore: this.explore };
     }
 }

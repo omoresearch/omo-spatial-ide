@@ -130,6 +130,8 @@ export function ShapeMode(props: { build: BuildMode; admin?: AdminController; ad
         const toggle = (): void => show(!openRef.current);
         const key = (event: KeyboardEvent): boolean => {
             if (event.key !== ' ' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey || event.repeat) return false;
+            // look2: seated, the keys belong to the code (Space from the file tree half-opened Shape behind the IDE).
+            if (document.body.classList.contains('omo-seated')) return false;
             build.sync();
             const canvas = threeOf(build.scene).canvas; if (!canvas) return false;
             const t = event.target;
