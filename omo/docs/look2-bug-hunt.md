@@ -3,11 +3,11 @@
 Five AI personas used the frozen look1 build (#26 + bundled Python, 73dadb40) for about 40 minutes each, each in its own memory-capped unit:
 A solo developer, B agent-at-desk power user, C brand-new developer (first 60 s), D world walker, E Mac-feel tester. Raw logs: kit/run/<persona>/bugs.jsonl, verdict.md.
 
-74 issues: blocker 3 (fixed 3), annoying 48 (fixed 22), polish 23 (fixed 2).
-By immersion: breaks 11 (fixed 11), hurts 48 (fixed 15), none 15 (fixed 1).
+74 issues: blocker 3 (fixed 3), annoying 48 (fixed 20, partly 2), polish 23 (fixed 2).
+By immersion: breaks 11 (fixed 11), hurts 48 (fixed 13), none 15 (fixed 1). "list" = left for later, unchanged from look1.
 Several entries are the same bug seen by two or three personas (Code review symlink x4, sit-down focus x3).
 
-All five verdicts: the 4 old quit reasons are fixed (Esc reaches vi/Claude, agents resume after restart, far desks answer, desks reachable). All five would keep using it.
+All five verdicts: Esc reaches vi/Claude, agents resume after a restart (one or two clicks), far desks answer a click. Desks reachable: fixed for C, D, E; "mostly/partly" for A and B (every desk is reachable and a monitor click walks you there, but on foot the back-row desks are a zig-zag; still on the list). All five would keep using it (E: "yes, but grudgingly", mostly keys landing in the wrong place after a mode switch, the main target of these fixes).
 
 | sev | immersion | persona | bug | fix |
 |---|---|---|---|---|
@@ -43,14 +43,14 @@ All five verdicts: the 4 old quit reasons are fixed (Esc reaches vi/Claude, agen
 | annoying | hurts | c | Opening a real folder lands in the 3D World (standing), not seated at the editor like the sample did; world is per-project so my Bright hall is gone | 3f33151 |
 | annoying | hurts | c | Two separate 'trust this folder' prompts back-to-back for one Open folder (Theia workspace trust modal, then Claude's TUI trust with default 'No, exit | list |
 | polish | none | c | Claude panel suggestion chips only fill the box; a newcomer clicks and waits ~10s for nothing | list |
-| annoying | hurts | c | After restart the app reopens the stray 'code' folder (a window the user never wanted) with a trust modal, not the project last worked in (myapp/hello | 629c41f (no stray windows any more) |
+| annoying | hurts | c | After restart the app reopens the stray 'code' folder (a window the user never wanted) with a trust modal, not the project last worked in (myapp/hello | partial: 629c41f stops the stray second window; reopening the last project after restart is still on the list |
 | annoying | hurts | c | Web wall opened from Ctrl+K/panel loads the page somewhere you can't see; no 'go to wall' / marker, had to turn around blindly | list |
 | annoying | hurts | c | Clone with a non-URL git address (local path) silently does nothing: no error, no spinner | list |
 | polish | none | c | Window title stays 'World - <project>' while seated at the editor with no file open | list |
 | blocker | breaks | c | Code review never loads: 'Error: runtime data directory must not be a symlink' while still showing 'Reading project Git status…' forever | 5482ffa |
 | polish | none | c | Tasks view is jargon for a newcomer: 'Project: file:///…', 'Browser-tab-only latest records. This is not live execution, completion, or ownership moni | list |
 | polish | none | c | F1 'Every shortcut' sheet omits Space (Shape), Alt+Shift+D (sit/stand) and B (Build mode); says 'Ctrl+1 or Ctrl+2: Desk one or Desk two' in a 6-desk w | list |
-| annoying | hurts | c | Ctrl+K (Omo menu) does nothing while seated at the editor; hidden Shape mode then can't be left with Esc | afd1c4e (seated Space no longer opens hidden Shape) |
+| annoying | hurts | c | Ctrl+K (Omo menu) does nothing while seated at the editor; hidden Shape mode then can't be left with Esc | partial: afd1c4e (seated Space no longer opens a hidden Shape; d2c91d4 Esc leaves Shape); Ctrl+K while seated still on the list |
 | annoying | none | c | Ctrl+Shift+G opens Source Control but leaves focus in the editor; typing a commit message goes into hello.py (saved file got junk) | list |
 | annoying | hurts | c | First commit fails on a fresh install: 'Make sure you configure your user.name and user.email in git' — sample repo was committed as Omo <omo@localhos | list |
 | polish | none | c | After the failed (no git identity) commit, the message stays in the box and clicking it puts the caret mid-text; retyping produced 'add my first eadd  | list |
