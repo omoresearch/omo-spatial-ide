@@ -65,6 +65,7 @@ export function ShapeMode(props: { build: BuildMode; admin?: AdminController; ad
     const wallFrame = React.useRef('');
     const enteredBuild = React.useRef(false);
     const navBefore = React.useRef<'walk' | 'overview' | undefined>(undefined);
+    const poseBefore = React.useRef<{ pose: { x: number; z: number; yaw: number; pitch: number }; shell: string } | undefined>(undefined); // look2
     const openRef = React.useRef(open); openRef.current = open;
     // promise-agent: the answer card, page making, voice.
     const [answer, setAnswer] = React.useState<Answer | undefined>();
@@ -110,6 +111,9 @@ export function ShapeMode(props: { build: BuildMode; admin?: AdminController; ad
             if (!build.store || !build.scene) return;
             const nav = threeOf(build.scene).navigation;
             navBefore.current = nav;
+            // look2 (persona D): leaving Shape put you back at the hall's arrival point, 20 m from where you worked. Remember
+            // where you stood; on close you are back there when the floor is the same (a new world keeps its own arrival).
+            poseBefore.current = nav === 'walk' && build.scene ? { pose: build.scene.getPlayerPose(), shell: JSON.stringify(build.store.world.shell) } : undefined;
             if (nav === 'walk') setNav('overview'); // the camera rises to the three-quarter overview of the room
             if (!build.active) { build.enter(); enteredBuild.current = build.active; }
             setOpen(true); shapeStore.set(true); focusPrompt();
@@ -121,6 +125,16 @@ export function ShapeMode(props: { build: BuildMode; admin?: AdminController; ad
             if (enteredBuild.current && build.active) build.exit(true);
             enteredBuild.current = false;
             if (navBefore.current === 'walk') setNav('walk');
+            const back = poseBefore.current; poseBefore.current = undefined;
+            // Walk mode rebuilds the scene, and the new scene first arrives at the kit's entrance: put the person back once it
+            // is drawing, and again while the late kit load could still re-home them (about 3 s).
+            if (back && build.store && JSON.stringify(build.store.world.shell) === back.shell) {
+                let tries = 0;
+                const put = (): void => { build.sync(); const sc = build.scene; const p = sc?.getPlayerPose();
+                    if (sc && p && Math.hypot(p.x - back.pose.x, p.z - back.pose.z) > 0.05) sc.standAt(back.pose);
+                    if (++tries < 15) window.setTimeout(put, 200); };
+                window.setTimeout(put, 50);
+            }
             setOpen(false); shapeStore.set(false); setBrowse(false); setPills([]); setText(''); setTurn(undefined); setDetails(false); setAnswer(undefined); setMaking('');
         }
     }, [build, admin]);

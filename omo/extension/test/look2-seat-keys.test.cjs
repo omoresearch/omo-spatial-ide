@@ -58,3 +58,11 @@ test('bell "Go to desk" stands you in front of THAT desk in any world (placePose
     const p = placePose(d1, w);
     assert.ok(Math.hypot(p.x - d1.transform.x, p.z - d1.transform.z) < 2.5, `stand ${p.x},${p.z} is at Desk 1 (${d1.transform.x},${d1.transform.z})`);
 });
+
+// persona D: "Leaving Shape teleports you back to the hall arrival point (0,18.4), losing where you were" — walk mode
+// re-creates the scene, which arrives at the kit's entrance.
+test('closing Shape puts you back where you stood (same floor), not at the entrance', () => {
+    const s = src('shape-mode.tsx');
+    assert.match(s, /poseBefore\.current = nav === 'walk'/);
+    assert.match(s, /sc\.standAt\(back\.pose\)/);
+});
