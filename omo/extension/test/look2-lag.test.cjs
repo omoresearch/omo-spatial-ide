@@ -1,0 +1,45 @@
+'use strict';
+// look2 (Kaviru, own MacBook run of look1: "it just felt laggy in some points, also the movement").
+// Measured on the Intel MacBook (UHD 630, Retina DPR 2) on a fixed Bright-hall path (perf/perf-walk + mac steps):
+//   - first walk into the hall: one 1012 ms long task (+190, +91): shaders and textures of the parts not yet in view
+//     were compiled/uploaded on first sight; the second run of the same path had none (max 18.8 ms).
+//   - the hall's "calm" camera: 317 ms to 90 % walking speed and 36 cm of slide after releasing W (elsewhere 250 ms /
+//     24 cm) — the camera trails the body, which reads as laggy movement.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
+const src = f => fs.readFileSync(path.join(__dirname, '../src/browser', f), 'utf8');
+const { WalkVelocity, PoseSmoother } = require('../lib/browser/movement-smoothing.js');
+
+function response(times, dt) {
+    const v = new WalkVelocity(), s = new PoseSmoother(times); let pose = { x: 0, z: 0, yaw: 0, pitch: 0 }; s.snap(pose);
+    let prev = 0, t90; for (let t = 0; t < 1.5; t += dt) { const sp = v.step(1, 0, dt); pose = { ...pose, z: pose.z - 2.7 * dt * sp }; const d = s.step(pose, dt); const vel = (prev - d.z) / dt; prev = d.z; if (t90 === undefined && vel >= 2.43) t90 = t; }
+    const z0 = s.step(pose, 0).z; for (let t = 0; t < 1; t += dt) { const sp = v.step(0, 0, dt); pose = { ...pose, z: pose.z - 2.7 * dt * sp }; s.step(pose, dt); }
+    return { t90: t90 * 1000, slide: (z0 - s.step(pose, 0).z) * 100 };
+}
+
+test('the hall camera follows the body as tightly as everywhere else (<= 250 ms to speed, <= 25 cm slide), at 60 and 30 fps', () => {
+    const m = src('room-scene.ts').match(/const CALM_SMOOTHING = \{ move: ([\d.]+), look: ([\d.]+) \};/);
+    assert.ok(m, 'CALM_SMOOTHING');
+    const times = { move: +m[1], look: +m[2] };
+    for (const dt of [1 / 60, 1 / 30]) {
+        const r = response(times, dt);
+        assert.ok(r.t90 <= 250, `t90 ${r.t90.toFixed(0)} ms at ${Math.round(1 / dt)} fps`);
+        assert.ok(r.slide <= 25, `slide ${r.slide.toFixed(0)} cm at ${Math.round(1 / dt)} fps`);
+    }
+    assert.ok(times.look <= 0.035, 'mouse look lag no longer than the default');
+});
+
+test('walking speed does not depend on frame rate (same distance in 1 s at 30, 60 and 120 fps)', () => {
+    const dist = dt => { const v = new WalkVelocity(), s = new PoseSmoother({ move: 0.045, look: 0.03 }); let p = { x: 0, z: 0, yaw: 0, pitch: 0 }; s.snap(p); for (let t = 0; t < 1; t += dt) { const sp = v.step(1, 0, dt); p = { ...p, z: p.z - 2.7 * dt * sp }; s.step(p, dt); } return -p.z; };
+    const a = dist(1 / 30), b = dist(1 / 60), c = dist(1 / 120);
+    assert.ok(Math.abs(a - b) < 0.1 && Math.abs(c - b) < 0.1, `${a.toFixed(2)} / ${b.toFixed(2)} / ${c.toFixed(2)} m`);
+});
+
+test('a style kit is pre-warmed when it loads: shaders compiled and every texture uploaded before you walk into it', () => {
+    const s = src('room-scene.ts');
+    assert.match(s, /private async prewarm\(root: THREE\.Object3D\): Promise<void>/);
+    const fn = s.slice(s.indexOf('private async prewarm(root'), s.indexOf('private async prewarm(root') + 1400);
+    assert.match(fn, /compileAsync\(/);
+    assert.match(fn, /initTexture\(/);
+    const load = s.slice(s.indexOf('load.then(async loaded => {'), s.indexOf('load.then(async loaded => {') + 900);
+    assert.match(load, /this\.prewarm\(loaded\.root\)/);
+});

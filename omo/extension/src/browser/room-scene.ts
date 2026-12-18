@@ -189,7 +189,9 @@ const ORB: OrbSpot = { x: -2.9, y: 2.2, z: -4.2, ringZ: -4.1, scale: 0.62 }; // 
 const MAX_PIXEL_RATIO = 1.5;
 /** look-dev — the hall's calmer first-person camera: a narrower lens (less edge stretch) and a softer follow. */
 const CALM_FOV = 58;
-const CALM_SMOOTHING = { move: 0.085, look: 0.06 };
+// look2 (Kaviru: "laggy … also the movement"): the hall's camera trailed the body (317 ms to walking speed, 36 cm slide
+// after W). Now as tight as everywhere else (233 ms / 22 cm); the narrower lens keeps the calm.
+const CALM_SMOOTHING = { move: 0.035, look: 0.028 };
 /**
  * Dynamic resolution while the view moves. Frame cost on slow machines scales with canvas pixels, so
  * when sustained motion misses the frame budget the drawing buffer steps down (never below 0.75x CSS px)
@@ -894,6 +896,28 @@ export class RoomScene {
             this.renderer.domElement.dataset.quality = hallOn ? this.quality().tier : ''; }
         this.invalidate();
     }
+    /**
+     * look2 (Kaviru: "laggy at some points"): on the Intel MacBook the first walk into the Bright hall froze for 1012 ms
+     * (+190, +91): shader programs and textures of every part not yet in view were compiled and uploaded on first sight;
+     * the same path a second time stayed under 19 ms. Before a loaded kit is shown, compile its programs (in parallel
+     * where the driver allows) and upload every texture, so walking never meets a first-sight cost. Bounded: at most
+     * 4 s, then it shows anyway.
+     */
+    private async prewarm(root: THREE.Object3D): Promise<void> {
+        const r = this.renderer; if (!r) return;
+        const t0 = performance.now(), seen = new Set<THREE.Texture>();
+        root.traverse(o => {
+            const mats = (o as THREE.Mesh).material; if (!mats) return;
+            for (const m of Array.isArray(mats) ? mats : [mats]) for (const v of Object.values(m as unknown as Record<string, unknown>)) {
+                if (v instanceof THREE.Texture && !seen.has(v)) { seen.add(v); try { r.initTexture(v); } catch { /* compressed/unsupported: uploads on draw */ } }
+            }
+        });
+        const wasVisible = root.visible; root.visible = true;
+        const holder = new THREE.Scene(); const parent = root.parent; holder.add(root);
+        try { await Promise.race([r.compileAsync(holder, this.camera, this.scene), new Promise(res => setTimeout(res, 4000))]); } catch { /* compile on draw */ }
+        finally { holder.remove(root); if (parent) parent.add(root); root.visible = wasVisible; }
+        this.setData('prewarmMs', String(Math.round(performance.now() - t0))); this.setData('prewarmTextures', String(seen.size));
+    }
     /** look-dev — the session's quality tier (GPU-picked, `omo.quality` overrides). */
     private quality(): QualitySettings { return qualityTier(this.renderer?.getContext()); }
     private hallActive = false; // look-dev
@@ -905,8 +929,9 @@ export class RoomScene {
             const loader = new SkylineKitLoader(this.renderer, kit);
             this.kitLoaders.set(kit.id, loader);
             const load = kit.hall ? new HallKitLoader(this.renderer, kit).shell() : kit.officeScales ? new OfficeKitLoader(this.renderer, kit).shell() : loader.shell(); /* look-dev: the PBR hall */ // office-next: Office-format bake (JPG lightmaps), same shell contract
-            load.then(loaded => {
+            load.then(async loaded => {
                 if (this.disposed) return;
+                await this.prewarm(loaded.root); if (this.disposed) return; // look2: no first-sight hitch (1 s on the Intel Mac)
                 this.kitShells.set(kit.id, { root: loaded.root, env: loaded.env });
                 this.renderer.domElement.dataset.styleKitTriangles = String(loaded.triangles); this.renderer.domElement.dataset.styleKitMs = String(loaded.ms); if ('instances' in loaded) this.renderer.domElement.dataset.hallInstances = String((loaded as { instances: number }).instances); /* look-dev */
                 if (this.world && activeKit(this.world)?.id === kit.id) this.applyWorld(this.world);
