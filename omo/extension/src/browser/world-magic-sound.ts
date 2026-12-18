@@ -11,6 +11,8 @@
 import { onWorldMagicChange, worldMagicSettings } from './world-magic-settings';
 
 type Ctx = AudioContext;
+/** look2: input-quiet time before the audio device starts (its start can freeze the page ~1 s on Intel Macs). */
+export const QUIET_MS = 2500;
 
 export class WorldMagicSound {
     private ctx?: Ctx;
@@ -23,18 +25,21 @@ export class WorldMagicSound {
 
     constructor(private readonly roomTone = true) {
         if (typeof window === 'undefined') return;
-        // look2 (Kaviru: "laggy at some points"): the first key/click in the world built the AudioContext and 4 s of room
-        // noise inside the input event — 197 ms on the Intel MacBook, right on the first W. Unlock now, build after the
-        // frame (idle), so the first step is never held up by audio.
-        const unlock = (): void => {
-            if (this.unlocked) return; this.unlocked = true;
-            const later = (window as unknown as { requestIdleCallback?: (fn: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-            if (later) later(() => this.ensure(), { timeout: 1500 }); else setTimeout(() => this.ensure(), 300);
-        };
+        // look2 (Kaviru: "laggy at some points"): on the Intel MacBook, starting the audio device froze the page ~950 ms,
+        // and it started on the first key — the first step of every session. A key or click only unlocks audio; the device
+        // starts once input has been quiet for 2.5 s (nobody is walking), or when a sound is actually needed (a chime).
+        const unlock = (): void => { this.unlocked = true; this.armQuietStart(); };
         for (const name of ['pointerdown', 'keydown'] as const) { window.addEventListener(name, unlock, { capture: true, passive: true }); this.off.push(() => window.removeEventListener(name, unlock, { capture: true } as EventListenerOptions)); }
         this.off.push(onWorldMagicChange(() => this.applyVolume()));
     }
 
+    private quietTimer?: ReturnType<typeof setTimeout>;
+    /** Start the audio device only after input has been quiet for QUIET_MS (re-armed by every key/click). */
+    private armQuietStart(): void {
+        if (this.ctx) return;
+        if (this.quietTimer !== undefined) clearTimeout(this.quietTimer);
+        this.quietTimer = setTimeout(() => { this.quietTimer = undefined; this.ensure(); }, QUIET_MS);
+    }
     private level(): number { return worldMagicSettings.enabled && !worldMagicSettings.muted ? worldMagicSettings.volume : 0; }
 
     private ensure(): Ctx | undefined {
@@ -98,6 +103,7 @@ export class WorldMagicSound {
     }
 
     dispose(): void {
+        if (this.quietTimer !== undefined) clearTimeout(this.quietTimer);
         this.off.forEach(fn => fn()); this.off.length = 0;
         this.tone?.stop(); this.tone = undefined;
         void this.ctx?.close().catch(() => undefined); this.ctx = undefined;

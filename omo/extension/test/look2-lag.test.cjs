@@ -47,26 +47,32 @@ test('a style kit is warmed through the REAL pipeline once it is applied (four q
     assert.match(apply, /this\.applyKitView\(\);[\s\S]*this\.warmKit\(id\)/, 'after the view state (AgX, kit env) is applied');
 });
 
-// Mac profile of the first W in the Bright hall: 197 ms inside keydown building the AudioContext + room-tone noise.
-test('the first key/click never builds audio inside the input event (deferred to idle)', () => {
-    const { WorldMagicSound } = require('../lib/browser/world-magic-sound.js');
+// Intel MacBook, Long Animation Frames + a muted A/B: the first W of every session froze ~950 ms — starting the audio
+// device for the room tone (AudioContext). Muted: no freeze. The device now starts only after input has been quiet.
+test('the audio device never starts while keys/clicks keep coming; it starts after input is quiet (and never in the event)', () => {
+    const { WorldMagicSound, QUIET_MS } = require('../lib/browser/world-magic-sound.js');
     const { worldMagicSettings } = require('../lib/browser/world-magic-settings.js');
-    const old = { window: global.window }; const listeners = {}; let built = 0; const idle = [];
+    assert.ok(QUIET_MS >= 2000);
+    const old = { window: global.window, setTimeout: global.setTimeout, clearTimeout: global.clearTimeout };
+    const listeners = {}; let built = 0; let timers = []; let id = 0;
     class AC { constructor() { built++; this.state = 'running'; this.sampleRate = 48000; this.currentTime = 0; this.destination = {}; }
         createGain() { return { gain: { value: 0, setTargetAtTime() {} }, connect() {} }; } createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; }
         createBufferSource() { return { connect() {}, start() {} }; } createBiquadFilter() { return { frequency: {}, Q: {}, connect() {} }; }
         createOscillator() { return { frequency: { value: 0 }, connect() {}, start() {}, stop() {} }; } resume() { return Promise.resolve(); } close() { return Promise.resolve(); } }
-    global.window = { AudioContext: AC, addEventListener: (n, fn) => { listeners[n] = fn; }, removeEventListener() {}, requestIdleCallback: fn => idle.push(fn) };
+    global.window = { AudioContext: AC, addEventListener: (n, fn) => { listeners[n] = fn; }, removeEventListener() {} };
+    global.setTimeout = (fn, ms) => { const t = { id: ++id, fn, ms }; timers.push(t); return t.id; };
+    global.clearTimeout = tid => { timers = timers.filter(t => t.id !== tid); };
     try {
         Object.assign(worldMagicSettings, { enabled: true, muted: false, volume: 0.5 });
         const s = new WorldMagicSound(true);
-        listeners.keydown({});
-        assert.equal(built, 0, 'nothing built inside the keydown');
-        idle.shift()();
-        assert.equal(built, 1, 'built once the browser is idle');
-        listeners.keydown({}); assert.equal(idle.length, 0, 'unlocks once');
+        listeners.keydown({}); listeners.keydown({}); listeners.pointerdown({});
+        assert.equal(built, 0, 'nothing started inside input events');
+        assert.equal(timers.length, 1, 'one pending quiet start, re-armed by each input');
+        assert.equal(timers[0].ms, QUIET_MS);
+        timers.shift().fn();
+        assert.equal(built, 1, 'started once input was quiet');
         s.dispose();
-    } finally { global.window = old.window; }
+    } finally { global.window = old.window; global.setTimeout = old.setTimeout; global.clearTimeout = old.clearTimeout; }
 });
 
 // Intel MacBook, instrumented draw(): the FIRST STEP of every walk froze 942 ms in applyScale — a still view had sharpened
