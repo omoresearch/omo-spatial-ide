@@ -61,3 +61,11 @@ test('the audio device never starts while keys/clicks keep coming; it starts aft
         s.dispose();
     } finally { global.window = old.window; global.setTimeout = old.setTimeout; global.clearTimeout = old.clearTimeout; }
 });
+
+// Intel MacBook (UHD 630, Retina), the same Bright-hall path, 2 runs each: at 1.5x pixel ratio a walk had 46-116 frames
+// over 20 ms; at 1x 42-48 and frames over 33 ms 18-42 -> 3-7. The high tier draws at 1x on Retina.
+test('the high tier draws at 1x pixel ratio (Retina walk frames over 33 ms: 18-42 -> 3-7 on the Intel Mac)', () => {
+    const { qualityFor } = require('../lib/browser/world-quality.js');
+    assert.equal(qualityFor('high', 't').maxPixelRatio, 1);
+    assert.ok(qualityFor('low', 't').maxPixelRatio < 1);
+});
