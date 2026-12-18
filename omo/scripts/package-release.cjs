@@ -68,6 +68,153 @@ const writeChecksum = file => {
     return sum;
 };
 
+/*
+ * Licence fix (Kaviru, 17 Dec 2026): every package carries compiled Eclipse Theia, so EPL-2.0 needs the licence text,
+ * the NOTICE and a link to the source in every package. writeLegal() writes them into one folder; it runs for the
+ * payload root (tarball / AppImage app/), the .app's Contents/Resources, and make-dmg.sh / make-appimage.sh / the
+ * workflow's .app.zip step copy them to the top level of each archive. scripts/check-licence-files.cjs fails CI if any
+ * package lacks them.
+ */
+const REPO_ROOT = path.resolve(ROOT, '..');
+const SOURCE_URL = 'https://github.com/omoresearch/omo-spatial-ide';
+const SOURCE_LINE = `Source: ${SOURCE_URL}`;
+const LEGAL_FILES = ['LICENSE-EPL', 'LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION'];
+/** Standard licence texts (SPDX license-list-data; GPL-3.0 from the FSF) for components that ship no licence file of their own. */
+const STD_LICENCES = path.join(PACKAGING, 'licences');
+const SPDX_TEXT = { 'MIT': 'MIT.txt', 'BSD-3-Clause': 'BSD-3-Clause.txt', 'Apache-2.0': 'Apache-2.0.txt', 'OFL-1.1': 'OFL-1.1.txt', 'Unlicense': 'Unlicense.txt', 'GPL-3.0': 'GPL-3.0.txt' };
+
+function noticeText({ version, platformArch } = {}) {
+    const theiaNotice = fs.readFileSync(path.join(REPO_ROOT, 'NOTICE.md'), 'utf8').trim();
+    const theiaVersion = (() => { try { return require('@theia/core/package.json').version; } catch { return 'see browser-app/package.json'; } })();
+    return `# Omo Spatial IDE: notices
+
+${SOURCE_LINE}
+${version ? `Version: ${version}${platformArch ? ` (${platformArch})` : ''}\n` : ''}
+Omo Spatial IDE ("Omo IDE") is made by Omo Research. Built on Eclipse Theia.
+
+## Licence
+
+This program contains Eclipse Theia ${theiaVersion} (https://github.com/eclipse-theia/theia) in compiled form.
+Eclipse Theia and Omo's additions are made available under the Eclipse Public License 2.0 (the file LICENSE-EPL
+next to this notice, also at https://www.eclipse.org/legal/epl-2.0), with the secondary licence
+GPL-2.0-only WITH Classpath-exception-2.0 (the file LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION).
+
+SPDX-License-Identifier: EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0
+
+The complete source code of this program, including Omo's changes, is available at:
+${SOURCE_URL}
+(the app is in the omo/ folder; release tags are named omo-v<version>).
+
+"Built on Eclipse Theia" is a credit. Omo Spatial IDE is not an Eclipse Foundation product, and Eclipse Theia
+is a trademark of the Eclipse Foundation.
+
+## Bundled third-party components
+
+Where each component's licence text is in this package:
+
+- Omo bridge (terminal bridge), MIT, Copyright (c) 2026 Omo Research. Source: https://github.com/omoresearch/omo-space
+  (pinned commit in runtime/UPSTREAM.md; licence in runtime/LICENSE). It vendors:
+  - pyte 0.8.2, LGPL-3.0 (runtime/bridge/vendor/pyte-0.8.2.dist-info/LICENSE; the GPL-3.0 text it refers to is in
+    licenses/GPL-3.0.txt). Source: https://github.com/selectel/pyte
+    It is shipped as unmodified Python source files, so it can be replaced or changed in place.
+  - wcwidth 0.8.3, MIT (runtime/bridge/vendor/wcwidth-0.8.3.dist-info/licenses/LICENSE). Source: https://github.com/jquast/wcwidth
+  - websockets 17.1, BSD-3-Clause (runtime/bridge/vendor/websockets-17.1.dist-info/licenses/LICENSE). Source: https://github.com/python-websockets/websockets
+- Node.js runtime, MIT and others (vendor/node/LICENSE, download URL + sha256 in vendor/node/SOURCE.txt). Source: https://github.com/nodejs/node
+- tmux, ISC and others (vendor/tmux/LICENSES/, download URL + sha256 in vendor/tmux/SOURCE.txt). Source: https://github.com/tmux/tmux
+- ws (WebSocket library for the room server), MIT (server/node_modules/ws/LICENSE). Source: https://github.com/websockets/ws
+- npm packages compiled into the app (Eclipse Theia, Monaco, React, three.js, xterm.js and their dependencies):
+  name, version, licence and the full licence text of each in THIRD-PARTY-NOTICES.md. When a package ships no
+  licence file, THIRD-PARTY-NOTICES.md carries the standard text of its declared licence (from licenses/).
+- IDE extensions (plugins/): the VS Code built-in extensions (MIT; from the eclipse-theia/vscode-builtin-extensions
+  release on GitHub, which includes ms-vscode.js-debug and ms-vscode.vscode-js-profile-table), and ms-python.python,
+  ms-python.debugpy and ms-pyright.pyright (MIT; from Open VSX). Their licence files, and the MIT text for any
+  extension folder without one, are listed in THIRD-PARTY-NOTICES.md. Pinned URLs and sha256 in ide-extensions.lock.json.
+- Style kits and world packs (kits/): baked rooms made in Blender for Omo; props CC0 from Poly Haven
+  (https://polyhaven.com/license) and ambientCG; generated world pieces made locally (Z-Image-Turbo Apache-2.0,
+  TRELLIS.2 MIT weights). Per-pack notes in kits/worlds/*/LICENCES.md.
+
+---
+
+${theiaNotice}
+`;
+}
+
+/** Write LICENSE-EPL, the secondary licence and NOTICE.md (with the Source line) into one package folder. */
+function writeLegal(dir, info = {}) {
+    fs.mkdirSync(dir, { recursive: true });
+    for (const f of LEGAL_FILES) fs.copyFileSync(path.join(REPO_ROOT, f), path.join(dir, f));
+    fs.writeFileSync(path.join(dir, 'NOTICE.md'), noticeText(info));
+}
+
+/** licenses/: the standard licence texts the notices point to (pyte's LGPL-3.0 needs the GPL-3.0 text next to it). */
+function writeStdLicences(stage) {
+    const dest = path.join(stage, 'licenses');
+    fs.mkdirSync(dest, { recursive: true });
+    for (const f of Object.values(SPDX_TEXT)) fs.copyFileSync(path.join(STD_LICENCES, f), path.join(dest, f));
+}
+
+/** The standard text for an SPDX expression's licences (EPL/GPL-CPE packages point to LICENSE-EPL instead). */
+function stdTextFor(expr) {
+    const ids = String(expr || '').replace(/[()]/g, ' ').split(/\s+(?:AND|OR|WITH)\s+|\s+/).filter(Boolean);
+    const known = ids.filter(id => SPDX_TEXT[id]);
+    if (!known.length) return undefined;
+    return known.map(id => `${id}:\n\n${fs.readFileSync(path.join(STD_LICENCES, SPDX_TEXT[id]), 'utf8').trim()}`).join('\n\n');
+}
+const isEpl = expr => /EPL-2\.0/.test(String(expr || ''));
+const authorOf = pj => (typeof pj.author === 'string' ? pj.author : pj.author && pj.author.name) || '';
+
+/**
+ * THIRD-PARTY-NOTICES.md: every production npm package (webpack compiles them into browser-app/lib), with its
+ * version, licence and full licence text. Read from the installed tree, so it matches what was built.
+ */
+function writeNpmNotices(stage) {
+    const r = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['ls', '--omit=dev', '--all', '--parseable'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 << 20 });
+    const dirs = [...new Set(String(r.stdout || '').split('\n').map(s => s.trim()).filter(Boolean))];
+    if (dirs.length < 50) throw new Error(`THIRD-PARTY-NOTICES: npm ls listed only ${dirs.length} packages (${r.stderr || r.status})`);
+    const seen = new Map();
+    for (const d of dirs) {
+        let pj; try { pj = JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8')); } catch { continue; }
+        if (!pj.name || ['omo-spatial-ide', 'omo-browser', 'omo-world'].includes(pj.name)) continue;
+        const key = `${pj.name}@${pj.version}`;
+        if (seen.has(key)) continue;
+        const licence = typeof pj.license === 'string' ? pj.license : pj.license && pj.license.type ? pj.license.type
+            : Array.isArray(pj.licenses) ? pj.licenses.map(l => l.type || l).join(' OR ') : 'UNKNOWN';
+        const file = fs.readdirSync(d).find(f => /^(licen[cs]e|copying|notice)(\.|-|$)/i.test(f) && fs.statSync(path.join(d, f)).isFile());
+        const repo = typeof pj.repository === 'string' ? pj.repository : pj.repository && pj.repository.url || pj.homepage || '';
+        let text = file ? fs.readFileSync(path.join(d, file), 'utf8').trim() : '';
+        if (!text && !isEpl(licence)) {
+            const std = stdTextFor(licence);
+            if (std) text = `(No licence file in the npm package; standard text of its declared licence${authorOf(pj) ? `. Author: ${authorOf(pj)}` : ''}.)\n\n${std}`;
+        }
+        if (!text && isEpl(licence)) text = 'EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0: see LICENSE-EPL and LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION at the top of this package.';
+        seen.set(key, { name: pj.name, version: pj.version, licence, repo, text });
+    }
+    // IDE extensions (plugins/): each extension's own licence file, or the standard text of its declared licence.
+    const pluginsDir = path.join(stage, 'plugins');
+    if (fs.existsSync(pluginsDir)) {
+        for (const id of fs.readdirSync(pluginsDir).sort()) {
+            const d = path.join(pluginsDir, id);
+            let pj; try { pj = JSON.parse(fs.readFileSync(path.join(d, 'package.json'), 'utf8')); } catch { continue; }
+            const licence = typeof pj.license === 'string' ? pj.license : 'UNKNOWN';
+            const file = fs.readdirSync(d).find(f => /^(licen[cs]e|copying)(\.|-|$)/i.test(f) && fs.statSync(path.join(d, f)).isFile());
+            let text = file ? `See plugins/${id}/${file} (shipped in this package).` : '';
+            if (!text) { const std = stdTextFor(licence); if (std) text = `(No licence file in the extension; standard text of its declared licence${authorOf(pj) ? `. Author: ${authorOf(pj)}` : ''}${pj.publisher ? `, publisher ${pj.publisher}` : ''}.)\n\n${std}`; }
+            seen.set(`plugin:${id}@${pj.version}`, { name: `IDE extension ${id}`, version: pj.version || '', licence, repo: typeof pj.repository === 'string' ? pj.repository : pj.repository && pj.repository.url || '', text });
+        }
+    }
+    const noText = [...seen.values()].filter(p => !p.text).map(p => `${p.name}@${p.version} (${p.licence})`);
+    if (noText.length) throw new Error(`THIRD-PARTY-NOTICES: no licence text for ${noText.length} component(s): ${noText.slice(0, 20).join(', ')}. Add the standard text to packaging/licences and SPDX_TEXT.`);
+    const rows = [...seen.values()].sort((a, b) => a.name.localeCompare(b.name) || a.version.localeCompare(b.version));
+    const out = [`# Third-party components in Omo Spatial IDE\n\n${SOURCE_LINE}\n\n${rows.length} entries: the production npm packages compiled into this app (browser-app/lib) and the bundled IDE extensions (plugins/). Each entry gives its licence and its licence text (the package's own file, or the standard text of its declared licence when it ships none).\n`];
+    out.push(rows.map(p => `- ${p.name} ${p.version}: ${p.licence}`).join('\n'));
+    for (const p of rows) {
+        out.push(`\n---\n\n## ${p.name} ${p.version}\n\nLicence: ${p.licence}${p.repo ? `\nSource: ${String(p.repo).replace(/^git\+/, '')}` : ''}\n`);
+        if (p.text) out.push('```text\n' + p.text.replace(/```/g, "'''") + '\n```');
+    }
+    fs.writeFileSync(path.join(stage, 'THIRD-PARTY-NOTICES.md'), out.join('\n') + '\n');
+    return rows.length;
+}
+
 /** The platform-neutral payload: built app, plugins, runtime, scripts, launchers, docs. */
 function stagePayload(stage, version, platformArch) {
     const must = rel => { const p = path.join(ROOT, rel); if (!fs.existsSync(p)) throw new Error(`Build output missing: ${rel} (run npm run build first)`); return p; };
@@ -87,6 +234,11 @@ function stagePayload(stage, version, platformArch) {
     if (fs.existsSync(path.join(ROOT, 'style-kits.lock.json'))) copy('style-kits.lock.json');
     for (const rel of ['scripts/start.cjs', 'scripts/runtime-ide-plugins.cjs', 'scripts/doctor.cjs', 'scripts/prepare-ide.cjs', 'ide-extensions.lock.json', 'package.json', 'README.md', 'MAC-SETUP.md', 'SETUP.md']) {
         if (fs.existsSync(path.join(ROOT, rel))) copy(rel);
+    }
+    // Licence fix: the package README starts with the credit, the licence and the plain Source line.
+    if (fs.existsSync(path.join(stage, 'README.md'))) {
+        const readme = fs.readFileSync(path.join(stage, 'README.md'), 'utf8');
+        fs.writeFileSync(path.join(stage, 'README.md'), `${SOURCE_LINE}\nBuilt on Eclipse Theia. Licence: EPL-2.0, see LICENSE-EPL and NOTICE.md.\n\n${readme}`);
     }
     // r5: stamp the release version into the staged payload package.json files, so the running app can report
     // its real version (Help > Send feedback). Both layouts the backend may resolve __dirname against are
@@ -109,6 +261,11 @@ function stagePayload(stage, version, platformArch) {
     fs.copyFileSync(path.join(PACKAGING, 'desktop-launch.cjs'), path.join(stage, 'scripts', 'desktop-launch.cjs'));
     fs.copyFileSync(path.join(PACKAGING, 'omo-app.sh'), path.join(stage, 'omo-app'));
     fs.chmodSync(path.join(stage, 'omo-app'), 0o755);
+    // Licence fix: LICENSE-EPL, the secondary licence, NOTICE.md (with the Source line) and the npm licence list at the
+    // payload root, so the tarball, the AppImage (app/) and the .app (Resources/app) all carry them.
+    writeLegal(stage, { version, platformArch });
+    writeStdLicences(stage);
+    writeNpmNotices(stage);
     fs.mkdirSync(path.join(stage, 'demo-project'), { recursive: true });
     fs.writeFileSync(path.join(stage, 'demo-project', 'README.md'), '# Demo project\n\nOpen your own folder with `./omo --workspace /path/to/project`.\n');
     const mac = platformArch.startsWith('darwin');
@@ -146,6 +303,8 @@ fi
 exec "$NODE" "$HERE/server/omo-room-server.cjs" "$@"
 `, { mode: 0o755 });
     fs.writeFileSync(path.join(stage, 'INSTALL.txt'), `${APP_NAME} ${version} (${platformArch})
+Built on Eclipse Theia. Licence: EPL-2.0 (LICENSE-EPL); notices and bundled third-party licences: NOTICE.md.
+${SOURCE_LINE}
 
 ${mac ? `Easiest: download the .dmg, open it and drag "${APP_NAME}" to Applications.
 Then open it from Applications. It starts a private local server and opens the IDE
@@ -164,12 +323,17 @@ ${mac ? '   macOS may quarantine downloaded files:  xattr -dr com.apple.quaranti
 
 Local single-user IDE: listens only on 127.0.0.1. ${mac ? 'Not code-signed unless the release notes say so. ' : ''}Agents (Hermes, Claude Code,
 Codex) are used only if their CLIs are installed and signed in; starting one always asks first.
-Third-party licenses for bundled runtimes: vendor/node/LICENSE, vendor/tmux/LICENSES/.
+Licences: LICENSE-EPL (EPL-2.0, Eclipse Theia and Omo), NOTICE.md (every bundled component and where its
+licence file is), THIRD-PARTY-NOTICES.md (compiled npm packages). Bundled runtimes: vendor/node/LICENSE, vendor/tmux/LICENSES/.
+${SOURCE_LINE}
 `);
 }
 
 /** t2:pkg: files the packaged app needs at run time. A missing one fails the build, not the user's first launch. */
 const PAYLOAD_REQUIRED = [
+    'LICENSE-EPL', 'LICENSE-GPL-2.0-ONLY-CLASSPATH-EXCEPTION', 'NOTICE.md', 'THIRD-PARTY-NOTICES.md', 'INSTALL.txt', 'licenses/GPL-3.0.txt',
+    'runtime/LICENSE', 'runtime/UPSTREAM.md', 'runtime/bridge/vendor/pyte-0.8.2.dist-info/LICENSE',
+    'runtime/bridge/vendor/wcwidth-0.8.3.dist-info/licenses/LICENSE', 'runtime/bridge/vendor/websockets-17.1.dist-info/licenses/LICENSE',
     'omo', 'omo-app', 'omo-room-server', 'scripts/start.cjs', 'scripts/desktop-launch.cjs', 'scripts/runtime-ide-plugins.cjs', 'ide-extensions.lock.json',
     'browser-app/lib/backend/main.js', 'browser-app/lib/frontend/index.html', 'browser-app/src-gen/backend/main.js',
     'runtime/omo_spatial_host.py', 'runtime/prompt_env.py', 'runtime/desk_commands.py', 'runtime/claude_status_hook.py', 'runtime/claude_with_status.sh', 'runtime/claude_session.sh', 'runtime/dsh_web_launch.py',
@@ -290,7 +454,7 @@ function infoPlist(version) {
         LSApplicationCategoryType: 'public.app-category.developer-tools',
         LSMinimumSystemVersion: '11.0',
         NSHighResolutionCapable: true,
-        NSHumanReadableCopyright: 'Omo Research. Licensed under EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0.'
+        NSHumanReadableCopyright: `Omo Research. Built on Eclipse Theia. Licensed under EPL-2.0 OR GPL-2.0-only WITH Classpath-exception-2.0 (see NOTICE.md). ${SOURCE_LINE}`
     };
     const body = Object.entries(entries).map(([k, v]) => `\t<key>${k}</key>\n\t${typeof v === 'boolean' ? (v ? '<true/>' : '<false/>') : `<string>${esc(v)}</string>`}`).join('\n');
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -318,6 +482,7 @@ function buildApp(out, stage, version, icons) {
     fs.writeFileSync(path.join(contents, 'Info.plist'), infoPlist(version));
     fs.writeFileSync(path.join(contents, 'PkgInfo'), 'APPL????');
     fs.copyFileSync(icons.icns, path.join(contents, 'Resources', 'omo.icns'));
+    writeLegal(path.join(contents, 'Resources'), { version, platformArch: `${process.platform}-${process.arch}` }); // licence fix: Contents/Resources/{LICENSE-EPL,NOTICE.md}
     fs.cpSync(stage, path.join(contents, 'Resources', 'app'), { recursive: true, verbatimSymlinks: true });
     const exe = path.join(contents, 'MacOS', APP_NAME);
     fs.writeFileSync(exe, `#!/bin/sh
@@ -386,4 +551,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
-module.exports = { parseArgs, infoPlist, fixMacHelpers, verifyMachO, PAYLOAD_REQUIRED, KITS_REQUIRED };
+module.exports = { parseArgs, infoPlist, fixMacHelpers, verifyMachO, PAYLOAD_REQUIRED, KITS_REQUIRED, writeLegal, writeStdLicences, stdTextFor, noticeText, writeNpmNotices, SOURCE_LINE, LEGAL_FILES };

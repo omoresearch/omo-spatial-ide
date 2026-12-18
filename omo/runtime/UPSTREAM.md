@@ -1,6 +1,6 @@
 # Upstream: Omo bridge (vendored)
 
-Source repository: omoresearch omo-space (local checkout `/home/harry/dev/omoresearch-omo-space`, read only)
+Source repository: https://github.com/omoresearch/omo-space
 Pinned commit: `5f85b26ab8d7401584f9e61bdd63c2d845c9ccb4`
 License: MIT, Copyright (c) 2026 Omo Research (see `LICENSE`, copied unchanged)
 

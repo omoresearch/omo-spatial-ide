@@ -1,0 +1,16 @@
+✔ writeLegal puts the EPL-2.0 text, NOTICE.md and the source link into a package folder (2.845567ms)
+✔ INSTALL.txt (the plain readme at the top of every package) carries the Source line and points at the licence files (0.18271ms)
+✔ the .app, the dmg and the AppImage carry the files at their top level too (0.14518ms)
+✔ check-licence-files: a tarball WITHOUT the files fails (the v0.14.0 layout), one with them passes (65.267379ms)
+✔ check-licence-files: a NOTICE.md without the Source line, or a wrong EPL text, fails (120.440636ms)
+✔ check-licence-files: an .app.zip needs the files in Contents/Resources AND at the zip top level (79.367488ms)
+✔ check-licence-files: an unknown package type is an error, not a silent pass (17.811156ms)
+✔ the release workflow checks the licence files of every package before upload, and names the .app.zip with the release version (0.31629ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 334.105448
