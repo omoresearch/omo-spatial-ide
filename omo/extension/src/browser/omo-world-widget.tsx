@@ -1,4 +1,5 @@
 import { starterTheme } from './starter-world'; // world-ui (g)
+import { worldLoadGate } from './world-load-gate'; // r6
 import * as React from 'react';
 import { injectable, inject, postConstruct, optional } from '@theia/core/shared/inversify';
 import { ReactWidget } from '@theia/core/lib/browser/widgets/react-widget';
@@ -148,7 +149,15 @@ function SceneView(props: { theme: RoomTheme; layout: RoomLayoutId; kit: RoomKit
     React.useEffect(() => {
         if (!host.current) return;
         setError(''); setReady(false);
-        const scene = new RoomScene(host.current, { theme: props.theme, layout: props.layout, kit: props.kit, camera: props.camera, walk: mode==='walk',
+        // r6: editor first, for real. Creating the scene (WebGL context, 4096² shadow map, environment, first draw) took
+        // 3.75 s of main thread on the PC right after "seated", so the code file opened at 8.6 s. Build it once the
+        // gate opens (the code is open with the keys in it, or the person stood up, or the backstop).
+        let cancelled = false; let dispose: (() => void) | undefined;
+        void worldLoadGate.whenOpen().then(() => { if (cancelled || !host.current) return; dispose = mount(host.current); });
+        return () => { cancelled = true; dispose?.(); };
+    }, [props.theme, props.layout, props.kit, rebuild]);
+    const mount = (el: HTMLElement): (() => void) => {
+        const scene = new RoomScene(el, { theme: props.theme, layout: props.layout, kit: props.kit, camera: props.camera, walk: mode==='walk',
             onInput: text=>callbacks.current.onInput(text),onPaste:text=>callbacks.current.onPaste(text),onScroll:delta=>callbacks.current.onScroll?.(delta),onWebScroll:(point,dy,dx)=>callbacks.current.onWebScroll?.(point,dy,dx),onMessage:text=>callbacks.current.onMessage(text),
             onShortcut: shortcut=>callbacks.current.onShortcut?.(shortcut), onOpenLink:url=>callbacks.current.onOpenLink?.(url), onPose:pose=>callbacks.current.onPose?.(pose),
             onSelect: (action,point) => callbacks.current.onSelect(action,point), onCameraChange: camera => callbacks.current.onCamera(camera),
@@ -157,7 +166,7 @@ function SceneView(props: { theme: RoomTheme; layout: RoomLayoutId; kit: RoomKit
             onContextLost: isLost => { if (isLost) setLost(true); else { setLost(false); setRebuild(n => n + 1); } } }); // agent-devs fix 1
         instance.current = scene;scene.setTerminalFrames(callbacks.current.terminalFrames);if(callbacks.current.webFrame)scene.setWebFrame(callbacks.current.webFrame);callbacks.current.onInstance?.(scene);
         return () => { scene.dispose(); instance.current = undefined; callbacks.current.onInstance?.(undefined); };
-    }, [props.theme, props.layout, props.kit, rebuild]);
+    };
     return <div className={`omo-scene-wrap ${mode==='walk'?'omo-walking':''}`} data-theme={props.theme} data-navigation={mode}>
         <div ref={host} className="omo-scene" data-testid="omo-scene" data-ready={ready ? 'true' : 'false'} />
         {lost && <div className="omo-render-error" role="alert" data-testid="context-lost"><strong>The 3D view stopped.</strong><p>{CONTEXT_LOST_MESSAGE}</p>

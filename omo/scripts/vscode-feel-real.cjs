@@ -21,8 +21,17 @@ const check = (name, ok, detail = '') => { results.push({ name, ok: !!ok, detail
     const errors = []; page.on('pageerror', e => errors.push(e.message));
     await page.evaluateOnNewDocument(() => { new MutationObserver(() => [...document.querySelectorAll('button')].find(b => b.textContent.trim() === 'Yes, I trust the authors')?.click()).observe(document, { childList: true, subtree: true }); });
     await page.goto(URL, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => !document.querySelector('.theia-preload') && document.body.classList.contains('omo-seated') && document.querySelector('.monaco-editor .view-lines'), { timeout: 90000, polling: 100 });
-    await pause(1500);
+    const seatedCode = () => page.evaluate(() => { const cur = document.querySelector('#theia-main-content-panel .lm-TabBar-tab.lm-mod-current'); const ed = document.querySelector('#theia-main-content-panel .monaco-editor .view-lines'); return { current: cur?.textContent.trim() ?? '', editorShown: !!ed && ed.getBoundingClientRect().width > 100 }; });
+    // A seated person sees code, on first open AND after a reload (the restored layout may have the World in front).
+    for (const round of ['first open', 'after reload']) {
+        if (round === 'after reload') await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => !document.querySelector('.theia-preload') && document.body.classList.contains('omo-seated'), { timeout: 90000, polling: 100 });
+        await pause(4000);
+        const sc = await seatedCode();
+        check(`Seated (${round}): a code editor is in front, not the World`, sc.editorShown && sc.current !== 'World', JSON.stringify(sc));
+    }
+    await page.waitForFunction(() => document.querySelector('.monaco-editor .view-lines'), { timeout: 10000, polling: 100 }).catch(() => undefined);
+    await pause(500);
     const ed = await page.$('.monaco-editor .view-lines'); const b = await ed.boundingBox();
     const focusEditor = async () => { await page.mouse.click(b.x + 200, b.y + 40); await pause(200); };
     const quickInput = () => page.evaluate(() => { const w = document.querySelector('.quick-input-widget'); const i = w?.querySelector('input'); return w && getComputedStyle(w).display !== 'none' ? (i?.value ?? '') : null; });

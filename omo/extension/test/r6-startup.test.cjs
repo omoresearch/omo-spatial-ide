@@ -75,3 +75,12 @@ test('launch reuses a verified plugin copy instead of re-copying and re-hashing 
     assert.doesNotMatch(body, /inspectTree\(target, manifest, sourceMetadata\.bytes\)/, 'the full second hash pass is gone');
     assert.match(body, /size|verifyCopiedSizes|sameSizes/, 'the copy is still checked (entries and sizes)');
 });
+
+test('editor first, for real: the 3D scene itself (WebGL, shadow map, environment, first draw: 3.75 s main thread on the PC) is created only after the world gate opens', () => {
+    const s = fs.readFileSync(path.join(ROOT, 'extension/src/browser/omo-world-widget.tsx'), 'utf8');
+    const effect = s.slice(s.indexOf('const scene = new RoomScene(') - 600, s.indexOf('const scene = new RoomScene('));
+    assert.match(effect, /worldLoadGate\.whenOpen\(\)/, 'the RoomScene effect waits for the gate before building the scene');
+    assert.match(s, /let cancelled = false/, 'an unmounted widget never builds a scene late');
+    const home = fs.readFileSync(path.join(ROOT, 'extension/src/browser/home-controller.ts'), 'utf8');
+    assert.match(home, /worldLoadGate\.open\('editor-ready'\)/);
+});

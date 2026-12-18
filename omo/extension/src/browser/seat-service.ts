@@ -27,6 +27,9 @@ export const STAND_COMMAND = { id: 'omo.standUp', label: 'Omo: Stand up and walk
 export const TOGGLE_SEAT_COMMAND = { id: 'omo.toggleSeat', label: 'Omo: Sit / stand' };
 export const ASK_CLAUDE_COMMAND = { id: 'omo.askClaude', label: 'Claude: Ask Claude about this project' };
 
+/** OmoWorldWidget.ID (not imported: the widget module imports this service). */
+const WORLD_VIEW_ID = 'omo-world';
+
 function store(): Storage | undefined { try { return window.localStorage; } catch { return undefined; } }
 
 @injectable()
@@ -38,6 +41,7 @@ export class OmoSeatService {
     @inject(TerminalService) protected readonly terminals!: TerminalService; // r4
     @inject(FrontendApplicationStateService) protected readonly appState!: FrontendApplicationStateService; // r4
     private _seated = false;
+    private lastMainId?: string; // r6: the last file tab in front (not the World)
     private _available = false;
     private readonly changed = new Emitter<boolean>();
     readonly onDidChange = this.changed.event;
@@ -48,6 +52,10 @@ export class OmoSeatService {
         // Seated, a click anywhere in a terminal or editor panel gives that panel the keys, as in VS Code (also on the
         // panel's padding, and for clicks that do not reach xterm's own textarea). Without it, a click on the terminal
         // could leave the keys in the editor, and a shell command was typed into source code (first-5-minutes, 6 of 9 runs).
+        this.shell.onDidChangeCurrentWidget(({ newValue }) => {
+            if (newValue && newValue.id !== WORLD_VIEW_ID && this.shell.getAreaFor(newValue) === 'main') this.lastMainId = newValue.id;
+            this.keepCodeInFront();
+        });
         document.addEventListener('click', e => {
             if (!this._seated || !(e.target instanceof Element)) return;
             const panel = e.target.closest('#theia-bottom-content-panel, #theia-main-content-panel');
@@ -100,6 +108,7 @@ export class OmoSeatService {
         this.relayout();
         this.paintStatus();
         this.changed.fire(on);
+        if (on) { this.keepCodeInFront(); void this.deskReady.then(() => this.keepCodeInFront()); }
     }
 
     /** Files left, a terminal below, Claude right: what an IDE shows on a project. Idempotent. */
@@ -125,6 +134,22 @@ export class OmoSeatService {
         this.shell.addWidget(t, { area: 'bottom' });
         await this.shell.revealWidget(t.id);
         await t.start();
+    }
+
+    /**
+     * r6 M3: seated, the World is behind the desk, never a document in front of your code (its tab is hidden). The World
+     * view now opens without blocking the reveal, so it could land as the current main tab over notes.py, and a seated
+     * person saw no code. Bring the most recent other main tab forward whenever the World becomes current while seated.
+     */
+    private keepCodeInFront(): void {
+        if (!this._seated) return;
+        const main = this.shell.mainPanel;
+        const current = main.currentTitle?.owner;
+        if (!current || current.id !== WORLD_VIEW_ID) return;
+        // Back to the tab the person last had in front, else the first file tab (tab order: the code, then README).
+        const other = this.shell.getWidgets('main').filter(w => w.id !== WORLD_VIEW_ID);
+        const pick = other.find(w => w.id === this.lastMainId) ?? other[0];
+        if (pick) void this.shell.activateWidget(pick.id);
     }
 
     private relayout(): void {

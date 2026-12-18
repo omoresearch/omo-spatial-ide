@@ -35,3 +35,13 @@ test('seated: the World tab is hidden among the files; Stand up stays in the sta
     const seat = fs.readFileSync(path.join(ROOT, 'extension/src/browser/seat-service.ts'), 'utf8');
     assert.match(seat, /Stand up/);
 });
+
+test('seated: the World never sits in front of your code (it opens without blocking, so it can land as the current tab)', () => {
+    const seat = fs.readFileSync(path.join(ROOT, 'extension/src/browser/seat-service.ts'), 'utf8');
+    assert.match(seat, /onDidChangeCurrentWidget\(\(\{ newValue \}\) => \{/);
+    assert.match(seat, /other\.find\(w => w\.id === this\.lastMainId\) \?\? other\[0\]/, 'back to the last file in front, else the first file tab (the code), never the README by accident');
+    assert.match(seat, /const WORLD_VIEW_ID = 'omo-world'/);
+    const widget = fs.readFileSync(path.join(ROOT, 'extension/src/browser/omo-world-widget.tsx'), 'utf8');
+    assert.match(widget, /static readonly ID = 'omo-world'/, 'the id the seat service guards');
+    assert.match(seat, /if \(on\) \{ this\.keepCodeInFront\(\); void this\.deskReady\.then\(\(\) => this\.keepCodeInFront\(\)\); \}/);
+});

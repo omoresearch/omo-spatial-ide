@@ -239,7 +239,7 @@ jobs:
           HOME="$R/home" OMO_APP_NONINTERACTIVE=1 OMO_APP_STATE_DIR="$R/state" OMO_APP_LOG_DIR="$R/logs" THEIA_CONFIG_DIR="$R/theia" \
             OMO_SPATIAL_DATA="$R/data" OMO_SPATIAL_TMUX_SOCKET=omo-desktop-ci OMO_DESKTOP_USER_DATA="$R/ud" OMO_DESKTOP_SELF_TEST="$R/self.json" \
             OMO_SPATIAL_TMUX="$APP/Contents/Resources/omo/vendor/tmux/tmux" \
-            timeout 240 "$APP/Contents/MacOS/Omo Spatial IDE" || true
+            perl -e 'alarm shift; exec @ARGV' 240 "$APP/Contents/MacOS/Omo Spatial IDE" || true # macOS has no GNU timeout
           cat "$R/self.json" || { echo "no self-test result"; tail -50 "$R/logs/omo.log" || true; exit 1; }
           node -e "const r=require('$R/self.json'); if(!r.ok){console.error('desktop self-test failed'); process.exit(1)}"
       - name: Licence files in every package (EPL-2.0 needs them with compiled Theia code)
