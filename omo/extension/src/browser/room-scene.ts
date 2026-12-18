@@ -587,7 +587,6 @@ export class RoomScene {
             const holders = kitShell?.root.userData.kitGroupHolders as Map<string, THREE.Object3D> | undefined, v = new THREE.Vector3();
             this.renderer.domElement.dataset.kitGroupScene = holders ? JSON.stringify(Object.fromEntries([...holders].map(([id, h]) => { v.setFromMatrixPosition(h.matrixWorld); return [id, { x: +(v.x).toFixed(3), z: +(v.z).toFixed(3) }]; }))) : ''; }
         this.applyBackdrop(); // promise:onboarding
-        if (kitShell && kit) { const id = kit.id; requestAnimationFrame(() => { if (this.world && activeKit(this.world)?.id === id) this.warmKit(id); }); } // look2: no first-sight stall
         const pk = pathsKey(world.shell, world.entities); // w3:look (7) — plaza, paths, lamps (open worlds)
         if (pk !== this.pathsKey) {
             if (this.pathsRoot) { this.worldRoot.remove(this.pathsRoot); disposeTree(this.pathsRoot); this.pathsRoot = undefined; }
@@ -896,30 +895,6 @@ export class RoomScene {
             if (hallOn !== this.hallActive) { this.hallActive = hallOn; this.applyScale(this.scaleStep); this.smoother.setTimes(hallOn ? CALM_SMOOTHING : undefined); if (this.navigation === 'walk') { this.camera.fov = hallOn ? CALM_FOV : 65; this.camera.updateProjectionMatrix(); } }
             this.renderer.domElement.dataset.quality = hallOn ? this.quality().tier : ''; }
         this.invalidate();
-    }
-    /**
-     * look2 (Kaviru: "laggy at some points"; independent review): on the Intel MacBook (UHD 630) the first 360° look in the
-     * Bright hall stalled 1232 ms and the first walk 946-1096 ms; the same path a second time stayed <= 35 ms. It is
-     * first-sight GPU work (programs for every material variant drawn through the real composer target and tone mapping,
-     * texture uploads). A compile pass outside the real pipeline warms the wrong program variants, so warm the real thing:
-     * right after a kit is applied, draw the real frame (skyFx composer, real view state) once per quarter turn from where
-     * you stand, then restore the view. It runs while the kit appears (the person is still seated or arriving), not on the
-     * first step. One warm-up per kit per session.
-     */
-    private warmed = new Set<string>();
-    private warmKit(id: string): void {
-        if (this.warmed.has(id) || !this.renderer || this.contextLost || this.disposed) return;
-        this.warmed.add(id);
-        const cam = this.camera, keep = { p: cam.position.clone(), q: cam.quaternion.clone() }, yaw0 = new THREE.Euler().setFromQuaternion(cam.quaternion, 'YXZ').y;
-        const t0 = performance.now();
-        try {
-            for (let k = 1; k <= 4; k++) {
-                cam.rotation.set(-0.05, yaw0 + (k * Math.PI) / 2, 0, 'YXZ'); cam.updateMatrixWorld();
-                if (this.skyFx) this.skyFx.render(); else this.renderer.render(this.scene, cam);
-            }
-        } catch { /* a lost context: the normal frame recovers */ }
-        finally { cam.position.copy(keep.p); cam.quaternion.copy(keep.q); cam.updateMatrixWorld(); this.lastView[0] = NaN; this.invalidate(); }
-        this.setData('warmMs', String(Math.round(performance.now() - t0)));
     }
     /** look-dev — the session's quality tier (GPU-picked, `omo.quality` overrides). */
     private quality(): QualitySettings { return qualityTier(this.renderer?.getContext()); }

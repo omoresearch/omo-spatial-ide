@@ -1,8 +1,8 @@
 'use strict';
 // look2 (Kaviru, own MacBook run of look1: "it just felt laggy in some points, also the movement").
 // Measured on the Intel MacBook (UHD 630, Retina DPR 2) on a fixed Bright-hall path (perf/perf-walk + mac steps):
-//   - first walk into the hall: one 1012 ms long task (+190, +91): shaders and textures of the parts not yet in view
-//     were compiled/uploaded on first sight; the second run of the same path had none (max 18.8 ms).
+//   - first move in the hall: one ~1 s frame, in look1 and look2 alike; the main thread is idle during it (GPU process).
+//     Tried and measured without effect, so not shipped: kit pre-warm (compile + full draw), no sharpen, muted audio.
 //   - the hall's "calm" camera: 317 ms to 90 % walking speed and 36 cm of slide after releasing W (elsewhere 250 ms /
 //     24 cm) — the camera trails the body, which reads as laggy movement.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
@@ -34,21 +34,8 @@ test('walking speed does not depend on frame rate (same distance in 1 s at 30, 6
     assert.ok(Math.abs(a - b) < 0.1 && Math.abs(c - b) < 0.1, `${a.toFixed(2)} / ${b.toFixed(2)} / ${c.toFixed(2)} m`);
 });
 
-test('a style kit is warmed through the REAL pipeline once it is applied (four quarter-turn frames), then the view is restored', () => {
-    const s = src('room-scene.ts');
-    const fn = s.slice(s.indexOf('private warmKit(id: string): void'), s.indexOf('/** look-dev — the session'));
-    assert.match(fn, /this\.skyFx\.render\(\)/, 'drawn through the composer (real target + tone mapping), not a bare compile');
-    assert.match(fn, /k <= 4/);
-    assert.match(fn, /cam\.position\.copy\(keep\.p\); cam\.quaternion\.copy\(keep\.q\)/);
-    assert.match(fn, /this\.warmed\.has\(id\)/, 'once per kit');
-    assert.match(fn, /this\.contextLost/, 'never on a lost context');
-    assert.doesNotMatch(s, /compileAsync\(/, 'no off-pipeline compile (it warmed the wrong program variants)');
-    const apply = s.slice(s.indexOf('private applyWorld(world: WorldSpec)'), s.indexOf('private applyWorld(world: WorldSpec)') + 6000);
-    assert.match(apply, /this\.applyKitView\(\);[\s\S]*this\.warmKit\(id\)/, 'after the view state (AgX, kit env) is applied');
-});
-
-// Intel MacBook, Long Animation Frames + a muted A/B: the first W of every session froze ~950 ms — starting the audio
-// device for the room tone (AudioContext). Muted: no freeze. The device now starts only after input has been quiet.
+// Intel MacBook, Long Animation Frames: the first key ran ~190 ms of audio-graph building (AudioContext + 4 s of room
+// noise) inside the event. It now runs after input has been quiet, never inside a key or click.
 test('the audio device never starts while keys/clicks keep coming; it starts after input is quiet (and never in the event)', () => {
     const { WorldMagicSound, QUIET_MS } = require('../lib/browser/world-magic-sound.js');
     const { worldMagicSettings } = require('../lib/browser/world-magic-settings.js');
