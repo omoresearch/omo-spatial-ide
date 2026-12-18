@@ -44,6 +44,8 @@ export const TURN_RATE = 1.75;
 const SPRINT = 3;
 const POINTER_LOOK_KEY = 'omo.pointerLook';
 const WALK_HINT = 'Walking · WASD to move (hold Shift to run). Drag to look. Click a monitor to use it.';
+/** look2 (Kaviru: "click on a monitor … all the time when walking"): the how-to shows once per device, then never. */
+const WALK_TIP_SEEN_KEY = 'omo.walkTipSeen';
 /** r3 quit reason 1: the key that leaves a desk. Esc goes to the program on the screen. */
 export const LEAVE_KEY_LABEL = 'Ctrl+Shift+L';
 export const FOCUS_MENU_CLOSE_EVENT = 'omo:focus-menu-close';
@@ -316,7 +318,7 @@ export class FirstPersonControls {
         this.selection?.clear(); this.typing = false; this.keys.clear();
         if (attached) { this.detach(); return; }
         if (this.locked) { this.look?.exit(); return; }
-        this.apply(); this.message(this.walkHint());
+        this.apply(); this.walkTip();
     }
     releaseTyping():void{this.selecting=false;this.selection?.clear();if(!this.typing)return;this.typing=false;this.keys.clear();this.apply();}
     focusTerminal():void {this.look?.exit();this.typing=true;this.keys.clear();this.velocity.stop();this.canvas.focus({preventScroll:true});this.apply();this.message(this.attached?'Attached · Typing on this screen · Esc goes to the program · Ctrl+Shift+L to walk away.':'Typing on the in-world monitor · Esc goes to the program · Ctrl+Shift+L to walk away.');}
@@ -332,6 +334,12 @@ export class FirstPersonControls {
     }
     /** True while the mouse is captured for look. */
     get locked(): boolean { return !!this.look?.locked; }
+    /** look2: the walking how-to, once per device (first stand-up). Afterwards the world speaks for itself: the screen
+     *  hint appears only while you aim at a screen in reach. */
+    private walkTip(): void {
+        try { if (typeof localStorage !== 'undefined') { if (localStorage.getItem(WALK_TIP_SEEN_KEY) === '1') return; localStorage.setItem(WALK_TIP_SEEN_KEY, '1'); } } catch { /* storage blocked: show it */ }
+        const hint = this.walkHint(); this.message(hint);
+    }
     private walkHint(): string { return this.lookEnabled ? 'Walking · WASD to move. Click open space for mouse look. Click a monitor to use it.' : WALK_HINT; }
     private centre(): { x: number; y: number } { const r = this.canvas.getBoundingClientRect(); return { x: r.left + r.width/2, y: r.top + r.height/2 }; }
     private lookBy(dx: number, dy: number, speed: number): void {
@@ -350,7 +358,7 @@ export class FirstPersonControls {
             this.canvas.parentElement.appendChild(dot); this.crosshair = dot;
         }
         if (this.crosshair) this.crosshair.style.display = locked ? 'block' : 'none';
-        if (this.enabled) this.message(locked ? 'Mouse look · Move the mouse to look · Click a monitor to use it · Esc releases the mouse.' : this.walkHint());
+        if (this.enabled && locked) this.message('Mouse look · Esc releases the mouse.');
     }
     get focus(): FocusState { return this.focusState; }
     get element(): HTMLCanvasElement { return this.canvas; }
@@ -422,7 +430,7 @@ export class FirstPersonControls {
         this.flight = { from: this.currentView(), start: performance.now() - (reducedMotion() ? EASE_MS : 0) };
         this.setFocus({ ...this.focusState, phase: 'returning', full: false });
         this.apply();
-        this.message('Walking · WASD to move. Drag to look. Click a monitor to use it.');
+        this.walkTip();
     }
     setFull(full: boolean): void { if (this.attached && this.focusState.full !== full) this.setFocus({ ...this.focusState, full }); }
     /** The attached screen's on-canvas rectangle, in canvas CSS pixels. */

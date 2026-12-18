@@ -204,6 +204,8 @@ const SHARPEN_DELAY_MS = 350;
 const SLOW_FRAME_MS = 25, SLOW_LIMIT = 2, SCALE_WINDOW = 30, SCALE_DOWN_COOLDOWN_MS = 500, SCALE_UP_COOLDOWN_MS = 4000;
 /** Inspection data (dataset JSON) while the view moves: at most this often; always once when it settles. */
 const DATA_INTERVAL_MS = 150;
+/** look2: the screen hint shows only for a screen this close (a click from here walks you there and attaches). */
+const AIM_REACH_M = 4;
 /** onPose (React-side consumers) while walking: at most this often; always once when movement stops. */
 const POSE_INTERVAL_MS = 200;
 /** Ambient-only motion (avatars bobbing while the player stands still) draws at ~30 fps. */
@@ -1839,7 +1841,7 @@ export class RoomScene {
         if(this.navigation==='walk'&&this.screens.size){
             this.aimRay.setFromCamera(this.aimCentre,this.camera);
             const hit=this.aimRay.intersectObjects([...this.screens.values()],false)[0];
-            if(hit&&hit.distance<8)aim=String(hit.object.userData.screenOf??'screen');
+            if(hit&&hit.distance < AIM_REACH_M)aim=String(hit.object.userData.screenOf??'screen');
         }
         const d=this.renderer.domElement.dataset;
         if((d.aimScreen??'')!==aim){if(aim)d.aimScreen=aim;else delete d.aimScreen;}
