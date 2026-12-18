@@ -44,3 +44,17 @@ test('web wall address box: Esc or Ctrl+Shift+L leaves it, and Go hands the keys
     assert.equal(m.isLeaveAddressKey(k({ code: 'KeyL', key: 'L', ctrlKey: true, shiftKey: true })), true);
     assert.equal(m.isLeaveAddressKey(k({ code: 'KeyL', key: 'l' })), false, 'typing an l stays in the box');
 });
+
+// persona B: the bell's "Go to desk" for Desk 1 in the Bright hall put you at (-3.30, 0.90): the classic room's desk spot,
+// 13 m from Desk 1. After "Walk away" you were lost in the hall.
+test('bell "Go to desk" stands you in front of THAT desk in any world (placePose), the layout spot only for the classic room', () => {
+    const h = src('hud-peers.ts');
+    const fn = h.slice(h.indexOf('jumpToDesk('), h.indexOf('follow(id'));
+    assert.match(fn, /currentWorld/);
+    assert.match(fn, /placePose\(ent, world\)/);
+    const { placePose } = require('../lib/common/omo-agent.js');
+    const { starterWorld } = require('../lib/common/starter-worlds.js');
+    const w = starterWorld('office-hall'), d1 = w.entities.find(e => e.id === 'terminal');
+    const p = placePose(d1, w);
+    assert.ok(Math.hypot(p.x - d1.transform.x, p.z - d1.transform.z) < 2.5, `stand ${p.x},${p.z} is at Desk 1 (${d1.transform.x},${d1.transform.z})`);
+});

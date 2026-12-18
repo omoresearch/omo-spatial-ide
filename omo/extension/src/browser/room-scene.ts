@@ -828,6 +828,8 @@ export class RoomScene {
         return out;
     }
     /** Test hook: stand the walker at a pose (walk mode) and draw it at once. */
+    /** look2: the world this scene draws (read-only), for code that must stand at a world desk (bell "Go to desk"). */
+    currentWorld(): WorldSpec | undefined { return this.world; }
     standAt(pose: PlayerPose): void {
         if (!this.walker) return;
         this.walker.pose = { ...pose }; this.smoother.snap(this.walker.pose);
