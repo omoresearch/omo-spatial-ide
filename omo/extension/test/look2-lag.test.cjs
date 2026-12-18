@@ -68,3 +68,11 @@ test('the first key/click never builds audio inside the input event (deferred to
         s.dispose();
     } finally { global.window = old.window; }
 });
+
+// Intel MacBook, instrumented draw(): the FIRST STEP of every walk froze 942 ms in applyScale — a still view had sharpened
+// to full resolution (350 ms after stopping) and moving dropped it again: two reallocations of every HDR MSAA target.
+test('a still view keeps the walking resolution (no sharpen/drop pair of render-target reallocations per walk)', () => {
+    const s = src('room-scene.ts');
+    assert.match(s, /const SHARPEN_ON_STILL = false;/);
+    assert.match(s, /if\(SHARPEN_ON_STILL&&this\.scaleStep&&this\.sharpTimer===undefined\)/);
+});
