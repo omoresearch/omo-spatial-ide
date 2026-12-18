@@ -23,7 +23,14 @@ export class WorldMagicSound {
 
     constructor(private readonly roomTone = true) {
         if (typeof window === 'undefined') return;
-        const unlock = (): void => { this.unlocked = true; this.ensure(); };
+        // look2 (Kaviru: "laggy at some points"): the first key/click in the world built the AudioContext and 4 s of room
+        // noise inside the input event — 197 ms on the Intel MacBook, right on the first W. Unlock now, build after the
+        // frame (idle), so the first step is never held up by audio.
+        const unlock = (): void => {
+            if (this.unlocked) return; this.unlocked = true;
+            const later = (window as unknown as { requestIdleCallback?: (fn: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+            if (later) later(() => this.ensure(), { timeout: 1500 }); else setTimeout(() => this.ensure(), 300);
+        };
         for (const name of ['pointerdown', 'keydown'] as const) { window.addEventListener(name, unlock, { capture: true, passive: true }); this.off.push(() => window.removeEventListener(name, unlock, { capture: true } as EventListenerOptions)); }
         this.off.push(onWorldMagicChange(() => this.applyVolume()));
     }
@@ -77,7 +84,7 @@ export class WorldMagicSound {
         const ctx = this.ctx!, master = this.master!;
         const gain = ctx.createGain(); gain.gain.value = 0; gain.connect(master);
         // Filtered noise: soft room air.
-        const len = ctx.sampleRate * 4, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+        const len = Math.round(ctx.sampleRate * 1.5), buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0); // look2: 1.5 s loop (was 4 s): a third of the work
         let b = 0; for (let i = 0; i < len; i++) { b = 0.985 * b + 0.015 * (Math.random() * 2 - 1); d[i] = b * 3.2; }
         const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true;
         const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;

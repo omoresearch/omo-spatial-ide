@@ -34,12 +34,37 @@ test('walking speed does not depend on frame rate (same distance in 1 s at 30, 6
     assert.ok(Math.abs(a - b) < 0.1 && Math.abs(c - b) < 0.1, `${a.toFixed(2)} / ${b.toFixed(2)} / ${c.toFixed(2)} m`);
 });
 
-test('a style kit is pre-warmed when it loads: shaders compiled and every texture uploaded before you walk into it', () => {
+test('a style kit is warmed through the REAL pipeline once it is applied (four quarter-turn frames), then the view is restored', () => {
     const s = src('room-scene.ts');
-    assert.match(s, /private async prewarm\(root: THREE\.Object3D\): Promise<void>/);
-    const fn = s.slice(s.indexOf('private async prewarm(root'), s.indexOf('private async prewarm(root') + 1400);
-    assert.match(fn, /compileAsync\(/);
-    assert.match(fn, /initTexture\(/);
-    const load = s.slice(s.indexOf('load.then(async loaded => {'), s.indexOf('load.then(async loaded => {') + 900);
-    assert.match(load, /this\.prewarm\(loaded\.root\)/);
+    const fn = s.slice(s.indexOf('private warmKit(id: string): void'), s.indexOf('/** look-dev — the session'));
+    assert.match(fn, /this\.skyFx\.render\(\)/, 'drawn through the composer (real target + tone mapping), not a bare compile');
+    assert.match(fn, /k <= 4/);
+    assert.match(fn, /cam\.position\.copy\(keep\.p\); cam\.quaternion\.copy\(keep\.q\)/);
+    assert.match(fn, /this\.warmed\.has\(id\)/, 'once per kit');
+    assert.match(fn, /this\.contextLost/, 'never on a lost context');
+    assert.doesNotMatch(s, /compileAsync\(/, 'no off-pipeline compile (it warmed the wrong program variants)');
+    const apply = s.slice(s.indexOf('private applyWorld(world: WorldSpec)'), s.indexOf('private applyWorld(world: WorldSpec)') + 6000);
+    assert.match(apply, /this\.applyKitView\(\);[\s\S]*this\.warmKit\(id\)/, 'after the view state (AgX, kit env) is applied');
+});
+
+// Mac profile of the first W in the Bright hall: 197 ms inside keydown building the AudioContext + room-tone noise.
+test('the first key/click never builds audio inside the input event (deferred to idle)', () => {
+    const { WorldMagicSound } = require('../lib/browser/world-magic-sound.js');
+    const { worldMagicSettings } = require('../lib/browser/world-magic-settings.js');
+    const old = { window: global.window }; const listeners = {}; let built = 0; const idle = [];
+    class AC { constructor() { built++; this.state = 'running'; this.sampleRate = 48000; this.currentTime = 0; this.destination = {}; }
+        createGain() { return { gain: { value: 0, setTargetAtTime() {} }, connect() {} }; } createBuffer(c, n) { return { getChannelData: () => new Float32Array(n) }; }
+        createBufferSource() { return { connect() {}, start() {} }; } createBiquadFilter() { return { frequency: {}, Q: {}, connect() {} }; }
+        createOscillator() { return { frequency: { value: 0 }, connect() {}, start() {}, stop() {} }; } resume() { return Promise.resolve(); } close() { return Promise.resolve(); } }
+    global.window = { AudioContext: AC, addEventListener: (n, fn) => { listeners[n] = fn; }, removeEventListener() {}, requestIdleCallback: fn => idle.push(fn) };
+    try {
+        Object.assign(worldMagicSettings, { enabled: true, muted: false, volume: 0.5 });
+        const s = new WorldMagicSound(true);
+        listeners.keydown({});
+        assert.equal(built, 0, 'nothing built inside the keydown');
+        idle.shift()();
+        assert.equal(built, 1, 'built once the browser is idle');
+        listeners.keydown({}); assert.equal(idle.length, 0, 'unlocks once');
+        s.dispose();
+    } finally { global.window = old.window; }
 });

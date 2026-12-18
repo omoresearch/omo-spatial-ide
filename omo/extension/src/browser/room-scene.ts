@@ -587,6 +587,7 @@ export class RoomScene {
             const holders = kitShell?.root.userData.kitGroupHolders as Map<string, THREE.Object3D> | undefined, v = new THREE.Vector3();
             this.renderer.domElement.dataset.kitGroupScene = holders ? JSON.stringify(Object.fromEntries([...holders].map(([id, h]) => { v.setFromMatrixPosition(h.matrixWorld); return [id, { x: +(v.x).toFixed(3), z: +(v.z).toFixed(3) }]; }))) : ''; }
         this.applyBackdrop(); // promise:onboarding
+        if (kitShell && kit) { const id = kit.id; requestAnimationFrame(() => { if (this.world && activeKit(this.world)?.id === id) this.warmKit(id); }); } // look2: no first-sight stall
         const pk = pathsKey(world.shell, world.entities); // w3:look (7) — plaza, paths, lamps (open worlds)
         if (pk !== this.pathsKey) {
             if (this.pathsRoot) { this.worldRoot.remove(this.pathsRoot); disposeTree(this.pathsRoot); this.pathsRoot = undefined; }
@@ -897,26 +898,28 @@ export class RoomScene {
         this.invalidate();
     }
     /**
-     * look2 (Kaviru: "laggy at some points"): on the Intel MacBook the first walk into the Bright hall froze for 1012 ms
-     * (+190, +91): shader programs and textures of every part not yet in view were compiled and uploaded on first sight;
-     * the same path a second time stayed under 19 ms. Before a loaded kit is shown, compile its programs (in parallel
-     * where the driver allows) and upload every texture, so walking never meets a first-sight cost. Bounded: at most
-     * 4 s, then it shows anyway.
+     * look2 (Kaviru: "laggy at some points"; independent review): on the Intel MacBook (UHD 630) the first 360° look in the
+     * Bright hall stalled 1232 ms and the first walk 946-1096 ms; the same path a second time stayed <= 35 ms. It is
+     * first-sight GPU work (programs for every material variant drawn through the real composer target and tone mapping,
+     * texture uploads). A compile pass outside the real pipeline warms the wrong program variants, so warm the real thing:
+     * right after a kit is applied, draw the real frame (skyFx composer, real view state) once per quarter turn from where
+     * you stand, then restore the view. It runs while the kit appears (the person is still seated or arriving), not on the
+     * first step. One warm-up per kit per session.
      */
-    private async prewarm(root: THREE.Object3D): Promise<void> {
-        const r = this.renderer; if (!r) return;
-        const t0 = performance.now(), seen = new Set<THREE.Texture>();
-        root.traverse(o => {
-            const mats = (o as THREE.Mesh).material; if (!mats) return;
-            for (const m of Array.isArray(mats) ? mats : [mats]) for (const v of Object.values(m as unknown as Record<string, unknown>)) {
-                if (v instanceof THREE.Texture && !seen.has(v)) { seen.add(v); try { r.initTexture(v); } catch { /* compressed/unsupported: uploads on draw */ } }
+    private warmed = new Set<string>();
+    private warmKit(id: string): void {
+        if (this.warmed.has(id) || !this.renderer || this.contextLost || this.disposed) return;
+        this.warmed.add(id);
+        const cam = this.camera, keep = { p: cam.position.clone(), q: cam.quaternion.clone() }, yaw0 = new THREE.Euler().setFromQuaternion(cam.quaternion, 'YXZ').y;
+        const t0 = performance.now();
+        try {
+            for (let k = 1; k <= 4; k++) {
+                cam.rotation.set(-0.05, yaw0 + (k * Math.PI) / 2, 0, 'YXZ'); cam.updateMatrixWorld();
+                if (this.skyFx) this.skyFx.render(); else this.renderer.render(this.scene, cam);
             }
-        });
-        const wasVisible = root.visible; root.visible = true;
-        const holder = new THREE.Scene(); const parent = root.parent; holder.add(root);
-        try { await Promise.race([r.compileAsync(holder, this.camera, this.scene), new Promise(res => setTimeout(res, 4000))]); } catch { /* compile on draw */ }
-        finally { holder.remove(root); if (parent) parent.add(root); root.visible = wasVisible; }
-        this.setData('prewarmMs', String(Math.round(performance.now() - t0))); this.setData('prewarmTextures', String(seen.size));
+        } catch { /* a lost context: the normal frame recovers */ }
+        finally { cam.position.copy(keep.p); cam.quaternion.copy(keep.q); cam.updateMatrixWorld(); this.lastView[0] = NaN; this.invalidate(); }
+        this.setData('warmMs', String(Math.round(performance.now() - t0)));
     }
     /** look-dev — the session's quality tier (GPU-picked, `omo.quality` overrides). */
     private quality(): QualitySettings { return qualityTier(this.renderer?.getContext()); }
@@ -929,9 +932,8 @@ export class RoomScene {
             const loader = new SkylineKitLoader(this.renderer, kit);
             this.kitLoaders.set(kit.id, loader);
             const load = kit.hall ? new HallKitLoader(this.renderer, kit).shell() : kit.officeScales ? new OfficeKitLoader(this.renderer, kit).shell() : loader.shell(); /* look-dev: the PBR hall */ // office-next: Office-format bake (JPG lightmaps), same shell contract
-            load.then(async loaded => {
+            load.then(loaded => {
                 if (this.disposed) return;
-                await this.prewarm(loaded.root); if (this.disposed) return; // look2: no first-sight hitch (1 s on the Intel Mac)
                 this.kitShells.set(kit.id, { root: loaded.root, env: loaded.env });
                 this.renderer.domElement.dataset.styleKitTriangles = String(loaded.triangles); this.renderer.domElement.dataset.styleKitMs = String(loaded.ms); if ('instances' in loaded) this.renderer.domElement.dataset.hallInstances = String((loaded as { instances: number }).instances); /* look-dev */
                 if (this.world && activeKit(this.world)?.id === kit.id) this.applyWorld(this.world);
