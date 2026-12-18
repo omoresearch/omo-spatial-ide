@@ -43,5 +43,5 @@ test('seated: the World never sits in front of your code (it opens without block
     assert.match(seat, /const WORLD_VIEW_ID = 'omo-world'/);
     const widget = fs.readFileSync(path.join(ROOT, 'extension/src/browser/omo-world-widget.tsx'), 'utf8');
     assert.match(widget, /static readonly ID = 'omo-world'/, 'the id the seat service guards');
-    assert.match(seat, /if \(on\) \{ this\.keepCodeInFront\(\); void this\.deskReady\.then\(\(\) => this\.keepCodeInFront\(\)\); \}/);
+    assert.match(seat, /if \(on\) \{ this\.keepCodeInFront\(\); void this\.deskReady\.then\(\(\) => \{ this\.keepCodeInFront\(\); this\.focusCode\(\); \}\); \}/); // look2: and the keys go back to that code
 });

@@ -48,7 +48,7 @@ test('a far desk click walks you there and opens it (no second click); a blocked
     assert.match(block, /blocked walk: attach from here/);
     assert.match(block, /is too far to type on\. Walk closer, or press Ctrl\+K/, 'classic dock: says why');
     assert.ok(!/Click it again to use it/.test(block.split("ent.kind === 'web-wall'")[0]), 'desks no longer need a second click');
-    assert.match(block, /this\.options\.onSelect\('web'\); this\.options\.onMessage\('Web wall: type an address in the box above/, 'a far web wall opens its address box');
+    assert.match(block, /this\.options\.onSelect\('web'\); this\.options\.onMessage\('Web wall: type an address in the address box/, 'a far web wall opens its address box');
 });
 
 test('a desk picked through a wall says it is behind a wall (lighthouse clock / window picks)', () => {

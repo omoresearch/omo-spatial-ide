@@ -71,3 +71,10 @@ test('seated, Space never opens Shape: the keys belong to the code', () => {
     const s = src('shape-mode.tsx');
     assert.match(s, /omo-seated/, 'the Space handler checks the seated state');
 });
+
+// persona C: "Open folder from a window that already has a folder opens a NEW window silently; the current window looks
+// like 'Open' did nothing". Omo is one window, one world: every open replaces the folder in this window.
+test('Open folder replaces the project in this window (workspace.preserveWindow), never a silent new window', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '../../browser-app/package.json'), 'utf8'));
+    assert.equal(pkg.theia.frontend.config.preferences['workspace.preserveWindow'], true);
+});
