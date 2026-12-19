@@ -55,6 +55,7 @@ import { LIGHT_RIG } from './world-look'; // beauty:foundation
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'; // beauty:foundation
 import type { StyleKit } from '../common/world-style-kits'; // sky:merge M1
 import { watchContextLoss } from './context-loss'; // agent-devs fix 1
+import { installGpuKeepAwake, keepAwakeEnabled } from './gpu-keep-awake'; // look2b
 export type { CodeReviewFrame } from '../common/code-review-preview';
 
 function safeTruecolor(value: RuntimeColorMetadata | undefined): RuntimeColorMetadata | undefined {
@@ -265,6 +266,8 @@ export class RoomScene {
     private sharpStep = 0;
     private sharpTimer?: number;
     private lastRenderAt = 0;
+    /** look2b: when the scene last drew a frame (gpu-keep-awake.ts). */
+    private lastDrawnAt = 0;
     /** migrating: walking, an idle desk's floating label hides while its monitor card shows the name (world-ui r4/3). Opt out with localStorage 'omo.deskLabel.idleHide' = '0' (legacy real-app drivers). */
     private readonly idleDeskLabelHides = (() => { try { return localStorage.getItem('omo.deskLabel.idleHide') !== '0'; } catch { return true; } })();
     /** Opt out with localStorage 'omo.dynamicResolution' = '0'. */
@@ -388,6 +391,20 @@ export class RoomScene {
             lost: () => { this.contextLost = true; canvas.dataset.contextLost = 'true'; this.walker?.setEnabled(false); if (document.activeElement === canvas) canvas.blur(); this.options.onContextLost?.(true); },
             restored: () => { canvas.dataset.contextLost = 'false'; this.options.onContextLost?.(false); }
         }));
+        // look2b: Kaviru's "1-second freeze on the first step" — on the Intel MacBook the GPU powers down after ~5 s with
+        // no work (this loop draws nothing while you stand still) and the next frame takes ~1 s. One 1x1 clear per
+        // second of idle keeps it awake; it never draws the scene and stops when the world is hidden. See gpu-keep-awake.ts.
+        if (keepAwakeEnabled()) {
+            const gl = this.renderer.getContext();
+            if (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) {
+                const ka = installGpuKeepAwake(gl, canvas, window, document, {
+                    lastDrawnAt: () => this.lastDrawnAt,
+                    alive: () => !this.disposed && !this.contextLost,
+                    onPoke: n => { if (n === 1 || n % 30 === 0) this.setData('gpuKeepAwake', String(n)); }
+                });
+                this.cleanup.push(ka.dispose);
+            }
+        }
         const hemi = new THREE.HemisphereLight(colors.hemiSky, 0x283136, 2.3); this.scene.add(hemi);
         const sun = new THREE.DirectionalLight(colors.sun, 4);
         sun.position.set(-5, 12, 8); sun.castShadow = true;
@@ -1796,7 +1813,7 @@ export class RoomScene {
             this.needsRender=false;
             if(ambientFrame||!moving)this.lastAmbientRender=now;
             this.uploadDirty();
-            /* space:rooms C: test hook, triangles of every pass of one frame (the composer's last pass alone is a 1-triangle quad) */ const tri=(this.renders&15)===0,ar=this.renderer.info.autoReset;if(tri){this.renderer.info.autoReset=false;this.renderer.info.reset();}if(this.skyFx)this.skyFx.render();else this.renderer.render(this.scene,this.camera);if(tri){this.renderer.domElement.dataset.frameTriangles=String(this.renderer.info.render.triangles);this.renderer.info.autoReset=ar;}this.renders++;this.fpsTick(); // w3:fps; sky:render
+            /* space:rooms C: test hook, triangles of every pass of one frame (the composer's last pass alone is a 1-triangle quad) */ const tri=(this.renders&15)===0,ar=this.renderer.info.autoReset;if(tri){this.renderer.info.autoReset=false;this.renderer.info.reset();}if(this.skyFx)this.skyFx.render();else this.renderer.render(this.scene,this.camera);if(tri){this.renderer.domElement.dataset.frameTriangles=String(this.renderer.info.render.triangles);this.renderer.info.autoReset=ar;}this.renders++;this.lastDrawnAt=now;this.fpsTick(); // w3:fps; sky:render
             this.updateOverlays(w,h,now,moving);
             this.governResolution(now,moving&&!wasIdle);
         }
