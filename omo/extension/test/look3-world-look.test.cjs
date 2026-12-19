@@ -53,3 +53,29 @@ test('settings wiring: Settings > Room has the picker (C default first) and ⌘K
     assert.match(w, /id: `world-look-\$\{l\.id\}`/);
     assert.doesNotMatch(w, /location\.reload\(\)[^\n]*worldLook/, 'never reloads the page to switch');
 });
+
+test('review fixes: a dropped look frees its own GPU memory; late loads and loads after dispose are freed', () => {
+    const scene = src('room-scene.ts'), hall = src('world-scene-hall-baked.ts');
+    assert.match(hall, /export function freeHallLook/);
+    for (const slot of ['map', 'lightMap', 'emissiveMap', 'normalMap']) assert.ok(hall.includes(`'${slot}'`), slot);
+    assert.match(scene, /private dropLook\(key: string\)[^]*?freeHallLook\(o\.root\)/, 'dropLook frees the hall clones (disposeTree skips lookShared on purpose)');
+    assert.match(scene, /if \(this\.disposed\) \{ if \(kit\.hall\) \{ freeHallLook\(loaded\.root\)/);
+    assert.match(scene, /key === this\.hallShownKey\) return/, 'never frees the look on screen');
+});
+
+test('freeHallLook disposes cloned materials, their textures, geometry, instances and the load\'s own plant copies', () => {
+    const disposed = [];
+    const tex = n => ({ isTexture: true, dispose: () => disposed.push(n) });
+    const mat = (n, look, extra = {}) => ({ userData: { look }, dispose: () => disposed.push(n), ...extra });
+    const geo = n => ({ dispose: () => disposed.push(n) });
+    const meshes = [
+        { isMesh: true, geometry: geo('g1'), material: mat('m1', 'kit:hall-arch', { map: tex('t-map'), lightMap: tex('t-lm') }) },
+        { isMesh: true, isInstancedMesh: true, geometry: geo('g2'), material: mat('m2', 'kit:hall-instance'), dispose: () => disposed.push('inst') },
+        { isMesh: true, geometry: geo('gp'), material: mat('mp', 'kit:hall-plant', { map: tex('t-plant') }) }
+    ];
+    const root = { traverse: f => meshes.forEach(f) };
+    // compiled module needs three only for types at runtime; load it through the lib build
+    const { freeHallLook } = require('../lib/browser/world-scene-hall-baked.js');
+    freeHallLook(root);
+    for (const n of ['g1', 'm1', 't-map', 't-lm', 'g2', 'm2', 'inst', 'gp', 'mp', 't-plant']) assert.ok(disposed.includes(n), n);
+});

@@ -39,6 +39,7 @@ import { SkylineKitLoader, buildKitStation } from './world-scene-skyline-baked';
 import { OfficeKitLoader } from './world-scene-office-baked'; // office-proof
 import { HallKitLoader, type HallLook } from './world-scene-hall-baked'; // look-dev; style pass
 import { readWorldLook, type WorldLookId } from './world-look-choice'; // look3: Settings > World look
+import { freeHallLook, freeHallEnv } from './world-scene-hall-baked'; // look3 review: free a dropped look's GPU memory
 import { qualityTier, QualitySettings } from './world-quality'; // look-dev
 import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGroupPlaces, kitArrival, styleKit } from '../common/world-style-kits'; // sky:merge M1; arrange-kit-furniture
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
@@ -682,9 +683,9 @@ export class RoomScene {
     /** w3:render — background + fog colour: the classic room backdrop, or the open world's sky. */
     private applySky(world: WorldSpec): void {
         const jungle = world.shell.theme === 'jungle', color = world.shell.theme === 'skyline' ? SKYLINE_COLORS.background : world.shell.open ? openSky(jungle) : shellColors(jungle).background; // sky:render
-        if (this.backdrop === 'neutral') { this.scene.background = this.neutralGradient(); (this.scene.fog as THREE.Fog).color.set('#0e1015'); return; } // promise:onboarding
+        if (this.backdrop === 'neutral') { this.scene.background = this.neutralGradient(); if (!(this.scene.fog instanceof THREE.FogExp2)) (this.scene.fog as THREE.Fog).color.set('#0e1015'); return; } // promise:onboarding; look3 review nit 6
         if (!(this.scene.background instanceof THREE.Color)) this.scene.background = new THREE.Color(color);
-        (this.scene.background as THREE.Color).set(color); (this.scene.fog as THREE.Fog).color.set(color);
+        (this.scene.background as THREE.Color).set(color); if (!(this.scene.fog instanceof THREE.FogExp2)) (this.scene.fog as THREE.Fog).color.set(color); // review nit 6: a hall look owns its own fog colour
     }
     /**
      * promise:onboarding — the backdrop behind the first minute. 'neutral' hides the planned city, the dusk sky dome, our
@@ -943,15 +944,24 @@ export class RoomScene {
         this.worldLook = id; this.setData('worldLookWanted', id);
         if (this.world && !this.disposed) this.applyWorld(this.world);
     }
-    getWorldLook(): { wanted: WorldLookId; shown: WorldLookId; light: boolean } {
-        return { wanted: this.worldLook, shown: this.effectiveLook(), light: !!this.renderer && this.quality().tier === 'low' };
+    getWorldLook(): { wanted: WorldLookId; shown: WorldLookId; light: boolean; failed: boolean } {
+        const shown = (this.hallShownKey?.split('#')[1] ?? 'C') as WorldLookId; // review nit 3: what is drawn, not what is loading
+        return { wanted: this.worldLook, shown, light: !!this.renderer && this.quality().tier === 'low', failed: this.kitMissing.has(`office-hall#${this.worldLook}`) };
+    }
+    /** look3 — free a hall look that is no longer shown: its own clones of every material and texture (the hall tags its
+     *  materials lookShared, which disposeTree skips on purpose, so this goes through them here), geometry, instances, probe. */
+    private dropLook(key: string): void {
+        const o = this.kitShells.get(key); if (!o || key === this.hallShownKey) return;
+        this.kitShells.delete(key); this.kitLoaders.delete(key);
+        queueMicrotask(() => { if (o.root.parent && o.root !== this.shellRoot) o.root.parent.remove(o.root); if (o.root === this.shellRoot) return; freeHallLook(o.root); freeHallEnv(o.env); this.setData('gpuTextures', String(this.renderer?.info.memory.textures ?? '')); /* test hook */ });
     }
     private kitShell(kit: StyleKit): { root: THREE.Group; env: THREE.Texture } | undefined {
         const id = this.shellId(kit);
         const ready = this.kitShells.get(id);
         if (ready && kit.hall && this.hallShownKey !== id) { // look3: the new look is in — free the old one off the high tier
-            const old = this.hallShownKey; this.hallShownKey = id; this.setData('worldLook', this.effectiveLook());
-            if (old && this.quality().tier !== 'high') { const o = this.kitShells.get(old); if (o) { this.kitShells.delete(old); this.kitLoaders.delete(old); queueMicrotask(() => { if (o.root.parent) o.root.parent.remove(o.root); disposeTree(o.root); o.env.dispose(); }); } }
+            const old = this.hallShownKey; this.hallShownKey = id; this.setData('worldLook', this.effectiveLook()); this.setData('gpuTextures', String(this.renderer?.info.memory.textures ?? ''));
+            // medium/low: keep only the look on screen (the old one, and any look that arrived after the pick moved on — review nit 2)
+            if (old !== undefined && this.quality().tier !== 'high') for (const k of [...this.kitShells.keys()]) if (k !== id && (k === kit.id || k.startsWith(`${kit.id}#`))) this.dropLook(k);
         }
         if (ready) return ready;
         if (this.kitMissing.has(id) || !this.renderer) return kit.hall ? this.loadedShell(kit) : ready;
@@ -961,7 +971,7 @@ export class RoomScene {
             const look = id === kit.id ? 'C' : this.effectiveLook();
             const load = kit.hall ? new HallKitLoader(this.renderer, kit, '', look).shell() : kit.officeScales ? new OfficeKitLoader(this.renderer, kit).shell() : loader.shell(); /* look-dev: the PBR hall */ // office-next: Office-format bake (JPG lightmaps), same shell contract
             load.then(loaded => {
-                if (this.disposed) return;
+                if (this.disposed) { if (kit.hall) { freeHallLook(loaded.root); freeHallEnv(loaded.env); } return; } // review nit 5
                 this.kitShells.set(id, { root: loaded.root, env: loaded.env }); // look3: keyed per look
                 this.renderer.domElement.dataset.styleKitTriangles = String(loaded.triangles); this.renderer.domElement.dataset.styleKitMs = String(loaded.ms); if ('instances' in loaded) this.renderer.domElement.dataset.hallInstances = String((loaded as { instances: number }).instances); /* look-dev */
                 if (this.world && activeKit(this.world)?.id === kit.id) this.applyWorld(this.world);

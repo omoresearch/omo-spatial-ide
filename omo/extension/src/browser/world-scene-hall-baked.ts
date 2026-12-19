@@ -202,3 +202,22 @@ export function buildSign(s: HallSign): THREE.Mesh {
     mesh.userData.ownsMap = true; mesh.userData.sign = s.text;
     return mesh;
 }
+
+const TEX_SLOTS = ['map', 'lightMap', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'alphaMap', 'clearcoatNormalMap'] as const;
+/**
+ * look3 review — free everything one hall load created: its cloned materials (tagged lookShared, which disposeTree skips
+ * on purpose for real shared recipes), every texture slot on them, geometry and instance buffers. Plants too: each hall
+ * load fetches its own copy of the CC0 plant models (its own GLTFLoader), so nothing in the root is shared.
+ */
+export function freeHallLook(root: THREE.Object3D): void {
+    const mats = new Set<THREE.Material>(), tex = new Set<THREE.Texture>(), geos = new Set<THREE.BufferGeometry>();
+    root.traverse(n => {
+        const m = n as THREE.Mesh; if (!m.isMesh) return;
+        const list = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.Material[];
+        geos.add(m.geometry); if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose();
+        for (const x of list) { if (!x) continue; mats.add(x); for (const k of TEX_SLOTS) { const t = (x as unknown as Record<string, THREE.Texture | null | undefined>)[k]; if (t && (t as THREE.Texture).isTexture) tex.add(t); } }
+    });
+    for (const g of geos) g.dispose(); for (const t of tex) t.dispose(); for (const m of mats) m.dispose();
+}
+/** look3 review — the baked probe is a PMREM render target's texture: disposing only the texture leaves the target alive. */
+export function freeHallEnv(env: THREE.Texture): void { const rt = (env as THREE.Texture & { renderTarget?: { dispose(): void } | null }).renderTarget; if (rt) rt.dispose(); else env.dispose(); }

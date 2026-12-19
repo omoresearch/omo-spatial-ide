@@ -851,14 +851,14 @@ export class OmoWorldWidget extends ReactWidget {
         saveWorldLook(id); this.worldScene?.setWorldLook(id); this.update();
     };
     private worldLookPicker(): React.ReactNode {
-        const now = this.worldScene?.getWorldLook() ?? { wanted: readWorldLook(), shown: readWorldLook(), light: false };
+        const now = this.worldScene?.getWorldLook() ?? { wanted: readWorldLook(), shown: readWorldLook(), light: false, failed: false };
         return <div className="omo-sheet-look" data-testid="sheet-world-look" data-wanted={now.wanted} data-shown={now.shown}>
             <span className="omo-sheet-look-title" id="omo-world-look-label">World look</span>
             <div className="omo-sheet-look-options" role="radiogroup" aria-labelledby="omo-world-look-label">
                 {WORLD_LOOKS.map(l => <button type="button" role="radio" key={l.id} aria-checked={now.wanted === l.id} data-testid={`world-look-${l.id}`} title={l.hint}
                     onClick={() => this.chooseWorldLook(l.id)}>{l.label}</button>)}
             </div>
-            <p className="omo-sheet-note">{now.light ? 'This Mac uses the light quality level, so the hall shows Bright (the lightest look). Your pick is saved.' : 'Bright hall only. Switches instantly. Saved on this device.'}</p>
+            <p className="omo-sheet-note">{now.failed ? 'That look is not installed in this build, so the hall shows Bright.' : now.light ? 'This Mac uses the light quality level, so the hall shows Bright (the lightest look). Your pick is saved.' : 'Bright hall only. Switches instantly. Saved on this device.'}</p>
         </div>;
     }
     // --- end world-ui ---
