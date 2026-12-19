@@ -75,6 +75,7 @@ import { WorldTopBar, WorldView } from './world-topbar'; // world-ui: the one sl
 import { ShapeMode } from './shape-mode'; // shape (its import also registers Space before any room exists)
 import { CommandPalette, PaletteCommand, isPaletteKey, inMonacoEditor, PALETTE_TOGGLE_EVENT } from './command-palette'; // world-ui
 import { SettingsSheet, SheetSection } from './settings-sheet'; // world-ui
+import { WORLD_LOOKS, readWorldLook, saveWorldLook, type WorldLookId } from './world-look-choice'; // look3: Settings > World look
 import { Icon } from './icons'; // omo immersive lane
 // w2:admin (mount hook) — in-world World admin console
 import { AdminController, AdminState, LocalAdminWorldStore, ADMIN_TOGGLE_EVENT, bindAdminKeys } from './admin-controller';
@@ -822,6 +823,7 @@ export class OmoWorldWidget extends ReactWidget {
             { id: 'first-person', group: 'Camera', label: 'First person', icon: 'walk', run: () => this.sceneButton('walk-mode') },
             { id: 'reset-view', group: 'Camera', label: 'Reset view', icon: 'refresh', run: () => this.worldScene?.resetCamera() },
             { id: 'settings', group: 'App', label: 'Settings', icon: 'more', run: () => this.openSheet('room') },
+            ...WORLD_LOOKS.map(l => ({ id: `world-look-${l.id}`, group: 'App', label: `World look: ${l.label}${l.id === 'C' ? ' (default)' : ''}`, hint: l.hint, icon: 'monitor' as const, run: () => this.chooseWorldLook(l.id) })), // look3
             { id: 'keys', group: 'App', label: 'Keyboard shortcuts', keys: 'F1', icon: 'keyboard', run: () => window.dispatchEvent(new CustomEvent('omo:keys-help')) },
             { id: 'immersive', group: 'App', label: this.immersive.mode.active ? 'Show the IDE (leave immersive)' : 'Immersive world', keys: 'G', icon: this.immersive.mode.active ? 'collapse' : 'expand',
                 run: () => { if (this.immersive.mode.active) this.leaveImmersive(); else this.toggleImmersiveButton(); } });
@@ -837,11 +839,27 @@ export class OmoWorldWidget extends ReactWidget {
             agents: <div className="omo-sheet-section" data-testid="sheet-agents">{this.dockPieces(taskSourceUri, 'agents')}</div>,
             room: <div className="omo-sheet-section" data-testid="sheet-room">
                 <dl className="omo-sheet-facts"><dt>Room</dt><dd>{this.shownWorldName()}</dd><dt>Project folder</dt><dd title={this.project?.path.toString()}>{this.project?.path.toString() ?? 'No folder'}</dd></dl>
+                {this.worldLookPicker()}
                 <button type="button" className="omo-sheet-row-button" data-testid="sheet-customise" onClick={() => { this.sheet = undefined; this.configure(); }}>Customise room</button>
                 <button type="button" className="omo-sheet-row-button" data-testid="sheet-immersive" onClick={() => { this.sheet = undefined; this.leaveImmersive(); }}>Show the IDE (leave immersive) <kbd>G</kbd></button>
                 <button type="button" className="omo-sheet-row-button" data-testid="sheet-keys" onClick={() => window.dispatchEvent(new CustomEvent('omo:keys-help'))}>Keyboard shortcuts <kbd>F1</kbd></button>
                 <p className="omo-sheet-note">Saved on this device. No account. Nothing starts unless you choose it.</p></div>
         };
+    }
+    // --- look3 (Kaviru): Settings > World look — C (default) / A warm painterly / B realistic. Instant, saved on this device. ---
+    private chooseWorldLook = (id: WorldLookId): void => {
+        saveWorldLook(id); this.worldScene?.setWorldLook(id); this.update();
+    };
+    private worldLookPicker(): React.ReactNode {
+        const now = this.worldScene?.getWorldLook() ?? { wanted: readWorldLook(), shown: readWorldLook(), light: false };
+        return <div className="omo-sheet-look" data-testid="sheet-world-look" data-wanted={now.wanted} data-shown={now.shown}>
+            <span className="omo-sheet-look-title" id="omo-world-look-label">World look</span>
+            <div className="omo-sheet-look-options" role="radiogroup" aria-labelledby="omo-world-look-label">
+                {WORLD_LOOKS.map(l => <button type="button" role="radio" key={l.id} aria-checked={now.wanted === l.id} data-testid={`world-look-${l.id}`} title={l.hint}
+                    onClick={() => this.chooseWorldLook(l.id)}>{l.label}</button>)}
+            </div>
+            <p className="omo-sheet-note">{now.light ? 'This Mac uses the light quality level, so the hall shows Bright (the lightest look). Your pick is saved.' : 'Bright hall only. Switches instantly. Saved on this device.'}</p>
+        </div>;
     }
     // --- end world-ui ---
     // --- end omo immersive lane ---

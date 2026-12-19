@@ -138,11 +138,11 @@ jobs:
           mkdir -p kits && unzip -q -o "$RUNNER_TEMP/$OFFICE_KITS_ZIP" -d kits
           for k in office-dusk office-lantern office-oak; do node scripts/office-kit-export.cjs --check --kit "$k"; done
       - name: Install the bright hall kit (look-dev, Kaviru) from the checksum-verified hall-kit release
-        # look1: office-hall (~6 MB) lives as a zip on the build mirror's omo-hall-kit-v1 release; hall-kit.json pins every
+        # look1: office-hall lives as a zip on the build mirror's hall-kit release (v2 = look3: C default + looks A/B, ~16 MB); hall-kit.json pins every
         # file's sha256 (scripts/hall-kit-install.cjs --check). package-release.cjs fails closed without it (OMO_REQUIRE_KITS=1).
         env:
-          HALL_KIT_URL: https://github.com/omoresearch/omo-spatial-ide-build/releases/download/omo-hall-kit-v1
-          HALL_KIT_ZIP: omo-hall-kit-v1.zip
+          HALL_KIT_URL: https://github.com/omoresearch/omo-spatial-ide-build/releases/download/omo-hall-kit-v2
+          HALL_KIT_ZIP: omo-hall-kit-v2.zip
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/$HALL_KIT_ZIP" "$HALL_KIT_URL/$HALL_KIT_ZIP"
           want="$(curl -fsSL --retry 3 "$HALL_KIT_URL/$HALL_KIT_ZIP.sha256" | awk '{print $1}')"

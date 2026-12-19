@@ -115,6 +115,12 @@
 .omo-sheet-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
 .omo-sheet-facts dt { color: var(--omo-w-text-3, var(--omo-text-3)); }
 .omo-sheet-facts dd { margin: 0; overflow-wrap: anywhere; }
+/* look3: Settings > World look — one segmented control (C default / A / B). */
+.omo-sheet-look { display: flex; flex-direction: column; gap: 8px; }
+.omo-sheet-look-title { color: var(--omo-w-text-3, var(--omo-text-3)); font-size: var(--omo-w-fs-1, 12px); }
+.omo-sheet-look-options { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: rgba(0, 0, 0, .25); border: 1px solid var(--omo-w-line, var(--omo-line-2)); }
+.omo-sheet .omo-sheet-look-options button { flex: 1; height: 32px; border: 0; border-radius: 7px; background: transparent; color: var(--omo-w-text-2, var(--omo-text-2)); font: 500 var(--omo-w-fs-2, 13px) var(--omo-font); cursor: pointer; }
+.omo-sheet .omo-sheet-look-options button[aria-checked="true"] { background: var(--omo-w-raised, rgba(255, 255, 255, .1)); color: var(--omo-w-text, var(--omo-text)); box-shadow: inset 0 0 0 1px var(--omo-w-accent-line, var(--omo-accent-line)); }
 .omo-sheet-note, .omo-sheet-empty { margin: 0; color: var(--omo-w-text-3, var(--omo-text-3)); font-size: var(--omo-w-fs-1, 12px); }
 /* The dock components re-flow as stacked cards inside the sheet. */
 .omo-sheet .omo-presence-bar, .omo-sheet .omo-voice-panel, .omo-sheet .omo-station-switch, .omo-sheet .omo-console-strip,

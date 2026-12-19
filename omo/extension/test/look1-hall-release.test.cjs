@@ -18,8 +18,8 @@ test('package-release requires the office-hall kit files when kits are required'
 });
 
 test('the release workflow installs the hall kit from a checksum-verified zip and checks it', () => {
-    assert.match(wf, /omo-hall-kit-v1/);
+    assert.match(wf, /omo-hall-kit-v2/, 'look3: v2 carries world looks A and B');
     assert.match(wf, /hall-kit-install\.cjs --check/);
-    const hall = wf.indexOf('omo-hall-kit-v1'), pkg = wf.indexOf('- name: Package');
+    const hall = wf.search(/omo-hall-kit-v[12]/), pkg = wf.indexOf('- name: Package');
     assert.ok(hall > 0 && hall < pkg, 'hall kit step runs before packaging');
 });

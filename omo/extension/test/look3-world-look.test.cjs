@@ -1,0 +1,55 @@
+'use strict';
+// look3 (Kaviru, 19 Dec 2026: "C looks better but maybe we give the users a chance to customize").
+// Settings > World look: C (default, look2) / A warm painterly / B realistic. Instant, saved on this device, the low
+// tier always draws C, and a missing look falls back to C. These tests pin the pure rules and the wiring.
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
+const L = require('../lib/browser/world-look-choice.js');
+const { overridden } = require('../../scripts/hall-look-install.cjs');
+const src = f => fs.readFileSync(path.join(__dirname, '..', 'src', 'browser', f), 'utf8');
+
+const store = init => { const m = new Map(Object.entries(init || {})); return { getItem: k => m.has(k) ? m.get(k) : null, setItem: (k, v) => m.set(k, String(v)), m }; };
+
+test('C is the default; a saved pick is remembered; junk falls back to C', () => {
+    assert.equal(L.DEFAULT_WORLD_LOOK, 'C');
+    assert.deepEqual(L.WORLD_LOOKS.map(l => l.id), ['C', 'A', 'B'], 'C first in the picker');
+    assert.equal(L.readWorldLook(store()), 'C');
+    const s = store(); assert.equal(L.saveWorldLook('B', s), true); assert.equal(L.readWorldLook(s), 'B');
+    assert.equal(L.readWorldLook(store({ 'omo.worldLook': 'Z' })), 'C');
+    assert.equal(L.readWorldLook({ getItem: () => { throw new Error('blocked'); } }), 'C');
+    assert.equal(L.saveWorldLook('Z', s), false); assert.equal(L.readWorldLook(s), 'B');
+});
+
+test('look files: C reads the kit root (look2 exactly); A/B read only the files they override, the rest is shared', () => {
+    assert.equal(L.lookFilePath('C', 'office.glb'), 'office.glb');
+    assert.equal(L.lookFilePath('C', 'look.json'), 'look.json');
+    assert.equal(L.lookFilePath('A', 'look.json'), 'looks/A/look.json');
+    assert.equal(L.lookFilePath('B', 'sky.jpg', ['office.glb']), 'sky.jpg', 'B shares C\'s sky');
+    assert.equal(L.lookFilePath('B', 'office.glb', ['office.glb']), 'looks/B/office.glb');
+    assert.equal(L.lookFilePath('A', 'plants.json', ['office.glb']), 'plants.json');
+    assert.equal(L.lookFilePath('A', 'instances.json'), 'instances.json', 'desk positions are never per look');
+});
+
+test('the installer copies only files that differ from C', () => {
+    const h = { look: { 'office.glb': 1, 'sky.jpg': 2 }, base: { 'office.glb': 9, 'sky.jpg': 2 } };
+    assert.deepEqual(overridden((d, f) => h[d][f] ?? f, 'look', 'base'), ['office.glb']);
+});
+
+test('scene wiring: instant switch without reload, low tier = C, missing look = C, no procedural flash', () => {
+    const scene = src('room-scene.ts');
+    assert.match(scene, /setWorldLook\(id: WorldLookId\): void \{[^}]*this\.applyWorld\(this\.world\)/s, 'switching re-applies the world in place (no reload)');
+    assert.match(scene, /quality\(\)\.tier === 'low'\) return 'C'/, 'the low tier always draws the lighter default');
+    assert.match(scene, /kitMissing\.has\(`office-hall#\$\{this\.worldLook\}`\) \? 'C'/, 'a look that failed to load falls back to C');
+    assert.match(scene, /return kit\.hall \? this\.loadedShell\(kit\) : undefined; \/\/ look3/, 'the current look stays on screen while the next one loads');
+    assert.match(scene, /new HallKitLoader\(this\.renderer, kit, '', look\)/);
+    const hall = src('world-scene-hall-baked.ts');
+    assert.match(hall, /if \(!r\.ok\) throw new Error\(`look \$\{this\.look\} not installed`\)/, 'a missing A/B fails closed instead of a half look');
+});
+
+test('settings wiring: Settings > Room has the picker (C default first) and ⌘K has the three looks; the pick is saved', () => {
+    const w = src('omo-world-widget.tsx');
+    assert.match(w, /\{this\.worldLookPicker\(\)\}/);
+    assert.match(w, /role="radiogroup"/);
+    assert.match(w, /saveWorldLook\(id\); this\.worldScene\?\.setWorldLook\(id\)/);
+    assert.match(w, /id: `world-look-\$\{l\.id\}`/);
+    assert.doesNotMatch(w, /location\.reload\(\)[^\n]*worldLook/, 'never reloads the page to switch');
+});

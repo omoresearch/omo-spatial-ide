@@ -22,10 +22,11 @@ import { kitAssetUrl } from '../common/world-style-kits';
 import { load, patchBaked, bakedEnvironment } from './world-scene-skyline-baked';
 import { adoptKitMaterial, look, lookOfficeSky, lookHallSign, lookSkyGain, HALL_SIGN_TONES } from './world-look';
 import { qualityTier } from './world-quality';
+import { lookFilePath, type WorldLookId } from './world-look-choice'; // look3
 
-interface LoadedHall { root: THREE.Group; env: THREE.Texture; triangles: number; ms: number; instances: number }
+export interface LoadedHall { root: THREE.Group; env: THREE.Texture; triangles: number; ms: number; instances: number; look: WorldLookId }
 /** style pass (Kaviru, 19 Dec) — an optional per-bake look (kits/office-hall/look.json). Absent = look2 exactly. */
-export interface HallLook { id?: string; scales?: Record<string, number>; exposure?: number; tone?: 'agx' | 'aces' | 'neutral'; skyGain?: number; ledGain?: number; ao?: boolean;
+export interface HallLook { id?: string; files?: string[]; scales?: Record<string, number>; exposure?: number; tone?: 'agx' | 'aces' | 'neutral'; skyGain?: number; ledGain?: number; ao?: boolean;
     bloom?: { strength: number; radius: number; threshold: number }; fog?: { color: string; density: number };
     grade?: { lift?: [number, number, number]; gain?: [number, number, number]; saturation?: number; contrast?: number; vignette?: number } }
 interface HallPlant { id: string; pos: [number, number, number]; rot: number; s: number }
@@ -49,8 +50,10 @@ export class HallKitLoader {
     private readonly gltf = new GLTFLoader();
     private readonly tex = new THREE.TextureLoader();
     private readonly exr = new EXRLoader();
-    constructor(private readonly renderer: THREE.WebGLRenderer, private readonly kit: StyleKit, private readonly base = '') {}
-    private url(file: string): string { return this.base + kitAssetUrl(this.kit.id, file); }
+    /** look3: `look` picks the bake (C = the kit root = look2; A/B = looks/<id>/, files they do not list are shared). */
+    constructor(private readonly renderer: THREE.WebGLRenderer, private readonly kit: StyleKit, private readonly base = '', private readonly look: WorldLookId = 'C') {}
+    private files?: string[];
+    private url(file: string): string { return this.base + kitAssetUrl(this.kit.id, lookFilePath(this.look, file, this.files)); }
 
     shell(): Promise<LoadedHall> {
         this.loaded ??= this.build();
@@ -61,6 +64,10 @@ export class HallKitLoader {
     private async build(): Promise<LoadedHall> {
         const t0 = performance.now();
         const q = qualityTier(this.renderer.getContext());
+        // look3: a non-default look's look.json comes first (it lists which files the look overrides). It must exist:
+        // a missing A/B fails the load so the scene falls back to C rather than drawing a half look.
+        const preLook = this.look === 'C' ? undefined : await fetch(this.url('look.json')).then(r => { if (!r.ok) throw new Error(`look ${this.look} not installed`); return r.json() as Promise<HallLook>; });
+        this.files = preLook?.files;
         const [glb, proto, sky, probe, lmEntries, plants, instances, hallLook] = await Promise.all([
             load<{ scene: THREE.Group }>(this.gltf, this.url('office.glb')),
             load<{ scene: THREE.Group }>(this.gltf, this.url('desk_proto.glb')),
@@ -69,7 +76,7 @@ export class HallKitLoader {
             Promise.all(GROUPS.map(async g => [g, await load<THREE.Texture>(this.tex, this.url(`lm_${g}.jpg`))] as const)),
             fetch(this.url('plants.json')).then(r => r.ok ? r.json() as Promise<HallPlant[]> : []).catch(() => [] as HallPlant[]),
             fetch(this.url(this.kit.hall?.instances ?? 'instances.json')).then(r => r.ok ? r.json() as Promise<Array<[number, number, number]>> : []).catch(() => [] as Array<[number, number, number]>),
-            fetch(this.url('look.json')).then(r => r.ok ? r.json() as Promise<HallLook> : undefined).catch(() => undefined) // style pass
+            preLook ? Promise.resolve(preLook) : fetch(this.url('look.json')).then(r => r.ok ? r.json() as Promise<HallLook> : undefined).catch(() => undefined) // style pass; look3
         ]);
         const scales = { ...(this.kit.officeScales ?? {}), ...(hallLook?.scales ?? {}) }; // style pass: a look's own bake carries its lightmap scales
         const LM = new Map<string, THREE.Texture>();
@@ -171,7 +178,8 @@ export class HallKitLoader {
             for (const mt of Array.isArray(m) ? m : [m]) mt.clippingPlanes = [archMats.has(mt) ? wallCut : cut];
         });
         root.userData.quality = q.tier; root.userData.instances = keep.length; root.userData.hallLook = hallLook; // style pass
-        return { root, env, triangles: Math.round(triangles), ms: Math.round(performance.now() - t0), instances: keep.length };
+        root.userData.worldLook = this.look; // look3
+        return { root, env, triangles: Math.round(triangles), ms: Math.round(performance.now() - t0), instances: keep.length, look: this.look };
     }
 }
 

@@ -38,6 +38,7 @@ import { PRESENCE_COLOUR_HEX } from '../common/presence-protocol'; // promise:sh
 import { SkylineKitLoader, buildKitStation } from './world-scene-skyline-baked'; // sky:merge M1
 import { OfficeKitLoader } from './world-scene-office-baked'; // office-proof
 import { HallKitLoader, type HallLook } from './world-scene-hall-baked'; // look-dev; style pass
+import { readWorldLook, type WorldLookId } from './world-look-choice'; // look3: Settings > World look
 import { qualityTier, QualitySettings } from './world-quality'; // look-dev
 import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGroupPlaces, kitArrival, styleKit } from '../common/world-style-kits'; // sky:merge M1; arrange-kit-furniture
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
@@ -591,7 +592,7 @@ export class RoomScene {
         // sky:merge M1 — a world that fits a style kit draws its baked shell once the kit has loaded (procedural shell until then / without kits/).
         const kit = activeKit(world), kitShell = kit ? this.kitShell(kit) : undefined;
         const packId = worldPackId(world), pack = packId ? this.packShell(packId) : undefined; /* World Director */
-        const shellKey = JSON.stringify([world.shell, blocks, kitShell ? kit!.id : '', pack ? `pack:${packId}` : '']);
+        const shellKey = JSON.stringify([world.shell, blocks, kitShell ? `${kit!.id}#${kitShell.root.userData.worldLook ?? ''}` : '', /* look3: a look switch swaps the shell */ pack ? `pack:${packId}` : '']);
         if (shellKey !== this.shellKey) {
             if (this.shellRoot) { this.worldRoot.remove(this.shellRoot); if (!this.shellRoot.userData.keep) disposeTree(this.shellRoot); }
             this.shellRoot = pack ? pack.root : kitShell ? kitShell.root : world.shell.theme === 'skyline' ? buildSkylineShell(world.shell, blocks, this.camera) : buildShell(world.shell, blocks, ORB); /* sky:render */ this.worldRoot.add(this.shellRoot); freezeTree(this.shellRoot); this.shellKey = shellKey;
@@ -887,7 +888,7 @@ export class RoomScene {
     /** world-ui (1, 3) — kit view: the kit's clamped bloom + exposure; in the overview the baked ceiling/roof is cut away (dollhouse). */
     private applyKitView(): void {
         if (!this.renderer || !this.world) return;
-        const kit = activeKit(this.world), shell = kit ? this.kitShells.get(kit.id) : undefined, overview = this.navigation !== 'walk' && !this.solidView;
+        const kit = activeKit(this.world), shell = kit ? this.loadedShell(kit) : undefined, overview = this.navigation !== 'walk' && !this.solidView;
         this.renderer.localClippingEnabled = !!shell || !!this.moduleLoader?.used;
         { const pid = worldPackId(this.world), pk = pid ? this.packs.get(pid) : undefined; /* World Director: overview = dollhouse cut under the ceiling */
             if (pk) { this.renderer.localClippingEnabled = true; const c = pk.root.userData.packCut as THREE.Plane; c.constant = overview ? (pk.root.userData.packCeiling as number) - 0.3 : 1e4; } }
@@ -923,26 +924,57 @@ export class RoomScene {
     private hallActive = false; // look-dev
     private plainFog?: THREE.Fog; // style pass: the linear fog put back when a hall look's FogExp2 leaves
     /** sky:merge M1 — the loaded baked shell of `kit`, or undefined while it loads / when its assets are missing (starts the load once). */
+    // --- look3 (Kaviru): Settings > World look. The bright hall has three bakes (C default = look2, A, B), each its own
+    // shell under the key `office-hall#A`; C keeps the plain kit id. A switch keeps the current look on screen until the
+    // new one has loaded (no procedural flash), then swaps. Loaded looks stay cached on the high tier (switching back is
+    // one frame); on medium/low the replaced look is freed. The low tier always draws C (the lighter default).
+    private worldLook: WorldLookId = readWorldLook();
+    private hallShownKey?: string;
+    private shellId(kit: StyleKit): string { const l = this.effectiveLook(); return kit.hall && l !== 'C' ? `${kit.id}#${l}` : kit.id; }
+    /** The look the hall really uses: the person's pick, except C on the low tier and C when that look failed to load. */
+    private effectiveLook(): WorldLookId { if (this.renderer && this.quality().tier === 'low') return 'C'; return this.kitMissing.has(`office-hall#${this.worldLook}`) ? 'C' : this.worldLook; }
+    /** The hall shell on screen: the wanted look when loaded, else the one already shown (never a procedural flash mid-switch). */
+    private loadedShell(kit: StyleKit): { root: THREE.Group; env: THREE.Texture } | undefined {
+        return this.kitShells.get(this.shellId(kit)) ?? (kit.hall && this.hallShownKey ? this.kitShells.get(this.hallShownKey) : undefined);
+    }
+    /** look3 — pick the hall's world look (C default / A warm painterly / B realistic). Instant: no reload, no download. */
+    setWorldLook(id: WorldLookId): void {
+        if (id === this.worldLook) return;
+        this.worldLook = id; this.setData('worldLookWanted', id);
+        if (this.world && !this.disposed) this.applyWorld(this.world);
+    }
+    getWorldLook(): { wanted: WorldLookId; shown: WorldLookId; light: boolean } {
+        return { wanted: this.worldLook, shown: this.effectiveLook(), light: !!this.renderer && this.quality().tier === 'low' };
+    }
     private kitShell(kit: StyleKit): { root: THREE.Group; env: THREE.Texture } | undefined {
-        const ready = this.kitShells.get(kit.id);
-        if (ready || this.kitMissing.has(kit.id) || !this.renderer) return ready;
-        if (!this.kitLoaders.has(kit.id)) {
+        const id = this.shellId(kit);
+        const ready = this.kitShells.get(id);
+        if (ready && kit.hall && this.hallShownKey !== id) { // look3: the new look is in — free the old one off the high tier
+            const old = this.hallShownKey; this.hallShownKey = id; this.setData('worldLook', this.effectiveLook());
+            if (old && this.quality().tier !== 'high') { const o = this.kitShells.get(old); if (o) { this.kitShells.delete(old); this.kitLoaders.delete(old); queueMicrotask(() => { if (o.root.parent) o.root.parent.remove(o.root); disposeTree(o.root); o.env.dispose(); }); } }
+        }
+        if (ready) return ready;
+        if (this.kitMissing.has(id) || !this.renderer) return kit.hall ? this.loadedShell(kit) : ready;
+        if (!this.kitLoaders.has(id)) {
             const loader = new SkylineKitLoader(this.renderer, kit);
-            this.kitLoaders.set(kit.id, loader);
-            const load = kit.hall ? new HallKitLoader(this.renderer, kit).shell() : kit.officeScales ? new OfficeKitLoader(this.renderer, kit).shell() : loader.shell(); /* look-dev: the PBR hall */ // office-next: Office-format bake (JPG lightmaps), same shell contract
+            this.kitLoaders.set(id, loader);
+            const look = id === kit.id ? 'C' : this.effectiveLook();
+            const load = kit.hall ? new HallKitLoader(this.renderer, kit, '', look).shell() : kit.officeScales ? new OfficeKitLoader(this.renderer, kit).shell() : loader.shell(); /* look-dev: the PBR hall */ // office-next: Office-format bake (JPG lightmaps), same shell contract
             load.then(loaded => {
                 if (this.disposed) return;
-                this.kitShells.set(kit.id, { root: loaded.root, env: loaded.env });
+                this.kitShells.set(id, { root: loaded.root, env: loaded.env }); // look3: keyed per look
                 this.renderer.domElement.dataset.styleKitTriangles = String(loaded.triangles); this.renderer.domElement.dataset.styleKitMs = String(loaded.ms); if ('instances' in loaded) this.renderer.domElement.dataset.hallInstances = String((loaded as { instances: number }).instances); /* look-dev */
                 if (this.world && activeKit(this.world)?.id === kit.id) this.applyWorld(this.world);
             }, error => {
                 // No kits/ installed (or a broken file): keep the procedural skyline for this session.
-                this.kitMissing.add(kit.id); this.kitLoaders.delete(kit.id);
+                // look3: a missing A/B look only marks that look; the hall then falls back to C.
+                this.kitMissing.add(id); this.kitLoaders.delete(id);
+                if (id !== kit.id) { console.warn(`[omo] world look ${id} not loaded, using the default look:`, error instanceof Error ? error.message : error); if (!this.disposed && this.world) this.applyWorld(this.world); return; }
                 console.warn(`[omo] style kit ${kit.id} not loaded, using the procedural shell:`, error instanceof Error ? error.message : error);
                 if (!this.disposed && this.world && activeKit(this.world)?.id === kit.id) this.renderer.domElement.dataset.styleKit = 'missing';
             });
         }
-        return undefined;
+        return kit.hall ? this.loadedShell(kit) : undefined; // look3: keep the shown look while the next one loads
     }
     /** World Director — the loaded pack `id`, or undefined while it loads / when its files are missing (starts the load once). */
     private packShell(id: string): LoadedPack | undefined {
@@ -1314,7 +1346,7 @@ export class RoomScene {
         const roots = new Map([...this.entities].map(([k, v]) => [k, v.built.root] as const));
         floorVisibility(world, here, roots);
         for (const [k, v] of this.entities) if (v.label) v.label.style.visibility = roots.get(k)?.visible === false ? 'hidden' : '';
-        const kit = activeKit(world), shell = kit ? this.kitShells.get(kit.id) : undefined;
+        const kit = activeKit(world), shell = kit ? this.loadedShell(kit) : undefined;
         if (shell) {
             const baked = shell.root.getObjectByName('omo-kit-baked'); if (baked) baked.visible = !here;
             shell.root.userData.setPanoShift?.(here ? here.transform.x : 0, here ? here.transform.z : 0);
@@ -1655,7 +1687,7 @@ export class RoomScene {
         const {azimuth:a,elevation:e,distance:d}=this.state;
         // w3:look — open worlds: frame the rooms and entities (zoom scales the fitted distance; 24 = default zoom).
         // world-ui r4/5 — a baked kit floor: a lower camera (elevation x KIT_OVERVIEW_TILT) that fits the floor plate to the view.
-        const kit = this.world ? activeKit(this.world) : undefined, kitOn = !!kit && this.kitShells.has(kit.id);
+        const kit = this.world ? activeKit(this.world) : undefined, kitOn = !!kit && !!this.loadedShell(kit);
         if (kitOn) {
             const el = Math.max(0.15, e * KIT_OVERVIEW_TILT), frame = kitOverviewFrame(kit!.shell, 1.6, { azimuth: a, elevation: el, aspect: this.camera.aspect, fov: this.camera.fov });
             const k = frame.distance * d / 24, t = frame.target;
@@ -1664,7 +1696,7 @@ export class RoomScene {
             // The city backdrop fades above the floor plate: the highest view ray to a floor corner is its horizon.
             const c = this.camera.position, hw = kit!.shell.width/2, hd = kit!.shell.depth/2; let horizon = -1;
             for (const x of [-hw, hw]) for (const z of [-hd, hd]) { const dx = x-c.x, dy = -c.y, dz = z-c.z; horizon = Math.max(horizon, dy/Math.hypot(dx,dy,dz)); }
-            this.kitShells.get(kit!.id)?.root.userData.setHorizon?.(horizon);
+            this.loadedShell(kit!)?.root.userData.setHorizon?.(horizon);
             return;
         }
         const content = this.world ? overviewFrame(this.world, { azimuth: a, elevation: e, aspect: this.camera.aspect, fov: this.camera.fov }) : undefined;
