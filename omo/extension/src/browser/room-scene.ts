@@ -407,8 +407,12 @@ export class RoomScene {
                     sinceInput: () => performance.now() - lastInput,
                     active: () => !this.disposed && !this.contextLost && document.visibilityState === 'visible' && document.hasFocus() && canvas.isConnected && canvas.offsetParent !== null
                 });
+                this.keepAwake.onPoke = n => { if (n === 1 || n % 30 === 0) this.setData('gpuKeepAwake', String(n)); };
                 this.keepAwake.start();
-                this.cleanup.push(() => { for (const n of inputs) window.removeEventListener(n, seen, { capture: true } as EventListenerOptions); this.keepAwake?.dispose(); this.keepAwake = undefined; });
+                // Back from another app: wake the GPU now, before the first step.
+                const focus = (): void => { seen(); if (this.keepAwake && performance.now() - this.lastDrawnAt > 1000) this.keepAwake.poke(); };
+                window.addEventListener('focus', focus);
+                this.cleanup.push(() => { window.removeEventListener('focus', focus); for (const n of inputs) window.removeEventListener(n, seen, { capture: true } as EventListenerOptions); this.keepAwake?.dispose(); this.keepAwake = undefined; });
             }
         }
         const hemi = new THREE.HemisphereLight(colors.hemiSky, 0x283136, 2.3); this.scene.add(hemi);

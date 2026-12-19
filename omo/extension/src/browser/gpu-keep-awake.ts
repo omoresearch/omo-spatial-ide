@@ -48,6 +48,8 @@ export class GpuKeepAwake {
     private rb: WebGLRenderbuffer | null = null;
     private timer: ReturnType<typeof setInterval> | undefined;
     pokes = 0;
+    /** Called after each poke with the running count (test/inspection data). */
+    onPoke?: (count: number) => void;
     constructor(private readonly gl: WebGL2RenderingContext, private readonly host: KeepAwakeHost, private readonly interval = KEEP_AWAKE_MS) {}
 
     start(): void {
@@ -80,6 +82,7 @@ export class GpuKeepAwake {
         gl.colorMask(mask[0], mask[1], mask[2], mask[3]);
         if (scissor) gl.enable(gl.SCISSOR_TEST);
         gl.bindFramebuffer(gl.FRAMEBUFFER, prevFb);
+        this.onPoke?.(this.pokes);
     }
 
     dispose(): void {
