@@ -19,6 +19,7 @@ p = bpy.context.preferences.addons['cycles'].preferences; p.compute_device_type 
 for d in p.devices: d.use = d.type == 'OPTIX'
 sc.render.engine = 'CYCLES'; sc.cycles.device = 'GPU'; sc.cycles.samples = SAMPLES
 sc.cycles.max_bounces = 8; sc.cycles.diffuse_bounces = 5; sc.cycles.glossy_bounces = 2; sc.cycles.sample_clamp_indirect = 6.0
+if os.environ.get('OMO_LOOK') == 'B': sc.cycles.max_bounces = 16; sc.cycles.diffuse_bounces = 10; sc.cycles.glossy_bounces = 4; sc.cycles.sample_clamp_indirect = 10.0  # style pass B: more GI bounces
 sc.cycles.use_denoising = False
 
 # ---------------------------------------------------------------- flatten every mesh into world space, one object per group

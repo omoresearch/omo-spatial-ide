@@ -82,6 +82,30 @@ M = {
     'concrete': mat('terrace', tex=TX + 'concrete.jpg', rough=0.8, uvscale=3.0),
 }
 
+# style pass (Kaviru, 19 Dec): OMO_LOOK = A (warm painterly) | B (realistic, Lumen-like) | unset (look2, unchanged).
+# Each look overrides a few material values (Principled inputs) after the table; textures come from OMO_HALL_TEX.
+LOOK = os.environ.get('OMO_LOOK', '')
+LOOK_MATS = {
+    'A': {'ceiling_white': dict(color=(0.86, 0.80, 0.70), rough=0.95), 'desk_top_white': dict(color=(0.80, 0.72, 0.60), rough=0.6, coat=0.0),
+          'steel_graphite': dict(color=(0.22, 0.14, 0.09), rough=0.5, metal=0.3), 'fabric_chair': dict(color=(0.20, 0.30, 0.30), rough=0.95),
+          'mesh_back': dict(color=(0.14, 0.20, 0.21), rough=0.9), 'felt_screen': dict(color=(0.62, 0.52, 0.40), rough=0.98),
+          'light_housing': dict(color=(0.78, 0.70, 0.58), rough=0.7, metal=0.0), 'keyboard': dict(color=(0.84, 0.78, 0.68), rough=0.6),
+          'led_linear': dict(emit=(1.0, 0.80, 0.58)), 'aisle_terrazzo': dict(rough=0.55), 'chrome': dict(color=(0.55, 0.40, 0.26), rough=0.4),
+          'bronze': dict(rough=0.45), 'stone_counter': dict(color=(0.86, 0.80, 0.70), rough=0.5, coat=0.0)},
+    'B': {'ceiling_white': dict(color=(0.84, 0.84, 0.83), rough=0.92), 'desk_top_white': dict(color=(0.78, 0.78, 0.76), rough=0.3, coat=0.35),
+          'steel_graphite': dict(color=(0.04, 0.04, 0.045), rough=0.32, metal=0.9), 'fabric_chair': dict(color=(0.08, 0.13, 0.24), rough=0.9), 'mesh_back': dict(color=(0.05, 0.06, 0.08), rough=0.6),
+          'felt_screen': dict(color=(0.40, 0.42, 0.40), rough=0.97), 'keyboard': dict(color=(0.80, 0.80, 0.79), rough=0.4), 'led_linear': dict(emit=(1.0, 0.98, 0.95)), 'aisle_terrazzo': dict(rough=0.14)},
+}
+def _set(m, color=None, rough=None, metal=None, coat=None, emit=None):
+    b = m.node_tree.nodes['Principled BSDF']
+    if color is not None: b.inputs['Base Color'].default_value = (*color, 1)
+    if rough is not None: b.inputs['Roughness'].default_value = rough
+    if metal is not None: b.inputs['Metallic'].default_value = metal
+    if coat is not None: b.inputs['Coat Weight'].default_value = coat
+    if emit is not None: b.inputs['Emission Color'].default_value = (*emit, 1)
+for _n, _v in LOOK_MATS.get(LOOK, {}).items():
+    if _n in bpy.data.materials: _set(bpy.data.materials[_n], **_v)
+
 # ------------------------------------------------------------------ geometry helpers (boxes with metre-scaled cube UVs)
 def box(name, x0, y0, z0, x1, y1, z1, m, bevel=0.0):
     me = bpy.data.meshes.new(name)
@@ -279,18 +303,27 @@ world = sc.world or bpy.data.worlds.new('World'); sc.world = world; world.use_no
 wn = world.node_tree.nodes; wl = world.node_tree.links; wn.clear()
 tc = wn.new('ShaderNodeTexCoord'); mp = wn.new('ShaderNodeMapping'); env = wn.new('ShaderNodeTexEnvironment')
 bg = wn.new('ShaderNodeBackground'); out = wn.new('ShaderNodeOutputWorld')
-env.image = img(f'{A}/hdri/{SKY}.hdr'); mp.inputs['Rotation'].default_value = (0, 0, math.radians(200))
+env.image = img(os.environ.get('OMO_HDRI_FILE') or f'{A}/hdri/{SKY}.hdr'); mp.inputs['Rotation'].default_value = (0, 0, math.radians(float(os.environ.get('OMO_SKY_ROT', '200'))))
 wl.new(tc.outputs['Generated'], mp.inputs[0]); wl.new(mp.outputs[0], env.inputs[0]); wl.new(env.outputs[0], bg.inputs[0]); wl.new(bg.outputs[0], out.inputs[0])
 bg.inputs[1].default_value = float(os.environ.get('OMO_SKY_GAIN', '3.5'))
 def area(name, loc, size, w, col, rot=(0, 0, 0), sy=None):
     l = bpy.data.lights.new(name, 'AREA'); l.energy = w; l.color = col; l.shape = 'RECTANGLE'; l.size = size
     if sy: l.size_y = sy
     o = link(bpy.data.objects.new(name, l)); o.location = loc; o.rotation_euler = rot; return o
-neutral = (1.0, 0.96, 0.90)
+neutral = {'A': (0.92, 0.93, 1.0), 'B': (1.0, 0.95, 0.88)}.get(LOOK, (1.0, 0.96, 0.90))  # A: cool ceiling light, warm sun = the warm/cool split
+LINE_W = {'A': 240.0, 'B': 520.0}.get(LOOK, 1700.0)
 for i, lx in enumerate(sorted(LINES)):   # each linear fixture: a long thin area light just under the strip
-    area(f'Line{i}', (lx, (1.0 + D - 9.0) / 2, H - 0.08), 0.12, 1700.0, neutral, sy=D - 10.0)
+    area(f'Line{i}', (lx, (1.0 + D - 9.0) / 2, H - 0.08), 0.12, LINE_W, neutral, sy=D - 10.0)
 area('LoungeRing', (AISLE, D - 4.0, H - 0.08), 8.0, 900.0, (1.0, 0.92, 0.82), sy=5.0)
-area('SkyFill', (W / 2, D - 0.15, H / 2), W - 0.5, 2500.0, (0.80, 0.86, 1.0), rot=(math.radians(90), 0, 0), sy=H - 0.3)
+area('SkyFill', (W / 2, D - 0.15, H / 2), W - 0.5, {'A': 700.0, 'B': 1200.0}.get(LOOK, 2500.0), {'A': (0.62, 0.72, 1.0), 'B': (0.82, 0.88, 1.0)}.get(LOOK, (0.80, 0.86, 1.0)), rot=(math.radians(90), 0, 0), sy=H - 0.3)
+# style pass: a real sun through the north glass (A: low warm golden-hour key; B: higher neutral daylight), baked into the light-only maps
+if LOOK in ('A', 'B'):
+    sd = bpy.data.lights.new('Sun', 'SUN'); sd.energy = float(os.environ.get('OMO_SUN', {'A': '120', 'B': '75'}[LOOK])); sd.color = {'A': (1.0, 0.70, 0.45), 'B': (1.0, 0.96, 0.90)}[LOOK]; sd.angle = math.radians({'A': 2.5, 'B': 0.8}[LOOK])
+    so = link(bpy.data.objects.new('Sun', sd)); el = math.radians({'A': 9, 'B': 19}[LOOK]); az = math.radians({'A': 38, 'B': -38}[LOOK])  # A: low sun straight down the aisle (long column shadows toward the arrival view)
+    # light travels from the north (+y) sky into the room: direction = -(cos el sin az, cos el cos az, sin el)
+    from mathutils import Vector as _V
+    d = -_V((math.cos(el) * math.sin(az), math.cos(el) * math.cos(az), math.sin(el))); so.rotation_euler = d.to_track_quat('-Z', 'Y').to_euler()
+
 area('BackWash', (W / 2, 0.4, H - 0.05), W - 2.0, 700.0, neutral, sy=0.15)
 
 LAYOUT['spawn'] = {'pos': [AISLE, 1.6, 1.6], 'yaw': 0.0}
@@ -320,7 +353,7 @@ if PREVIEW:   # quick Cycles still from the spawn (a RENDER, for look iteration 
     for d in p.devices: d.use = d.type == 'OPTIX'
     sc.cycles.device = 'GPU'; sc.cycles.samples = SAMPLES; sc.cycles.use_denoising = True
     cam = link(bpy.data.objects.new('Cam', bpy.data.cameras.new('Cam'))); cam.data.lens = 21
-    cam.location = (AISLE, 1.6, 1.6); cam.rotation_euler = (math.radians(88), 0, 0); sc.camera = cam
+    cam.location = tuple(float(x) for x in (os.environ.get('OMO_PREV_CAM') or f'{AISLE},1.6,1.6').split(',')); cam.rotation_euler = (math.radians(float((os.environ.get('OMO_PREV_PITCH') or '88'))), 0, math.radians(float((os.environ.get('OMO_PREV_YAW') or '0')))); sc.camera = cam
     sc.view_settings.view_transform = 'AgX'; sc.view_settings.exposure = float(os.environ.get('OMO_EXPO', '0'))
     sc.render.resolution_x, sc.render.resolution_y = 1280, 720
     sc.render.filepath = OUT + '/preview_render.png'; bpy.ops.render.render(write_still=True)

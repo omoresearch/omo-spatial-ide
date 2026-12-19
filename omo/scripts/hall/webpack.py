@@ -28,7 +28,7 @@ for g in ['arch', 'own', 'floor', 'cc0']:
 
 LAY = json.load(open(os.environ.get('OMO_LAYOUT') or ROOT + '/out/office.json'))
 HN = (LAY.get('mood') or {}).get('hdri', 'sunset_jhbcentral_4k')
-hdri = f'{ROOT}/assets/hdri/{HN}.hdr'
+hdri = os.environ.get('OMO_HDRI_FILE') or f'{ROOT}/assets/hdri/{HN}.hdr'  # style pass: the painted sky
 SKYD = os.environ.get('OMO_SKY_DIR') or ROOT + '/worlds/_sky'; os.makedirs(SKYD, exist_ok=True)
 if os.path.exists(f'{SKYD}/{HN}.json'):   # each sky is packed once and shared by every world that uses it
     scales['sky'] = json.load(open(f'{SKYD}/{HN}.json'))['S']; hdri = None

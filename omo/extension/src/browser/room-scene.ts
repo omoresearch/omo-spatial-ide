@@ -37,7 +37,7 @@ import type { SharedPoint } from '../common/shared-pointer';
 import { PRESENCE_COLOUR_HEX } from '../common/presence-protocol'; // promise:share
 import { SkylineKitLoader, buildKitStation } from './world-scene-skyline-baked'; // sky:merge M1
 import { OfficeKitLoader } from './world-scene-office-baked'; // office-proof
-import { HallKitLoader } from './world-scene-hall-baked'; // look-dev
+import { HallKitLoader, type HallLook } from './world-scene-hall-baked'; // look-dev; style pass
 import { qualityTier, QualitySettings } from './world-quality'; // look-dev
 import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGroupPlaces, kitArrival, styleKit } from '../common/world-style-kits'; // sky:merge M1; arrange-kit-furniture
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
@@ -901,11 +901,16 @@ export class RoomScene {
         this.shellRoot?.getObjectByName('omo-skyline-upper')?.traverse(n => { n.visible = !overview; }); // promise:onboarding (5): no floating pendant bars (black lines) from above
         shell?.root.userData.setOverview?.(overview); // world-ui r4/5: city backdrop below the floor only, highlights compressed
         if (this.skyFx) {
-            this.skyFx.setBloom(kit ? (overview ? kit.render.overviewBloom : kit.render.bloom) : { strength: 0.3, radius: 0.4, threshold: 1.8 });
-            this.renderer.toneMappingExposure = kit && shell ? kit.render.exposure : LIGHT_RIG.skyline.exposure;
-            this.renderer.toneMapping = kit && shell ? (kit.hall ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping) : LIGHT_RIG.toneMapping; // look-dev: the hall grades with AgX (soft highlight roll-off on the light strips)
+            const hl = kit?.hall && shell ? shell.root.userData.hallLook as HallLook | undefined : undefined; // style pass (Kaviru): a per-bake look.json (absent = look2)
+            this.skyFx.setBloom(hl?.bloom && !overview ? hl.bloom : kit ? (overview ? kit.render.overviewBloom : kit.render.bloom) : { strength: 0.3, radius: 0.4, threshold: 1.8 });
+            this.renderer.toneMappingExposure = hl?.exposure ?? (kit && shell ? kit.render.exposure : LIGHT_RIG.skyline.exposure);
+            this.renderer.toneMapping = hl?.tone === 'aces' ? THREE.ACESFilmicToneMapping : hl?.tone === 'neutral' ? THREE.NeutralToneMapping : kit && shell ? (kit.hall ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping) : LIGHT_RIG.toneMapping;
+            this.skyFx.setGrade(this.quality().tier === 'low' ? undefined : hl?.grade);
+            if (hl?.fog && !overview) { if (!(this.scene.fog instanceof THREE.FogExp2)) { this.plainFog = this.scene.fog as THREE.Fog; this.scene.fog = new THREE.FogExp2(hl.fog.color, hl.fog.density); } (this.scene.fog as THREE.FogExp2).color.set(hl.fog.color); (this.scene.fog as THREE.FogExp2).density = hl.fog.density; }
+            else if (this.plainFog && this.scene.fog instanceof THREE.FogExp2) { this.scene.fog = this.plainFog; this.plainFog = undefined; }
+            this.renderer.domElement.dataset.hallLook = hl?.id ?? ''; // look-dev: the hall grades with AgX (soft highlight roll-off on the light strips)
             this.skyFx.setBloomEnabled(!(kit?.hall && shell) || this.quality().bloom); // look-dev: the low tier drops the bloom pass
-            this.skyFx.setAO(!(kit && shell) || (!!kit?.hall && this.quality().tier === 'high')); // beauty r3 (1): screen-space AO for runtime worlds; the baked kit has its own AO. look-dev: the hall's instanced desks have no lightmap, so the high tier adds GTAO contact shadows
+            this.skyFx.setAO(!(kit && shell) || (!!kit?.hall && this.quality().tier === 'high' && hl?.ao !== false)); // beauty r3 (1): screen-space AO for runtime worlds; the baked kit has its own AO. look-dev: the hall's instanced desks have no lightmap, so the high tier adds GTAO contact shadows
             this.renderer.domElement.dataset.ao = this.skyFx.aoOn ? 'gtao' : 'baked';
         }
         { const hallOn = !!(kit?.hall && shell); // look-dev: tier pixel cap + calm camera only inside the hall
@@ -916,6 +921,7 @@ export class RoomScene {
     /** look-dev — the session's quality tier (GPU-picked, `omo.quality` overrides). */
     private quality(): QualitySettings { return qualityTier(this.renderer?.getContext()); }
     private hallActive = false; // look-dev
+    private plainFog?: THREE.Fog; // style pass: the linear fog put back when a hall look's FogExp2 leaves
     /** sky:merge M1 — the loaded baked shell of `kit`, or undefined while it loads / when its assets are missing (starts the load once). */
     private kitShell(kit: StyleKit): { root: THREE.Group; env: THREE.Texture } | undefined {
         const ready = this.kitShells.get(kit.id);
