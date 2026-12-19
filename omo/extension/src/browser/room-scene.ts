@@ -55,7 +55,7 @@ import { LIGHT_RIG } from './world-look'; // beauty:foundation
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'; // beauty:foundation
 import type { StyleKit } from '../common/world-style-kits'; // sky:merge M1
 import { watchContextLoss } from './context-loss'; // agent-devs fix 1
-import { GpuKeepAwake, keepAwakeEnabled } from './gpu-keep-awake'; // look2b
+import { installGpuKeepAwake, keepAwakeEnabled } from './gpu-keep-awake'; // look2b
 export type { CodeReviewFrame } from '../common/code-review-preview';
 
 function safeTruecolor(value: RuntimeColorMetadata | undefined): RuntimeColorMetadata | undefined {
@@ -268,7 +268,6 @@ export class RoomScene {
     private lastRenderAt = 0;
     /** look2b: when the scene last drew a frame (gpu-keep-awake.ts). */
     private lastDrawnAt = 0;
-    private keepAwake?: GpuKeepAwake;
     /** migrating: walking, an idle desk's floating label hides while its monitor card shows the name (world-ui r4/3). Opt out with localStorage 'omo.deskLabel.idleHide' = '0' (legacy real-app drivers). */
     private readonly idleDeskLabelHides = (() => { try { return localStorage.getItem('omo.deskLabel.idleHide') !== '0'; } catch { return true; } })();
     /** Opt out with localStorage 'omo.dynamicResolution' = '0'. */
@@ -393,26 +392,17 @@ export class RoomScene {
             restored: () => { canvas.dataset.contextLost = 'false'; this.options.onContextLost?.(false); }
         }));
         // look2b: Kaviru's "1-second freeze on the first step" — on the Intel MacBook the GPU powers down after ~5 s with
-        // no work (this loop draws nothing while you stand still) and the next frame takes ~1 s. One 1x1 clear every 2 s
-        // of idle keeps it awake; it never draws the scene and stops when the world is hidden. See gpu-keep-awake.ts.
+        // no work (this loop draws nothing while you stand still) and the next frame takes ~1 s. One 1x1 clear per
+        // second of idle keeps it awake; it never draws the scene and stops when the world is hidden. See gpu-keep-awake.ts.
         if (keepAwakeEnabled()) {
             const gl = this.renderer.getContext();
             if (typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext) {
-                let lastInput = performance.now();
-                const seen = (): void => { lastInput = performance.now(); };
-                const inputs = ['keydown', 'pointerdown', 'pointermove', 'wheel'] as const;
-                for (const n of inputs) window.addEventListener(n, seen, { capture: true, passive: true });
-                this.keepAwake = new GpuKeepAwake(gl, {
-                    sinceLastFrame: () => performance.now() - this.lastDrawnAt,
-                    sinceInput: () => performance.now() - lastInput,
-                    active: () => !this.disposed && !this.contextLost && document.visibilityState === 'visible' && canvas.isConnected && canvas.offsetParent !== null
+                const ka = installGpuKeepAwake(gl, canvas, window, document, {
+                    lastDrawnAt: () => this.lastDrawnAt,
+                    alive: () => !this.disposed && !this.contextLost,
+                    onPoke: n => { if (n === 1 || n % 30 === 0) this.setData('gpuKeepAwake', String(n)); }
                 });
-                this.keepAwake.onPoke = n => { if (n === 1 || n % 30 === 0) this.setData('gpuKeepAwake', String(n)); };
-                this.keepAwake.start();
-                // Back from another app: wake the GPU now, before the first step.
-                const focus = (): void => { seen(); if (this.keepAwake && performance.now() - this.lastDrawnAt > 1000) this.keepAwake.poke(); };
-                window.addEventListener('focus', focus);
-                this.cleanup.push(() => { window.removeEventListener('focus', focus); for (const n of inputs) window.removeEventListener(n, seen, { capture: true } as EventListenerOptions); this.keepAwake?.dispose(); this.keepAwake = undefined; });
+                this.cleanup.push(ka.dispose);
             }
         }
         const hemi = new THREE.HemisphereLight(colors.hemiSky, 0x283136, 2.3); this.scene.add(hemi);
