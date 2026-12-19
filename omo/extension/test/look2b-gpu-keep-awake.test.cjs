@@ -12,7 +12,7 @@ test('ticks only while the world is on screen, idle >= ~2 s, and someone used th
     assert.ok(KEEP_AWAKE_MS <= 3000, 'well inside the ~5 s power-down measured on the Intel Mac');
     assert.equal(shouldTick(host()), true);
     assert.equal(shouldTick(host({ frame: 500 })), false, 'a frame was just drawn: the GPU is awake anyway');
-    assert.equal(shouldTick(host({ active: false })), false, 'hidden / unfocused / lost context: no work');
+    assert.equal(shouldTick(host({ active: false })), false, 'hidden / not displayed / lost context: no work');
     assert.equal(shouldTick(host({ input: KEEP_AWAKE_INPUT_MS + 1 })), false, 'nobody there for minutes: let the GPU sleep');
 });
 
@@ -54,11 +54,11 @@ test('a lost context is left alone', () => {
     assert.equal(log.length, 0);
 });
 
-test('the scene wires it: stamps each drawn frame, opt-out pref, paused when hidden/unfocused, disposed with the scene', () => {
+test('the scene wires it: stamps each drawn frame, opt-out pref, paused when hidden, disposed with the scene', () => {
     const s = fs.readFileSync(path.join(__dirname, '../src/browser/room-scene.ts'), 'utf8');
     assert.match(s, /this\.renders\+\+;this\.lastDrawnAt=now;/);
     assert.match(s, /keepAwakeEnabled\(\)/);
-    assert.match(s, /document\.visibilityState === 'visible' && document\.hasFocus\(\)/);
+    assert.match(s, /document\.visibilityState === 'visible' && canvas\.isConnected && canvas\.offsetParent !== null/);
     assert.match(s, /this\.keepAwake\?\.dispose\(\)/);
     const k = fs.readFileSync(path.join(__dirname, '../src/browser/gpu-keep-awake.ts'), 'utf8');
     assert.match(k, /omo\.gpuKeepAwake/);

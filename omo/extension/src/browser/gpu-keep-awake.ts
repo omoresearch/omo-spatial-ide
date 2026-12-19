@@ -11,8 +11,7 @@
  * The render-on-demand loop draws nothing while you stand still, which is exactly that idle gap.
  *
  * Fix: while the world is on screen and nothing was drawn for KEEP_AWAKE_MS, clear a 1x1 offscreen renderbuffer
- * and flush. That is one tiny GPU command every 2 s, never a scene draw. It pauses when the page is hidden or not
- * focused, the canvas is not displayed, the context is lost, or nobody touched a key/mouse for KEEP_AWAKE_INPUT_MS
+ * and flush. That is one tiny GPU command every 2 s, never a scene draw. It pauses when the page is hidden, the canvas is not displayed, the context is lost, or nobody touched a key/mouse for KEEP_AWAKE_INPUT_MS
  * (battery: after that the next move may pay the wake-up once). Opt out with localStorage 'omo.gpuKeepAwake' = '0'.
  */
 
@@ -24,7 +23,8 @@ export const KEEP_AWAKE_INPUT_MS = 3 * 60 * 1000;
 export interface KeepAwakeHost {
     /** ms since the scene last rendered a frame (performance.now() based). */
     sinceLastFrame(): number;
-    /** The world canvas is on screen: page visible and focused, canvas displayed, context alive. */
+    /** The world canvas is on screen: page visible, canvas displayed, context alive. (Not window focus: a world
+     *  visible behind another app still freezes on the next step, and the input window below bounds the cost.) */
     active(): boolean;
     /** ms since the last key/mouse/wheel input anywhere in the window. */
     sinceInput(): number;

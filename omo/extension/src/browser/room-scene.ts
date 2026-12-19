@@ -405,7 +405,7 @@ export class RoomScene {
                 this.keepAwake = new GpuKeepAwake(gl, {
                     sinceLastFrame: () => performance.now() - this.lastDrawnAt,
                     sinceInput: () => performance.now() - lastInput,
-                    active: () => !this.disposed && !this.contextLost && document.visibilityState === 'visible' && document.hasFocus() && canvas.isConnected && canvas.offsetParent !== null
+                    active: () => !this.disposed && !this.contextLost && document.visibilityState === 'visible' && canvas.isConnected && canvas.offsetParent !== null
                 });
                 this.keepAwake.onPoke = n => { if (n === 1 || n % 30 === 0) this.setData('gpuKeepAwake', String(n)); };
                 this.keepAwake.start();
