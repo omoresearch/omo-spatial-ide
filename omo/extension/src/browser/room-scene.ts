@@ -37,7 +37,9 @@ import type { SharedPoint } from '../common/shared-pointer';
 import { PRESENCE_COLOUR_HEX } from '../common/presence-protocol'; // promise:share
 import { SkylineKitLoader, buildKitStation } from './world-scene-skyline-baked'; // sky:merge M1
 import { OfficeKitLoader } from './world-scene-office-baked'; // office-proof
-import { HallKitLoader } from './world-scene-hall-baked'; // look-dev
+import { HallKitLoader, type HallLook } from './world-scene-hall-baked'; // look-dev; style pass
+import { readWorldLook, type WorldLookId } from './world-look-choice'; // look3: Settings > World look
+import { freeHallLook, freeHallEnv } from './world-scene-hall-baked'; // look3 review: free a dropped look's GPU memory
 import { qualityTier, QualitySettings } from './world-quality'; // look-dev
 import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGroupPlaces, kitArrival, styleKit } from '../common/world-style-kits'; // sky:merge M1; arrange-kit-furniture
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
@@ -188,6 +190,13 @@ const KIT_CUT = 2.3, KIT_WALL_CUT = 0.9, KIT_OVERVIEW_TILT = 0.8;
 const ORB: OrbSpot = { x: -2.9, y: 2.2, z: -4.2, ringZ: -4.1, scale: 0.62 }; // w2:polish — clear of the web wall
 /** Cap fill-rate cost on HiDPI screens. The room is mostly flat colour, so 1.5x is visually equal. */
 const MAX_PIXEL_RATIO = 1.5;
+/** look3 — a linear fog with about the same haze as FogExp2(density) at 25 m and 60 m (exp2 haze h(d) = 1 - e^-(d*density)^2). */
+export function linearFogFor(density: number): { near: number; far: number } {
+    const h = (d: number): number => 1 - Math.exp(-((d * density) ** 2));
+    const d1 = 25, d2 = 60, h1 = h(d1), h2 = h(d2);
+    const span = (d2 - d1) / Math.max(1e-4, h2 - h1), near = d1 - h1 * span;
+    return { near: Math.max(0, near), far: Math.max(near + 1, near + span) };
+}
 /** look-dev — the hall's calmer first-person camera: a narrower lens (less edge stretch) and a softer follow. */
 const CALM_FOV = 58;
 // look2 (Kaviru: "laggy … also the movement"): the hall's camera trailed the body (317 ms to walking speed, 36 cm slide
@@ -591,7 +600,7 @@ export class RoomScene {
         // sky:merge M1 — a world that fits a style kit draws its baked shell once the kit has loaded (procedural shell until then / without kits/).
         const kit = activeKit(world), kitShell = kit ? this.kitShell(kit) : undefined;
         const packId = worldPackId(world), pack = packId ? this.packShell(packId) : undefined; /* World Director */
-        const shellKey = JSON.stringify([world.shell, blocks, kitShell ? kit!.id : '', pack ? `pack:${packId}` : '']);
+        const shellKey = JSON.stringify([world.shell, blocks, kitShell ? `${kit!.id}#${kitShell.root.userData.worldLook ?? ''}` : '', /* look3: a look switch swaps the shell */ pack ? `pack:${packId}` : '']);
         if (shellKey !== this.shellKey) {
             if (this.shellRoot) { this.worldRoot.remove(this.shellRoot); if (!this.shellRoot.userData.keep) disposeTree(this.shellRoot); }
             this.shellRoot = pack ? pack.root : kitShell ? kitShell.root : world.shell.theme === 'skyline' ? buildSkylineShell(world.shell, blocks, this.camera) : buildShell(world.shell, blocks, ORB); /* sky:render */ this.worldRoot.add(this.shellRoot); freezeTree(this.shellRoot); this.shellKey = shellKey;
@@ -681,9 +690,9 @@ export class RoomScene {
     /** w3:render — background + fog colour: the classic room backdrop, or the open world's sky. */
     private applySky(world: WorldSpec): void {
         const jungle = world.shell.theme === 'jungle', color = world.shell.theme === 'skyline' ? SKYLINE_COLORS.background : world.shell.open ? openSky(jungle) : shellColors(jungle).background; // sky:render
-        if (this.backdrop === 'neutral') { this.scene.background = this.neutralGradient(); (this.scene.fog as THREE.Fog).color.set('#0e1015'); return; } // promise:onboarding
+        if (this.backdrop === 'neutral') { this.scene.background = this.neutralGradient(); if (!this.lookFog) (this.scene.fog as THREE.Fog).color.set('#0e1015'); return; } // promise:onboarding; look3 review nit 6
         if (!(this.scene.background instanceof THREE.Color)) this.scene.background = new THREE.Color(color);
-        (this.scene.background as THREE.Color).set(color); (this.scene.fog as THREE.Fog).color.set(color);
+        (this.scene.background as THREE.Color).set(color); if (!this.lookFog) (this.scene.fog as THREE.Fog).color.set(color); else if (this.plainFog) this.plainFog.color = new THREE.Color(color).getHex(); // review nit 6: a hall look owns its own fog colour
     }
     /**
      * promise:onboarding — the backdrop behind the first minute. 'neutral' hides the planned city, the dusk sky dome, our
@@ -887,7 +896,7 @@ export class RoomScene {
     /** world-ui (1, 3) — kit view: the kit's clamped bloom + exposure; in the overview the baked ceiling/roof is cut away (dollhouse). */
     private applyKitView(): void {
         if (!this.renderer || !this.world) return;
-        const kit = activeKit(this.world), shell = kit ? this.kitShells.get(kit.id) : undefined, overview = this.navigation !== 'walk' && !this.solidView;
+        const kit = activeKit(this.world), shell = kit ? this.loadedShell(kit) : undefined, overview = this.navigation !== 'walk' && !this.solidView;
         this.renderer.localClippingEnabled = !!shell || !!this.moduleLoader?.used;
         { const pid = worldPackId(this.world), pk = pid ? this.packs.get(pid) : undefined; /* World Director: overview = dollhouse cut under the ceiling */
             if (pk) { this.renderer.localClippingEnabled = true; const c = pk.root.userData.packCut as THREE.Plane; c.constant = overview ? (pk.root.userData.packCeiling as number) - 0.3 : 1e4; } }
@@ -901,11 +910,20 @@ export class RoomScene {
         this.shellRoot?.getObjectByName('omo-skyline-upper')?.traverse(n => { n.visible = !overview; }); // promise:onboarding (5): no floating pendant bars (black lines) from above
         shell?.root.userData.setOverview?.(overview); // world-ui r4/5: city backdrop below the floor only, highlights compressed
         if (this.skyFx) {
-            this.skyFx.setBloom(kit ? (overview ? kit.render.overviewBloom : kit.render.bloom) : { strength: 0.3, radius: 0.4, threshold: 1.8 });
-            this.renderer.toneMappingExposure = kit && shell ? kit.render.exposure : LIGHT_RIG.skyline.exposure;
-            this.renderer.toneMapping = kit && shell ? (kit.hall ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping) : LIGHT_RIG.toneMapping; // look-dev: the hall grades with AgX (soft highlight roll-off on the light strips)
+            const hl = kit?.hall && shell ? shell.root.userData.hallLook as HallLook | undefined : undefined; // style pass (Kaviru): a per-bake look.json (absent = look2)
+            this.skyFx.setBloom(hl?.bloom && !overview ? hl.bloom : kit ? (overview ? kit.render.overviewBloom : kit.render.bloom) : { strength: 0.3, radius: 0.4, threshold: 1.8 });
+            this.renderer.toneMappingExposure = hl?.exposure ?? (kit && shell ? kit.render.exposure : LIGHT_RIG.skyline.exposure);
+            this.renderer.toneMapping = hl?.tone === 'aces' ? THREE.ACESFilmicToneMapping : hl?.tone === 'neutral' ? THREE.NeutralToneMapping : kit && shell ? (kit.hall ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping) : LIGHT_RIG.toneMapping;
+            this.skyFx.setGrade(this.quality().tier === 'low' ? undefined : hl?.grade);
+            // look3 (Intel Mac): a look keeps the SAME fog type as C (linear THREE.Fog). Swapping in FogExp2 changed every
+            // material's shader program, so the first switch recompiled the whole hall (one 2-3 s frame). The look's
+            // exp2 density maps to a linear ramp with the same haze at ~25 m and ~60 m; C's own fog is restored on leave.
+            const fog = this.scene.fog as THREE.Fog;
+            if (hl?.fog && !overview) { this.plainFog ??= { color: fog.color.getHex(), near: fog.near, far: fog.far }; const f = linearFogFor(hl.fog.density); fog.color.set(hl.fog.color); fog.near = f.near; fog.far = f.far; this.lookFog = true; }
+            else if (this.plainFog && this.lookFog) { fog.color.setHex(this.plainFog.color); fog.near = this.plainFog.near; fog.far = this.plainFog.far; this.plainFog = undefined; this.lookFog = false; }
+            this.renderer.domElement.dataset.hallLook = hl?.id ?? ''; // look-dev: the hall grades with AgX (soft highlight roll-off on the light strips)
             this.skyFx.setBloomEnabled(!(kit?.hall && shell) || this.quality().bloom); // look-dev: the low tier drops the bloom pass
-            this.skyFx.setAO(!(kit && shell) || (!!kit?.hall && this.quality().tier === 'high')); // beauty r3 (1): screen-space AO for runtime worlds; the baked kit has its own AO. look-dev: the hall's instanced desks have no lightmap, so the high tier adds GTAO contact shadows
+            this.skyFx.setAO(!(kit && shell) || (!!kit?.hall && this.quality().tier === 'high' && hl?.ao !== false)); // beauty r3 (1): screen-space AO for runtime worlds; the baked kit has its own AO. look-dev: the hall's instanced desks have no lightmap, so the high tier adds GTAO contact shadows
             this.renderer.domElement.dataset.ao = this.skyFx.aoOn ? 'gtao' : 'baked';
         }
         { const hallOn = !!(kit?.hall && shell); // look-dev: tier pixel cap + calm camera only inside the hall
@@ -916,27 +934,79 @@ export class RoomScene {
     /** look-dev — the session's quality tier (GPU-picked, `omo.quality` overrides). */
     private quality(): QualitySettings { return qualityTier(this.renderer?.getContext()); }
     private hallActive = false; // look-dev
+    private plainFog?: { color: number; near: number; far: number }; // style pass / look3: C's fog, put back when a look leaves
+    private lookFog = false;
     /** sky:merge M1 — the loaded baked shell of `kit`, or undefined while it loads / when its assets are missing (starts the load once). */
+    // --- look3 (Kaviru): Settings > World look. The bright hall has three bakes (C default = look2, A, B), each its own
+    // shell under the key `office-hall#A`; C keeps the plain kit id. A switch keeps the current look on screen until the
+    // new one has loaded (no procedural flash), then swaps. Loaded looks stay cached on the high tier (switching back is
+    // one frame); on medium/low the replaced look is freed. The low tier always draws C (the lighter default).
+    private worldLook: WorldLookId = readWorldLook();
+    private hallShownKey?: string;
+    private shellId(kit: StyleKit): string { const l = this.effectiveLook(); return kit.hall && l !== 'C' ? `${kit.id}#${l}` : kit.id; }
+    /** The look the hall really uses: the person's pick, except C on the low tier and C when that look failed to load. */
+    private effectiveLook(): WorldLookId { if (this.renderer && this.quality().tier === 'low') return 'C'; return this.kitMissing.has(`office-hall#${this.worldLook}`) ? 'C' : this.worldLook; }
+    /** The hall shell on screen: the wanted look when loaded, else the one already shown (never a procedural flash mid-switch). */
+    private loadedShell(kit: StyleKit): { root: THREE.Group; env: THREE.Texture } | undefined {
+        return this.kitShells.get(this.shellId(kit)) ?? (kit.hall && this.hallShownKey ? this.kitShells.get(this.hallShownKey) : undefined);
+    }
+    /** look3 — pick the hall's world look (C default / A warm painterly / B realistic). Instant: no reload, no download. */
+    setWorldLook(id: WorldLookId): void {
+        if (id === this.worldLook) return;
+        this.worldLook = id; this.setData('worldLookWanted', id);
+        if (this.world && !this.disposed) this.applyWorld(this.world);
+    }
+    getWorldLook(): { wanted: WorldLookId; shown: WorldLookId; light: boolean; failed: boolean } {
+        const shown = (this.hallShownKey?.split('#')[1] ?? 'C') as WorldLookId; // review nit 3: what is drawn, not what is loading
+        return { wanted: this.worldLook, shown, light: !!this.renderer && this.quality().tier === 'low', failed: this.kitMissing.has(`office-hall#${this.worldLook}`) };
+    }
+    /** look3 — upload a loaded look's textures to the GPU one per frame (initTexture), so its first drawn frame does not
+     *  upload them all at once. No shader work here: the looks share C's programs (same fog type, same material features). */
+    private async uploadHallTextures(root: THREE.Object3D): Promise<void> {
+        const r = this.renderer; if (!r) return;
+        const t0 = performance.now(), tex = new Set<THREE.Texture>();
+        root.traverse(n => { const m = (n as THREE.Mesh).material; if (!m) return; for (const x of (Array.isArray(m) ? m : [m]) as unknown as Array<Record<string, unknown>>) for (const v of Object.values(x)) if (v && (v as THREE.Texture).isTexture && !(v as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) tex.add(v as THREE.Texture); });
+        for (const t of tex) { if (this.disposed) return; r.initTexture(t); await new Promise(res => requestAnimationFrame(res)); }
+        this.setData('worldLookUploadMs', String(Math.round(performance.now() - t0)));
+    }
+    /** look3 — free a hall look that is no longer shown: its own clones of every material and texture (the hall tags its
+     *  materials lookShared, which disposeTree skips on purpose, so this goes through them here), geometry, instances, probe. */
+    private dropLook(key: string): void {
+        const o = this.kitShells.get(key); if (!o || key === this.hallShownKey) return;
+        this.kitShells.delete(key); this.kitLoaders.delete(key);
+        queueMicrotask(() => { if (o.root.parent && o.root !== this.shellRoot) o.root.parent.remove(o.root); if (o.root === this.shellRoot) return; freeHallLook(o.root); freeHallEnv(o.env); this.setData('gpuTextures', String(this.renderer?.info.memory.textures ?? '')); /* test hook */ });
+    }
     private kitShell(kit: StyleKit): { root: THREE.Group; env: THREE.Texture } | undefined {
-        const ready = this.kitShells.get(kit.id);
-        if (ready || this.kitMissing.has(kit.id) || !this.renderer) return ready;
-        if (!this.kitLoaders.has(kit.id)) {
+        const id = this.shellId(kit);
+        const ready = this.kitShells.get(id);
+        if (ready && kit.hall && this.hallShownKey !== id) { // look3: the new look is in — free the old one off the high tier
+            const old = this.hallShownKey; this.hallShownKey = id; this.setData('worldLook', this.effectiveLook()); this.setData('gpuTextures', String(this.renderer?.info.memory.textures ?? ''));
+            // medium/low: keep only the look on screen (the old one, and any look that arrived after the pick moved on — review nit 2)
+            if (old !== undefined && this.quality().tier !== 'high') for (const k of [...this.kitShells.keys()]) if (k !== id && (k === kit.id || k.startsWith(`${kit.id}#`))) this.dropLook(k);
+        }
+        if (ready) return ready;
+        if (this.kitMissing.has(id) || !this.renderer) return kit.hall ? this.loadedShell(kit) : ready;
+        if (!this.kitLoaders.has(id)) {
             const loader = new SkylineKitLoader(this.renderer, kit);
-            this.kitLoaders.set(kit.id, loader);
-            const load = kit.hall ? new HallKitLoader(this.renderer, kit).shell() : kit.officeScales ? new OfficeKitLoader(this.renderer, kit).shell() : loader.shell(); /* look-dev: the PBR hall */ // office-next: Office-format bake (JPG lightmaps), same shell contract
-            load.then(loaded => {
-                if (this.disposed) return;
-                this.kitShells.set(kit.id, { root: loaded.root, env: loaded.env });
+            this.kitLoaders.set(id, loader);
+            const look = id === kit.id ? 'C' : this.effectiveLook();
+            const load = kit.hall ? new HallKitLoader(this.renderer, kit, '', look).shell() : kit.officeScales ? new OfficeKitLoader(this.renderer, kit).shell() : loader.shell(); /* look-dev: the PBR hall */ // office-next: Office-format bake (JPG lightmaps), same shell contract
+            // look3 (Intel Mac): on a switch, upload the new look's textures one per frame while the old look still draws.
+            load.then(async loaded => { if (kit.hall && this.hallShownKey && id !== this.hallShownKey) await this.uploadHallTextures(loaded.root).catch(() => undefined); return loaded; }).then(loaded => {
+                if (this.disposed) { if (kit.hall) { freeHallLook(loaded.root); freeHallEnv(loaded.env); } return; } // review nit 5
+                this.kitShells.set(id, { root: loaded.root, env: loaded.env }); // look3: keyed per look
                 this.renderer.domElement.dataset.styleKitTriangles = String(loaded.triangles); this.renderer.domElement.dataset.styleKitMs = String(loaded.ms); if ('instances' in loaded) this.renderer.domElement.dataset.hallInstances = String((loaded as { instances: number }).instances); /* look-dev */
                 if (this.world && activeKit(this.world)?.id === kit.id) this.applyWorld(this.world);
             }, error => {
                 // No kits/ installed (or a broken file): keep the procedural skyline for this session.
-                this.kitMissing.add(kit.id); this.kitLoaders.delete(kit.id);
+                // look3: a missing A/B look only marks that look; the hall then falls back to C.
+                this.kitMissing.add(id); this.kitLoaders.delete(id);
+                if (id !== kit.id) { console.warn(`[omo] world look ${id} not loaded, using the default look:`, error instanceof Error ? error.message : error); if (!this.disposed && this.world) this.applyWorld(this.world); return; }
                 console.warn(`[omo] style kit ${kit.id} not loaded, using the procedural shell:`, error instanceof Error ? error.message : error);
                 if (!this.disposed && this.world && activeKit(this.world)?.id === kit.id) this.renderer.domElement.dataset.styleKit = 'missing';
             });
         }
-        return undefined;
+        return kit.hall ? this.loadedShell(kit) : undefined; // look3: keep the shown look while the next one loads
     }
     /** World Director — the loaded pack `id`, or undefined while it loads / when its files are missing (starts the load once). */
     private packShell(id: string): LoadedPack | undefined {
@@ -1308,7 +1378,7 @@ export class RoomScene {
         const roots = new Map([...this.entities].map(([k, v]) => [k, v.built.root] as const));
         floorVisibility(world, here, roots);
         for (const [k, v] of this.entities) if (v.label) v.label.style.visibility = roots.get(k)?.visible === false ? 'hidden' : '';
-        const kit = activeKit(world), shell = kit ? this.kitShells.get(kit.id) : undefined;
+        const kit = activeKit(world), shell = kit ? this.loadedShell(kit) : undefined;
         if (shell) {
             const baked = shell.root.getObjectByName('omo-kit-baked'); if (baked) baked.visible = !here;
             shell.root.userData.setPanoShift?.(here ? here.transform.x : 0, here ? here.transform.z : 0);
@@ -1649,7 +1719,7 @@ export class RoomScene {
         const {azimuth:a,elevation:e,distance:d}=this.state;
         // w3:look — open worlds: frame the rooms and entities (zoom scales the fitted distance; 24 = default zoom).
         // world-ui r4/5 — a baked kit floor: a lower camera (elevation x KIT_OVERVIEW_TILT) that fits the floor plate to the view.
-        const kit = this.world ? activeKit(this.world) : undefined, kitOn = !!kit && this.kitShells.has(kit.id);
+        const kit = this.world ? activeKit(this.world) : undefined, kitOn = !!kit && !!this.loadedShell(kit);
         if (kitOn) {
             const el = Math.max(0.15, e * KIT_OVERVIEW_TILT), frame = kitOverviewFrame(kit!.shell, 1.6, { azimuth: a, elevation: el, aspect: this.camera.aspect, fov: this.camera.fov });
             const k = frame.distance * d / 24, t = frame.target;
@@ -1658,7 +1728,7 @@ export class RoomScene {
             // The city backdrop fades above the floor plate: the highest view ray to a floor corner is its horizon.
             const c = this.camera.position, hw = kit!.shell.width/2, hd = kit!.shell.depth/2; let horizon = -1;
             for (const x of [-hw, hw]) for (const z of [-hd, hd]) { const dx = x-c.x, dy = -c.y, dz = z-c.z; horizon = Math.max(horizon, dy/Math.hypot(dx,dy,dz)); }
-            this.kitShells.get(kit!.id)?.root.userData.setHorizon?.(horizon);
+            this.loadedShell(kit!)?.root.userData.setHorizon?.(horizon);
             return;
         }
         const content = this.world ? overviewFrame(this.world, { azimuth: a, elevation: e, aspect: this.camera.aspect, fov: this.camera.fov }) : undefined;

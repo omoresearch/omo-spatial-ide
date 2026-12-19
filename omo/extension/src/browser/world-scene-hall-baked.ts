@@ -22,8 +22,13 @@ import { kitAssetUrl } from '../common/world-style-kits';
 import { load, patchBaked, bakedEnvironment } from './world-scene-skyline-baked';
 import { adoptKitMaterial, look, lookOfficeSky, lookHallSign, lookSkyGain, HALL_SIGN_TONES } from './world-look';
 import { qualityTier } from './world-quality';
+import { lookFilePath, type WorldLookId } from './world-look-choice'; // look3
 
-interface LoadedHall { root: THREE.Group; env: THREE.Texture; triangles: number; ms: number; instances: number }
+export interface LoadedHall { root: THREE.Group; env: THREE.Texture; triangles: number; ms: number; instances: number; look: WorldLookId }
+/** style pass (Kaviru, 19 Dec) — an optional per-bake look (kits/office-hall/look.json). Absent = look2 exactly. */
+export interface HallLook { id?: string; files?: string[]; scales?: Record<string, number>; exposure?: number; tone?: 'agx' | 'aces' | 'neutral'; skyGain?: number; ledGain?: number; ao?: boolean;
+    bloom?: { strength: number; radius: number; threshold: number }; fog?: { color: string; density: number };
+    grade?: { lift?: [number, number, number]; gain?: [number, number, number]; saturation?: number; contrast?: number; vignette?: number } }
 interface HallPlant { id: string; pos: [number, number, number]; rot: number; s: number }
 
 const GROUPS = ['arch', 'own', 'floor', 'cc0'] as const;
@@ -45,8 +50,10 @@ export class HallKitLoader {
     private readonly gltf = new GLTFLoader();
     private readonly tex = new THREE.TextureLoader();
     private readonly exr = new EXRLoader();
-    constructor(private readonly renderer: THREE.WebGLRenderer, private readonly kit: StyleKit, private readonly base = '') {}
-    private url(file: string): string { return this.base + kitAssetUrl(this.kit.id, file); }
+    /** look3: `look` picks the bake (C = the kit root = look2; A/B = looks/<id>/, files they do not list are shared). */
+    constructor(private readonly renderer: THREE.WebGLRenderer, private readonly kit: StyleKit, private readonly base = '', private readonly look: WorldLookId = 'C') {}
+    private files?: string[];
+    private url(file: string): string { return this.base + kitAssetUrl(this.kit.id, lookFilePath(this.look, file, this.files)); }
 
     shell(): Promise<LoadedHall> {
         this.loaded ??= this.build();
@@ -57,16 +64,21 @@ export class HallKitLoader {
     private async build(): Promise<LoadedHall> {
         const t0 = performance.now();
         const q = qualityTier(this.renderer.getContext());
-        const scales = this.kit.officeScales ?? {};
-        const [glb, proto, sky, probe, lmEntries, plants, instances] = await Promise.all([
+        // look3: a non-default look's look.json comes first (it lists which files the look overrides). It must exist:
+        // a missing A/B fails the load so the scene falls back to C rather than drawing a half look.
+        const preLook = this.look === 'C' ? undefined : await fetch(this.url('look.json')).then(r => { if (!r.ok) throw new Error(`look ${this.look} not installed`); return r.json() as Promise<HallLook>; });
+        this.files = preLook?.files;
+        const [glb, proto, sky, probe, lmEntries, plants, instances, hallLook] = await Promise.all([
             load<{ scene: THREE.Group }>(this.gltf, this.url('office.glb')),
             load<{ scene: THREE.Group }>(this.gltf, this.url('desk_proto.glb')),
             load<THREE.Texture>(this.tex, this.url('sky.jpg')),
             load<THREE.DataTexture>(this.exr, this.url('probe.exr')),
             Promise.all(GROUPS.map(async g => [g, await load<THREE.Texture>(this.tex, this.url(`lm_${g}.jpg`))] as const)),
             fetch(this.url('plants.json')).then(r => r.ok ? r.json() as Promise<HallPlant[]> : []).catch(() => [] as HallPlant[]),
-            fetch(this.url(this.kit.hall?.instances ?? 'instances.json')).then(r => r.ok ? r.json() as Promise<Array<[number, number, number]>> : []).catch(() => [] as Array<[number, number, number]>)
+            fetch(this.url(this.kit.hall?.instances ?? 'instances.json')).then(r => r.ok ? r.json() as Promise<Array<[number, number, number]>> : []).catch(() => [] as Array<[number, number, number]>),
+            preLook ? Promise.resolve(preLook) : fetch(this.url('look.json')).then(r => r.ok ? r.json() as Promise<HallLook> : undefined).catch(() => undefined) // style pass; look3
         ]);
+        const scales = { ...(this.kit.officeScales ?? {}), ...(hallLook?.scales ?? {}) }; // style pass: a look's own bake carries its lightmap scales
         const LM = new Map<string, THREE.Texture>();
         for (const [g, t] of lmEntries) {
             t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.channel = 1;
@@ -82,7 +94,7 @@ export class HallKitLoader {
         // Inside the walk camera's far plane (400 m): at 400 m the dome was clipped and the glass showed the flat background.
         // Turned so the city half of the panorama (u ~ 0.83) sits behind the north glass.
         const dome = new THREE.Mesh(new THREE.SphereGeometry(150, 48, 24), lookOfficeSky(sky));
-        dome.name = 'omo-office-sky'; dome.raycast = () => undefined; dome.rotation.y = HALL_SKY_YAW; dome.frustumCulled = false; lookSkyGain(dome.material as THREE.Material, 2.2); root.add(dome);
+        dome.name = 'omo-office-sky'; dome.raycast = () => undefined; dome.rotation.y = HALL_SKY_YAW; dome.frustumCulled = false; lookSkyGain(dome.material as THREE.Material, hallLook?.skyGain ?? 2.2); root.add(dome);
 
         let triangles = 0;
         const cache = new Map<string, THREE.Material>();
@@ -101,7 +113,7 @@ export class HallKitLoader {
                 const src = m0 as THREE.MeshStandardMaterial; const key = `${grp}/${src.name}`;
                 let mm = cache.get(key) as THREE.MeshStandardMaterial | undefined;
                 if (!mm) {
-                    mm = src.clone(); mm.lightMap = lm; mm.lightMapIntensity = intensity; patchBaked(mm); tune(mm);
+                    mm = src.clone(); mm.lightMap = lm; mm.lightMapIntensity = intensity; patchBaked(mm); tune(mm); if (hallLook?.ledGain && mm.name === 'led_linear') mm.emissiveIntensity *= hallLook.ledGain;
                     if (mm.map) mm.map.anisotropy = q.anisotropy;
                     if (/^glass$/i.test(src.name)) { mm.transparent = true; mm.opacity = 0; mm.depthWrite = false; }
                     adoptKitMaterial(mm, `hall-${grp}`); cache.set(key, mm);
@@ -165,8 +177,9 @@ export class HallKitLoader {
             const m = (n as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined; if (!m || n === dome) return;
             for (const mt of Array.isArray(m) ? m : [m]) mt.clippingPlanes = [archMats.has(mt) ? wallCut : cut];
         });
-        root.userData.quality = q.tier; root.userData.instances = keep.length;
-        return { root, env, triangles: Math.round(triangles), ms: Math.round(performance.now() - t0), instances: keep.length };
+        root.userData.quality = q.tier; root.userData.instances = keep.length; root.userData.hallLook = hallLook; // style pass
+        root.userData.worldLook = this.look; // look3
+        return { root, env, triangles: Math.round(triangles), ms: Math.round(performance.now() - t0), instances: keep.length, look: this.look };
     }
 }
 
@@ -189,3 +202,22 @@ export function buildSign(s: HallSign): THREE.Mesh {
     mesh.userData.ownsMap = true; mesh.userData.sign = s.text;
     return mesh;
 }
+
+const TEX_SLOTS = ['map', 'lightMap', 'emissiveMap', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap', 'alphaMap', 'clearcoatNormalMap'] as const;
+/**
+ * look3 review — free everything one hall load created: its cloned materials (tagged lookShared, which disposeTree skips
+ * on purpose for real shared recipes), every texture slot on them, geometry and instance buffers. Plants too: each hall
+ * load fetches its own copy of the CC0 plant models (its own GLTFLoader), so nothing in the root is shared.
+ */
+export function freeHallLook(root: THREE.Object3D): void {
+    const mats = new Set<THREE.Material>(), tex = new Set<THREE.Texture>(), geos = new Set<THREE.BufferGeometry>();
+    root.traverse(n => {
+        const m = n as THREE.Mesh; if (!m.isMesh) return;
+        const list = (Array.isArray(m.material) ? m.material : [m.material]) as THREE.Material[];
+        geos.add(m.geometry); if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose();
+        for (const x of list) { if (!x) continue; mats.add(x); for (const k of TEX_SLOTS) { const t = (x as unknown as Record<string, THREE.Texture | null | undefined>)[k]; if (t && (t as THREE.Texture).isTexture) tex.add(t); } }
+    });
+    for (const g of geos) g.dispose(); for (const t of tex) t.dispose(); for (const m of mats) m.dispose();
+}
+/** look3 review — the baked probe is a PMREM render target's texture: disposing only the texture leaves the target alive. */
+export function freeHallEnv(env: THREE.Texture): void { const rt = (env as THREE.Texture & { renderTarget?: { dispose(): void } | null }).renderTarget; if (rt) rt.dispose(); else env.dispose(); }

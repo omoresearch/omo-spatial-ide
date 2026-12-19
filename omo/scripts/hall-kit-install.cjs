@@ -39,7 +39,10 @@ function main() {
     for (const [rel, data] of [['plants.json', web.plants || []], ['instances.json', instancesOf(hall)]]) {
         fs.writeFileSync(path.join(dest, rel), JSON.stringify(data) + '\n'); lock.files[rel] = { size: fs.statSync(path.join(dest, rel)).size, sha256: sha256(path.join(dest, rel)) };
     }
+    // look3 review: a rebake of C keeps the installed world looks (A/B) pinned; they read shared files from the root, so reinstall them after changing C.
+    try { const prev = JSON.parse(fs.readFileSync(lockFile, 'utf8')); for (const [rel, w] of Object.entries(prev.files || {})) if (rel.startsWith('looks/')) lock.files[rel] = w; if (prev.looks) lock.looks = prev.looks; } catch { /* first install */ }
     fs.writeFileSync(lockFile, JSON.stringify(lock, null, 1) + '\n');
+    if (lock.looks) console.error('note: world looks A/B kept; rerun scripts/hall-look-install.cjs for each so their shared files match the new C');
     const total = Object.values(lock.files).reduce((n, f) => n + f.size, 0);
     console.log(JSON.stringify({ ok: true, dest, files: Object.keys(lock.files).length, totalBytes: total, scales: web.scales, instances: hall.instances.length }));
 }

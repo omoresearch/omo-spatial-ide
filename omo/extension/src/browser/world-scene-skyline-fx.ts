@@ -9,6 +9,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
@@ -18,6 +19,7 @@ export const AO = { radius: 0.55, blend: 0.95 } as const;
 export class SkylineFx {
     private composer: EffectComposer;
     private bloom: UnrealBloomPass;
+    private grade: ShaderPass; // style pass
     /** beauty r3 (1) — screen-space ambient occlusion (GTAO) for the runtime (non-baked) worlds: furniture, walls and floors
      *  get real contact darkening where they meet. Off on a baked kit shell (it carries its own baked AO). */
     private ao: GTAOPass;
@@ -47,6 +49,22 @@ export class SkylineFx {
         this.composer.addPass(this.ao);
         this.bloom = new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.3, 0.4, 1.8) // world-ui (1): was 0.55 / 0.45 / 1.0 (desks and lamps clipped to white);
         this.composer.addPass(this.bloom);
+        // style pass (Kaviru, 19 Dec): a colour grade in linear HDR before tone mapping (off unless a hall look asks for it)
+        this.grade = new ShaderPass({
+            uniforms: { tDiffuse: { value: null }, lift: { value: new THREE.Vector3(0, 0, 0) }, gain: { value: new THREE.Vector3(1, 1, 1) }, saturation: { value: 1 }, contrast: { value: 1 }, vignette: { value: 0 } },
+            vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+            fragmentShader: `uniform sampler2D tDiffuse; uniform vec3 lift; uniform vec3 gain; uniform float saturation; uniform float contrast; uniform float vignette; varying vec2 vUv;
+                void main() { vec4 c = texture2D(tDiffuse, vUv); vec3 x = c.rgb;
+                    float l = dot(x, vec3(0.2126, 0.7152, 0.0722));
+                    vec3 shadowTint = lift * (1.0 - clamp(l * 1.6, 0.0, 1.0));            // cool/warm the shadows only
+                    x = x * gain + shadowTint;
+                    l = dot(x, vec3(0.2126, 0.7152, 0.0722)); x = mix(vec3(l), x, saturation);
+                    x = 0.18 * pow(max(x, 0.0) / 0.18, vec3(contrast));                     // contrast around mid grey
+                    vec2 d = vUv - 0.5; x *= 1.0 - vignette * dot(d, d) * 2.2;
+                    gl_FragColor = vec4(x, c.a); }`
+        });
+        this.grade.enabled = false;
+        this.composer.addPass(this.grade);
         this.composer.addPass(new OutputPass());
         const pmrem = new THREE.PMREMGenerator(renderer);
         const room = new RoomEnvironment();
@@ -62,6 +80,13 @@ export class SkylineFx {
         this.composer.setSize(el.clientWidth || el.width, el.clientHeight || el.height);
     }
     render(): void { this.composer.render(); }
+    /** style pass — a hall look's colour grade (undefined = off, the look2 path is unchanged). */
+    setGrade(g: { lift?: [number, number, number]; gain?: [number, number, number]; saturation?: number; contrast?: number; vignette?: number } | undefined): void {
+        this.grade.enabled = !!g; if (!g) return;
+        const u = this.grade.uniforms as Record<string, { value: unknown }>;
+        (u.lift.value as THREE.Vector3).set(...(g.lift ?? [0, 0, 0])); (u.gain.value as THREE.Vector3).set(...(g.gain ?? [1, 1, 1]));
+        u.saturation.value = g.saturation ?? 1; u.contrast.value = g.contrast ?? 1; u.vignette.value = g.vignette ?? 0;
+    }
     /** look-dev — the low quality tier drops the bloom pass entirely (not just strength 0). */
     setBloomEnabled(on: boolean): void { this.bloom.enabled = on; }
     /** beauty r3 (1) — AO on (runtime-built worlds) or off (a baked kit shell already has its AO). */
