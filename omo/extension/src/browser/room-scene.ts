@@ -190,6 +190,13 @@ const KIT_CUT = 2.3, KIT_WALL_CUT = 0.9, KIT_OVERVIEW_TILT = 0.8;
 const ORB: OrbSpot = { x: -2.9, y: 2.2, z: -4.2, ringZ: -4.1, scale: 0.62 }; // w2:polish — clear of the web wall
 /** Cap fill-rate cost on HiDPI screens. The room is mostly flat colour, so 1.5x is visually equal. */
 const MAX_PIXEL_RATIO = 1.5;
+/** look3 — a linear fog with about the same haze as FogExp2(density) at 25 m and 60 m (exp2 haze h(d) = 1 - e^-(d*density)^2). */
+export function linearFogFor(density: number): { near: number; far: number } {
+    const h = (d: number): number => 1 - Math.exp(-((d * density) ** 2));
+    const d1 = 25, d2 = 60, h1 = h(d1), h2 = h(d2);
+    const span = (d2 - d1) / Math.max(1e-4, h2 - h1), near = d1 - h1 * span;
+    return { near: Math.max(0, near), far: Math.max(near + 1, near + span) };
+}
 /** look-dev — the hall's calmer first-person camera: a narrower lens (less edge stretch) and a softer follow. */
 const CALM_FOV = 58;
 // look2 (Kaviru: "laggy … also the movement"): the hall's camera trailed the body (317 ms to walking speed, 36 cm slide
@@ -683,9 +690,9 @@ export class RoomScene {
     /** w3:render — background + fog colour: the classic room backdrop, or the open world's sky. */
     private applySky(world: WorldSpec): void {
         const jungle = world.shell.theme === 'jungle', color = world.shell.theme === 'skyline' ? SKYLINE_COLORS.background : world.shell.open ? openSky(jungle) : shellColors(jungle).background; // sky:render
-        if (this.backdrop === 'neutral') { this.scene.background = this.neutralGradient(); if (!(this.scene.fog instanceof THREE.FogExp2)) (this.scene.fog as THREE.Fog).color.set('#0e1015'); return; } // promise:onboarding; look3 review nit 6
+        if (this.backdrop === 'neutral') { this.scene.background = this.neutralGradient(); if (!this.lookFog) (this.scene.fog as THREE.Fog).color.set('#0e1015'); return; } // promise:onboarding; look3 review nit 6
         if (!(this.scene.background instanceof THREE.Color)) this.scene.background = new THREE.Color(color);
-        (this.scene.background as THREE.Color).set(color); if (!(this.scene.fog instanceof THREE.FogExp2)) (this.scene.fog as THREE.Fog).color.set(color); // review nit 6: a hall look owns its own fog colour
+        (this.scene.background as THREE.Color).set(color); if (!this.lookFog) (this.scene.fog as THREE.Fog).color.set(color); else if (this.plainFog) this.plainFog.color = new THREE.Color(color).getHex(); // review nit 6: a hall look owns its own fog colour
     }
     /**
      * promise:onboarding — the backdrop behind the first minute. 'neutral' hides the planned city, the dusk sky dome, our
@@ -908,8 +915,12 @@ export class RoomScene {
             this.renderer.toneMappingExposure = hl?.exposure ?? (kit && shell ? kit.render.exposure : LIGHT_RIG.skyline.exposure);
             this.renderer.toneMapping = hl?.tone === 'aces' ? THREE.ACESFilmicToneMapping : hl?.tone === 'neutral' ? THREE.NeutralToneMapping : kit && shell ? (kit.hall ? THREE.AgXToneMapping : THREE.ACESFilmicToneMapping) : LIGHT_RIG.toneMapping;
             this.skyFx.setGrade(this.quality().tier === 'low' ? undefined : hl?.grade);
-            if (hl?.fog && !overview) { if (!(this.scene.fog instanceof THREE.FogExp2)) { this.plainFog = this.scene.fog as THREE.Fog; this.scene.fog = new THREE.FogExp2(hl.fog.color, hl.fog.density); } (this.scene.fog as THREE.FogExp2).color.set(hl.fog.color); (this.scene.fog as THREE.FogExp2).density = hl.fog.density; }
-            else if (this.plainFog && this.scene.fog instanceof THREE.FogExp2) { this.scene.fog = this.plainFog; this.plainFog = undefined; }
+            // look3 (Intel Mac): a look keeps the SAME fog type as C (linear THREE.Fog). Swapping in FogExp2 changed every
+            // material's shader program, so the first switch recompiled the whole hall (one 2-3 s frame). The look's
+            // exp2 density maps to a linear ramp with the same haze at ~25 m and ~60 m; C's own fog is restored on leave.
+            const fog = this.scene.fog as THREE.Fog;
+            if (hl?.fog && !overview) { this.plainFog ??= { color: fog.color.getHex(), near: fog.near, far: fog.far }; const f = linearFogFor(hl.fog.density); fog.color.set(hl.fog.color); fog.near = f.near; fog.far = f.far; this.lookFog = true; }
+            else if (this.plainFog && this.lookFog) { fog.color.setHex(this.plainFog.color); fog.near = this.plainFog.near; fog.far = this.plainFog.far; this.plainFog = undefined; this.lookFog = false; }
             this.renderer.domElement.dataset.hallLook = hl?.id ?? ''; // look-dev: the hall grades with AgX (soft highlight roll-off on the light strips)
             this.skyFx.setBloomEnabled(!(kit?.hall && shell) || this.quality().bloom); // look-dev: the low tier drops the bloom pass
             this.skyFx.setAO(!(kit && shell) || (!!kit?.hall && this.quality().tier === 'high' && hl?.ao !== false)); // beauty r3 (1): screen-space AO for runtime worlds; the baked kit has its own AO. look-dev: the hall's instanced desks have no lightmap, so the high tier adds GTAO contact shadows
@@ -923,7 +934,8 @@ export class RoomScene {
     /** look-dev — the session's quality tier (GPU-picked, `omo.quality` overrides). */
     private quality(): QualitySettings { return qualityTier(this.renderer?.getContext()); }
     private hallActive = false; // look-dev
-    private plainFog?: THREE.Fog; // style pass: the linear fog put back when a hall look's FogExp2 leaves
+    private plainFog?: { color: number; near: number; far: number }; // style pass / look3: C's fog, put back when a look leaves
+    private lookFog = false;
     /** sky:merge M1 — the loaded baked shell of `kit`, or undefined while it loads / when its assets are missing (starts the load once). */
     // --- look3 (Kaviru): Settings > World look. The bright hall has three bakes (C default = look2, A, B), each its own
     // shell under the key `office-hall#A`; C keeps the plain kit id. A switch keeps the current look on screen until the
@@ -948,6 +960,15 @@ export class RoomScene {
         const shown = (this.hallShownKey?.split('#')[1] ?? 'C') as WorldLookId; // review nit 3: what is drawn, not what is loading
         return { wanted: this.worldLook, shown, light: !!this.renderer && this.quality().tier === 'low', failed: this.kitMissing.has(`office-hall#${this.worldLook}`) };
     }
+    /** look3 — upload a loaded look's textures to the GPU one per frame (initTexture), so its first drawn frame does not
+     *  upload them all at once. No shader work here: the looks share C's programs (same fog type, same material features). */
+    private async uploadHallTextures(root: THREE.Object3D): Promise<void> {
+        const r = this.renderer; if (!r) return;
+        const t0 = performance.now(), tex = new Set<THREE.Texture>();
+        root.traverse(n => { const m = (n as THREE.Mesh).material; if (!m) return; for (const x of (Array.isArray(m) ? m : [m]) as unknown as Array<Record<string, unknown>>) for (const v of Object.values(x)) if (v && (v as THREE.Texture).isTexture && !(v as THREE.Texture & { isRenderTargetTexture?: boolean }).isRenderTargetTexture) tex.add(v as THREE.Texture); });
+        for (const t of tex) { if (this.disposed) return; r.initTexture(t); await new Promise(res => requestAnimationFrame(res)); }
+        this.setData('worldLookUploadMs', String(Math.round(performance.now() - t0)));
+    }
     /** look3 — free a hall look that is no longer shown: its own clones of every material and texture (the hall tags its
      *  materials lookShared, which disposeTree skips on purpose, so this goes through them here), geometry, instances, probe. */
     private dropLook(key: string): void {
@@ -970,7 +991,8 @@ export class RoomScene {
             this.kitLoaders.set(id, loader);
             const look = id === kit.id ? 'C' : this.effectiveLook();
             const load = kit.hall ? new HallKitLoader(this.renderer, kit, '', look).shell() : kit.officeScales ? new OfficeKitLoader(this.renderer, kit).shell() : loader.shell(); /* look-dev: the PBR hall */ // office-next: Office-format bake (JPG lightmaps), same shell contract
-            load.then(loaded => {
+            // look3 (Intel Mac): on a switch, upload the new look's textures one per frame while the old look still draws.
+            load.then(async loaded => { if (kit.hall && this.hallShownKey && id !== this.hallShownKey) await this.uploadHallTextures(loaded.root).catch(() => undefined); return loaded; }).then(loaded => {
                 if (this.disposed) { if (kit.hall) { freeHallLook(loaded.root); freeHallEnv(loaded.env); } return; } // review nit 5
                 this.kitShells.set(id, { root: loaded.root, env: loaded.env }); // look3: keyed per look
                 this.renderer.domElement.dataset.styleKitTriangles = String(loaded.triangles); this.renderer.domElement.dataset.styleKitMs = String(loaded.ms); if ('instances' in loaded) this.renderer.domElement.dataset.hallInstances = String((loaded as { instances: number }).instances); /* look-dev */

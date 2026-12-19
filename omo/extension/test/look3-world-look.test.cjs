@@ -79,3 +79,22 @@ test('freeHallLook disposes cloned materials, their textures, geometry, instance
     freeHallLook(root);
     for (const n of ['g1', 'm1', 't-map', 't-lm', 'g2', 'm2', 'inst', 'gp', 'mp', 't-plant']) assert.ok(disposed.includes(n), n);
 });
+
+test('a look keeps C\'s linear fog type (no FogExp2: that recompiled every hall shader on the Intel Mac)', () => {
+    const scene = src('room-scene.ts');
+    assert.doesNotMatch(scene, /new THREE\.FogExp2\(/);
+    const m = scene.match(/export function linearFogFor[^]*?\n\}/)[0];
+    const linearFogFor = new Function(`${m.replace('export ', '').replace(/: number/g, '').replace(/: \{ near; far \}/, '')}; return linearFogFor;`)();
+    for (const density of [0.004, 0.0045]) {
+        const f = linearFogFor(density), lin = d => Math.min(1, Math.max(0, (d - f.near) / (f.far - f.near))), exp2 = d => 1 - Math.exp(-((d * density) ** 2));
+        for (const d of [25, 60]) assert.ok(Math.abs(lin(d) - exp2(d)) < 0.005, `${density} @ ${d} m`);
+        assert.ok(f.far > f.near && f.near >= 0);
+    }
+});
+
+test('a switch uploads the next look\'s textures one per frame before showing it (first load unchanged)', () => {
+    const scene = src('room-scene.ts');
+    assert.match(scene, /this\.hallShownKey && id !== this\.hallShownKey\) await this\.uploadHallTextures\(loaded\.root\)/);
+    assert.match(scene, /r\.initTexture\(t\); await new Promise\(res => requestAnimationFrame\(res\)\)/);
+    assert.doesNotMatch(scene, /compileAsync\(/, 'no shader pre-compile (measured worse on the Intel Mac)');
+});
