@@ -80,8 +80,12 @@ test('governor: a clean long run steps back up one notch after the cooldown; an 
     let st = { step: 2, steps: 5, now: 0, interval: 16.7, continuous: true, motionAt: -1000, changedAt: -SCALE_UP_COOLDOWN_MS, frames: 0, slow: 0 }, d;
     for (let i = 0; i < SCALE_WINDOW; i++) { d = nextScaleStep({ ...st, now: i * 16.7 }); st = { ...st, frames: d.frames, slow: d.slow, step: d.step }; }
     assert.equal(st.step, 1);
-    d = nextScaleStep({ ...st, now: 5000, interval: 400 }); // a pause
+    d = nextScaleStep({ ...st, now: 5000, interval: 400, changedAt: 0 }); // a pause
     assert.equal(d.motionAt, 5000, 'motion restarts the settle clock');
-    d = nextScaleStep({ ...st, motionAt: 5000, now: 5000 + MOTION_SETTLE_MS - 1, interval: 60 });
-    assert.equal(d.step, 1);
+    // slow frames right after the pause never step (they would without the settle: changedAt is long past)
+    let g = { ...st, now: 5000, motionAt: d.motionAt, frames: d.frames, slow: d.slow, changedAt: 0 };
+    for (let t = 5060; t < 5000 + MOTION_SETTLE_MS; t += 60) { d = nextScaleStep({ ...g, now: t, interval: 60 }); g = { ...g, frames: d.frames, slow: d.slow }; assert.equal(d.step, 1, `t+${t - 5000}`); }
+    // and after the settle the same slow frames do step down
+    for (let t = 5000 + MOTION_SETTLE_MS; t < 5000 + MOTION_SETTLE_MS + 200 && d.step === 1; t += 60) { d = nextScaleStep({ ...g, now: t, interval: 60 }); g = { ...g, frames: d.frames, slow: d.slow }; }
+    assert.equal(d.step, 2);
 });
