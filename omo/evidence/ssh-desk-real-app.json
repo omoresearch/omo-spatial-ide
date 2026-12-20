@@ -1,0 +1,37 @@
+{
+  "checks": [
+    {
+      "name": "the desk console offers where this desk runs, default \"This computer\"",
+      "pass": true
+    },
+    {
+      "name": "a refused key is one plain line that says how to fix it",
+      "pass": true,
+      "detail": "nobody@fixture-refuses refused your SSH key. Load it into the agent (Mac: ssh-add --apple-use-keychain ~/.ssh/id_ed25519) and make sure that machine has it in authorized_keys."
+    },
+    {
+      "name": "Test connection reports the machine and its tools",
+      "pass": true
+    },
+    {
+      "name": "the desk re-opens on that machine (status line names it)",
+      "pass": true,
+      "detail": "Live \u00b7 Shell \u00b7 on Fixture box"
+    },
+    {
+      "name": "typed on the desk monitor, the command ran on the other machine",
+      "pass": true,
+      "detail": "U=Linux H=<scratch>/remote home"
+    },
+    {
+      "name": "choosing \"This computer\" brings the local desk back",
+      "pass": true
+    }
+  ],
+  "testMs": 755,
+  "switchToLiveMs": 1782,
+  "remoteLine": "U=Linux H=<scratch>/remote home",
+  "pass": true,
+  "fixtureOnly": true,
+  "modelCalls": 0
+}

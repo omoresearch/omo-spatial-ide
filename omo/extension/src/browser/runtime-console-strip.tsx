@@ -172,12 +172,52 @@ export function FocusTabs(props: { state: RuntimeConsoleState; controller?: Runt
     </div>;
 }
 
+/** ssh-desks: where this desk's terminal runs. "This computer" is the default; keys stay in ssh-agent / the Keychain. */
+function MachinePanel(props: { state: RuntimeConsoleState; controller?: RuntimeConsoleController; locked: boolean }): React.ReactElement {
+    const { state, controller, locked } = props;
+    const [target, setTarget] = React.useState('');
+    const [label, setLabel] = React.useState('');
+    const machines = state.machines ?? [];
+    const current = machines.find(m => m.id === state.deskMachine);
+    const shown = state.machineTest;
+    const testing = !!shown?.testing;
+    const result = shown?.result;
+    return <section className="omo-machine" data-testid="runtime-machine" role="region" aria-label="Where this desk runs">
+        <span className="omo-machine-label">Runs on</span>
+        <div className="omo-machine-row">
+            <select className="omo-machine-field" data-testid="runtime-machine-select" aria-label="Machine for this desk" value={state.deskMachine ?? ''} disabled={locked}
+                onChange={e => void controller?.setDeskMachine(e.target.value)}>
+                <option value="">This computer</option>
+                {machines.map(m => <option key={m.id} value={m.id}>{m.label} · {m.target}</option>)}
+            </select>
+            {current && <button type="button" className="omo-machine-btn" data-testid="runtime-machine-retest" disabled={testing}
+                onClick={() => void controller?.testMachine(current.target, current.label)}>{testing && shown?.target === current.target ? 'Testing…' : 'Test connection'}</button>}
+        </div>
+        <span className="omo-machine-label">Add a machine</span>
+        <form className="omo-machine-row" data-testid="runtime-machine-add" onSubmit={e => { e.preventDefault(); void controller?.saveMachine(target.trim(), label.trim()).then(m => { if (m) { setTarget(''); setLabel(''); void controller?.setDeskMachine(m.id); } }); }}>
+            <input className="omo-machine-field is-target" data-testid="runtime-machine-target" aria-label="SSH host" placeholder="SSH host (alias or user@host)" maxLength={255}
+                value={target} onChange={e => setTarget(e.target.value)} spellCheck={false} autoCapitalize="off" />
+            <input className="omo-machine-field is-name" data-testid="runtime-machine-label" aria-label="Display name" placeholder="Display name" maxLength={40}
+                value={label} onChange={e => setLabel(e.target.value)} />
+            <button type="button" className="omo-machine-btn" data-testid="runtime-machine-test" disabled={!target.trim() || testing} onClick={() => void controller?.testMachine(target.trim(), label.trim())}>
+                {testing && shown?.target === target.trim() ? 'Testing…' : 'Test connection'}</button>
+            <button className="omo-machine-btn is-primary" data-testid="runtime-machine-save" disabled={!target.trim() || locked}>Save and use here</button>
+        </form>
+        {result && <p className={`omo-machine-result ${result.ok ? 'is-ok' : 'is-bad'}`} role="status" data-testid="runtime-machine-result" data-kind={result.kind}>
+            <Icon name={result.ok ? 'check' : 'alert'} size={14} />{result.ok ? <span><b>{result.message.split('. ')[0]}.</b>
+                <small>tmux{result.tmux ? ` (${result.tmux.replace(/^tmux /, '')})` : ''} ✓ · Python {result.python} ✓{result.agents?.length ? ` · Agents: ${result.agents.join(', ')}` : ''}</small></span>
+                : <span>{result.message}</span>}</p>}
+        <p className="omo-machine-note">Uses your own SSH: the key comes from ssh-agent (on a Mac, the Keychain). Omo never asks for or stores a password or key. The other machine needs tmux, Python 3.11+ and bash.</p>
+    </section>;
+}
+
 /** Compact world overlay for the terminal station. It manages tabs; the monitor itself stays the terminal. */
 export function RuntimeConsoleStrip(props: { state: RuntimeConsoleState; controller?: RuntimeConsoleController; initialDrawer?: boolean; onOpenLink?: (url: string) => void; onReview?: () => Promise<GitReviewSnapshot | undefined>; onNewAgentTask?: () => void }): React.ReactElement {
     const { state, controller } = props;
     const ws = state.workspace;
     const [drawer, setDrawer] = React.useState(!!props.initialDrawer);
     const [task, setTask] = React.useState(false);
+    const [machine, setMachine] = React.useState(false); // ssh-desks
     const [editing, setEditing] = React.useState<{ tabId: string; name: string }>();
     React.useEffect(() => setEditing(undefined), [ws?.id]);
     const launchers = launcherOptions(state.host);
@@ -231,11 +271,15 @@ export function RuntimeConsoleStrip(props: { state: RuntimeConsoleState; control
                 <select data-testid="runtime-profile" value={state.profile} disabled={locked} onChange={event => controller?.setProfile(event.target.value)}>
                     {state.host.profiles.map(p => <option key={p} value={p}>{p}</option>)}
                 </select></label>}
-            <button type="button" data-testid="runtime-task-toggle" aria-expanded={task} onClick={() => { setTask(!task); setDrawer(false); }}>Task<Icon name={task ? 'chevron-up' : 'chevron-down'} size={12} /></button>
+            <button type="button" data-testid="runtime-task-toggle" aria-expanded={task} onClick={() => { setTask(!task); setDrawer(false); setMachine(false); }}>Task<Icon name={task ? 'chevron-up' : 'chevron-down'} size={12} /></button>
             {props.onNewAgentTask && <button type="button" data-testid="agent-workflow-toggle" onClick={props.onNewAgentTask}>New agent task</button>}
-            <button data-testid="runtime-manage-toggle" aria-expanded={drawer} onClick={() => { setDrawer(!drawer); setTask(false); }} title="Find, scrollback, copy, paste and workspaces">Manage<Icon name={drawer ? 'chevron-up' : 'chevron-down'} size={12} /></button>
+            {typeof controller?.loadMachines === 'function' && <button type="button" data-testid="runtime-machine-toggle" aria-expanded={machine}
+                title="Run this desk's terminal on another machine over SSH" onClick={() => { if (!machine) void controller?.loadMachines(); setMachine(!machine); setTask(false); setDrawer(false); }}>
+                {ws.machine?.remote ? ws.machine.label : 'This computer'}<Icon name={machine ? 'chevron-up' : 'chevron-down'} size={12} /></button>}
+            <button data-testid="runtime-manage-toggle" aria-expanded={drawer} onClick={() => { setDrawer(!drawer); setTask(false); setMachine(false); }} title="Find, scrollback, copy, paste and workspaces">Manage<Icon name={drawer ? 'chevron-up' : 'chevron-down'} size={12} /></button>
         </div>}
         {ws && task && <AgentTaskDrawer state={state} controller={controller} onReview={props.onReview} />}
+        {ws && machine && <MachinePanel state={state} controller={controller} locked={locked} />}
         {ws && drawer && <ManageDrawer state={state} controller={controller} locked={locked} onOpenLink={props.onOpenLink} />}
         {ws && hint && <div className="omo-console-hint" data-testid="runtime-install-hint">Not available — {hint}</div>} {/* t2:agents: dsh can be installed but blocked by an old Node */}
         {state.pending && <div className="omo-console-confirm" role="alertdialog" aria-label="Confirm" data-testid="runtime-confirm">

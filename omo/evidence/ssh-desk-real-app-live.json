@@ -1,0 +1,33 @@
+{
+  "checks": [
+    {
+      "name": "the desk console offers where this desk runs, default \"This computer\"",
+      "pass": true
+    },
+    {
+      "name": "Test connection reports the machine and its tools",
+      "pass": true,
+      "detail": "Connected to Intel Mac (macOS x86_64) in 0.3 s.tmux (3.7c) ✓ · Python 3.12 ✓ · Agents: claude, hermes"
+    },
+    {
+      "name": "the desk re-opens on that machine (status line names it)",
+      "pass": true,
+      "detail": "Live · Shell · on Intel Mac"
+    },
+    {
+      "name": "typed on the desk monitor, the command ran on the other machine",
+      "pass": true,
+      "detail": "U=Darwin H=/Users/harry"
+    },
+    {
+      "name": "choosing \"This computer\" brings the local desk back",
+      "pass": true
+    }
+  ],
+  "testMs": 325,
+  "switchToLiveMs": 1939,
+  "remoteLine": "U=Darwin H=/Users/harry",
+  "pass": true,
+  "fixtureOnly": false,
+  "modelCalls": 0
+}

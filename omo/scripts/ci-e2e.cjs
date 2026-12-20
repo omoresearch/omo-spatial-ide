@@ -37,6 +37,12 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
             const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', value => resolve(value)); });
             if (code !== 0) throw new Error(`Real app ${name} failed with exit ${code}`);
         }
+        // ssh-desks: needs a fixture `ssh` on its own app's PATH, so it starts its own app on a free port.
+        {
+            const child = spawn(process.execPath, [path.join(ROOT, 'scripts/ssh-desk-real.cjs')], { cwd: ROOT, env: { ...process.env, OMO_CI_PORT: '' }, shell: false, stdio: 'inherit' });
+            const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', value => resolve(value)); });
+            if (code !== 0) throw new Error(`Real app ssh-desk-real-app.cjs failed with exit ${code}`);
+        }
     } finally {
         if (server.pid > 1) {
             try { process.kill(-server.pid, 'SIGTERM'); } catch (error) { if (error.code !== 'ESRCH') throw error; }

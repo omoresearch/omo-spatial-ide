@@ -41,16 +41,55 @@ without changing a single op. That is the key fact behind the recommendation.
 - `runtime-host.ts`: `spawnHost` split into `launchChild()` + `awaitReady()` so a subclass can swap the start.
   No behaviour change for local desks.
 - `extension/test/remote-desk.test.cjs`: target/argv checks, a real-host run behind a fixture `ssh`, and a
-  live run against a real second machine (`OMO_REMOTE_DESK_TARGET`, `OMO_REMOTE_DESK_ROOT`).
+  live run against a real second machine (`OMO_REMOTE_DESK_TARGET`).
 
 ### Measured (this PC -> Intel MacBook over Tailscale SSH)
 - Live test 3/3 green: open desk, attach, type `echo <marker>; uname -s`; the marker and `Darwin` come back on
   the desk screen. Connect + open + first echo: 1.4-1.7 s.
 - Keystroke to echo on the remote screen: p50 19 ms, p95 79 ms (20 keys).
 
-### Not done in the spike
-- No UI yet: a desk cannot be pointed at a machine from the world (next step: a "Machine" field in station
-  setup, saved per desk, default "This Mac").
-- No kit installer: the desk kit was copied by hand (`runtime/`, `python/`, `bin/tmux`).
-- Reconnect after a link drop relies on the existing restart-on-next-request; not tested with a pulled cable.
-- Arm64 desk kit, Linux remote boxes, and agents (Claude/Hermes) on a remote desk are untested.
+### Not done in the spike (all closed by "SSH desks" below except the arm64 kit)
+- No UI, no kit installer, reconnect untested, agents on a remote desk untested.
+
+## SSH desks (product, Kaviru's go "3", 21 Dec 2026, branch `omo/ssh-desks` on look3)
+
+**How a person uses it.** Click a desk, open the console strip, press the machine button ("This computer").
+Type an SSH alias or `user@host`, press **Test connection**, then **Save and use for this desk**. The desk
+re-opens on that machine. Its monitor, typing, resize, tabs and agent tabs work as on a local desk. Pick
+"This computer" to go back. Tabs on the other machine keep running in its tmux.
+
+**Keys.** Omo uses your own SSH: `ssh -T -o BatchMode=yes`. The key comes from ssh-agent; on a Mac, run
+`ssh-add --apple-use-keychain ~/.ssh/id_ed25519` once and the Keychain supplies it after that. Omo never asks
+for, reads, stores or forwards a password or key. `machines.json` (0600, in the IDE data dir) holds only
+`{id, label, target}` and which desk uses which machine. A new machine's host key is accepted the first time
+(`StrictHostKeyChecking=accept-new`); a CHANGED host key is refused.
+
+**What the other machine needs.** tmux, Python 3.11+ and bash, found on its login PATH or in
+`~/.omo-desk/bin/tmux` and `~/.omo-desk/python/bin/python3`. A Mac without Homebrew can use the same static tmux
+and standalone CPython the app bundles; copy them there. The IDE copies the runtime scripts (~1 MB) to
+`~/.omo-desk/runtime-<hash>` once per runtime version, atomically. Each IDE gets its own tmux socket
+(`omo-desk-<ide id>`) and data folder there. Nothing listens on the network.
+
+**Kind failures (one line each, then a local desk).**
+| What happened | Message (example) |
+|---|---|
+| Name not found | Can't find studio. Check the name, or that Tailscale (or your VPN) is on. |
+| Key refused | Studio refused your SSH key. Load it into the agent (Mac: ssh-add --apple-use-keychain ...) ... |
+| Not answering | Studio is not answering on SSH. Is it awake and online, with Remote Login (SSH) turned on? |
+| Host key changed | Studio's identity changed since you last connected, so Omo stopped. ... |
+| No tmux / old Python / no bash | Intel Mac (macOS x86_64) has no tmux. Install it there (brew install tmux), or put a tmux binary in ~/.omo-desk/bin/tmux. |
+The desk opens on this computer with "... This desk runs on this computer for now." A machine that just
+failed is not retried for 15 s, so it never stalls every click. Every ssh call has a hard deadline (probe 15 s).
+
+**Code.** `extension/src/node/remote-desk.ts` (probe, classify, upload, `RemoteRuntimeHost`, `DeskMachineStore`,
+`DeskRouter`), routing in `omo-runtime-service.ts` (each workspace/view goes to the host that opened it; local is
+the default), the machine panel in `runtime-console-strip.tsx`, controller methods in
+`runtime-console-controller.ts`. Hermes turn-lease checks for a remote desk run on that machine (its own guarded
+launcher), not against this computer's profiles.
+
+**Measured (real machines, `scripts/ssh-desk-measure.cjs` and the live test, 3 runs each).** See the PR body and
+`evidence/ssh-desks/*.json`.
+
+**Not done.** No in-app installer for tmux/Python on the other machine (the message says how). Windows hosts
+untested. Machines are per IDE install, not shared through rooms. Remote tabs are not listed on the workspace
+board (it lists this computer's workspaces).

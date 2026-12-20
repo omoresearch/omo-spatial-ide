@@ -1,0 +1,22 @@
+{
+ "target": "intelmac",
+ "probe": {
+  "ms": 347,
+  "message": "Connected to intelmac (macOS x86_64) in 0.3 s. tmux and Python 3.12 found, so desks can run there. Agents there: claude, hermes."
+ },
+ "openMs": 1422,
+ "connectToPromptMs": 1734,
+ "firstInputEchoMs": 211,
+ "uname": "Darwin",
+ "keyEcho": {
+  "n": 20,
+  "p50": 23,
+  "p95": 105,
+  "max": 105
+ },
+ "agents": [
+  "shell",
+  "hermes",
+  "claude"
+ ]
+}
