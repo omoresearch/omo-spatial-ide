@@ -120,23 +120,18 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         const machine = this.router?.store.deskMachine(stationId);
         if (this.router && machine) {
             // ssh-desks: this desk runs on another machine. Any failure says why in one line and falls back to local.
-            const down = this.router.downFor(machine.id);
-            let reason = down?.message;
-            if (!down) {
-                const remote = this.router.remoteFor(machine);
-                try {
-                    await remote.start();
-                    const home = remote.remoteHome || '/';
-                    // The project URI stays the desk's key; the shells start in the remote home folder.
-                    const ws = await remote.request<SessionWorkspace>('open', { stationId, projectUri, projectDir: home, name, profile });
-                    this.router.clearDown(machine.id);
-                    return { ...this.remember(remote, ws), machine: { id: machine.id, label: machine.label, remote: true } };
-                } catch (err) {
-                    const probe: ProbeResult = err instanceof RemoteDeskError ? err.probe
-                        : { ok: false, kind: 'error', ms: 0, message: `The desk on ${machine.label} could not start: ${(err as Error).message}` };
-                    this.router.markDown(machine.id, probe);
-                    reason = probe.message;
-                }
+            // A machine that just failed answers at once from its cooldown (15 s), so a down machine never stalls a click.
+            const remote = this.router.remoteFor(machine);
+            let reason: string;
+            try {
+                await remote.start();
+                const home = remote.remoteHome || '/';
+                // The project URI stays the desk's key; the shells start in the remote home folder.
+                // A profile chosen from THIS computer's list is not sent: the remote machine uses its own default.
+                const ws = await remote.request<SessionWorkspace>('open', { stationId, projectUri, projectDir: home, name, profile: '' });
+                return { ...this.remember(remote, ws), machine: { id: machine.id, label: machine.label, remote: true } };
+            } catch (err) {
+                reason = err instanceof RemoteDeskError ? err.probe.message : `The desk on ${machine.label} could not start: ${(err as Error).message}`;
             }
             const ws = await this.host.request<SessionWorkspace>('open', { stationId, projectUri, projectDir, name, profile });
             return { ...this.remember(this.host, ws), machine: { id: machine.id, label: machine.label, remote: false, fallback: true, notice: `${reason} This desk runs on this computer for now.` } };
@@ -151,14 +146,17 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
 
     async saveMachine(input: { id?: string; label?: string; target: string }): Promise<DeskMachine> {
         if (!this.router) throw new Error('machines are not available here');
+        const before = input?.id ? this.router.store.get(input.id) : undefined;
         const m = this.router.store.save({ id: input?.id, label: input?.label, target: input?.target });
-        this.router.clearDown(m.id);
+        if (before && before.target !== m.target) this.router.retire(m.id, `${before.label} was changed to ${m.target}. Click the desk to connect again.`);
         return m;
     }
 
     async removeMachine(id: string): Promise<void> {
         if (!this.router) return;
-        this.router.store.remove(requireString(id, 'id', 40));
+        const m = this.router.store.get(requireString(id, 'id', 40));
+        this.router.store.remove(id);
+        if (m) this.router.retire(m.id, `${m.label} was removed from your machines. Click the desk to open it on this computer.`);
     }
 
     async testMachine(input: { label?: string; target: string }): Promise<ProbeResult> {
@@ -172,7 +170,6 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         if (!this.router) throw new Error('machines are not available here');
         const machineId = typeof input?.machineId === 'string' ? input.machineId : '';
         this.router.store.setDesk(requireString(input?.stationId, 'stationId', 128), machineId);
-        if (machineId) this.router.clearDown(machineId);
     }
 
     async getWorkspace(workspaceId: string): Promise<SessionWorkspace> {
@@ -297,6 +294,7 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         this.views.delete(viewId);
         const owner = this.vw(viewId);
         this.router?.forgetView(viewId);
+        if (this.router?.idle(owner)) return;      // a disconnected remote has no view left to detach: never reconnect for it
         await owner.request('detach', { viewId: requireString(viewId, 'viewId', 64) });
     }
 
@@ -396,7 +394,7 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
     async detachAll(): Promise<void> {
         const ids = [...this.views];
         this.views.clear();
-        await Promise.all(ids.map(id => { const owner = this.vw(id); this.router?.forgetView(id); return owner.request('detach', { viewId: id }).catch(() => undefined); }));
+        await Promise.all(ids.map(id => { const owner = this.vw(id); this.router?.forgetView(id); return this.router?.idle(owner) ? undefined : owner.request('detach', { viewId: id }).catch(() => undefined); }));
     }
 
     dispose(): void {

@@ -23,7 +23,9 @@ async function freePort() {
     const socket = `omo-spatial-ci-${run}`;
     const { discoverRuntime } = require('../extension/lib/node/runtime-discovery');
     const tmux = process.env.OMO_SPATIAL_TEST_TMUX || process.env.OMO_SPATIAL_TMUX || discoverRuntime(process.env).tmux;
-    const python = ['/usr/bin/python3', '/usr/local/bin/python3'].find(p => fs.existsSync(p));
+    const python = ['/usr/bin/python3', '/usr/local/bin/python3', '/opt/homebrew/bin/python3'].find(p => fs.existsSync(p)
+        && spawnSync(p, ['-c', 'import sys;sys.exit(0 if sys.version_info>=(3,11) else 1)']).status === 0);
+    if (!LIVE && !python) { console.log('SKIP ssh-desk-real: no Python 3.11+ for the fixture machine'); return; }
     const env = { ...process.env, THEIA_CONFIG_DIR: path.join(S, 'theia'), OMO_SPATIAL_DATA: path.join(S, 'data'), OMO_SPATIAL_TMUX: tmux,
         OMO_SPATIAL_TMUX_SOCKET: socket, OMO_URL: `http://127.0.0.1:${port}` };
     if (!LIVE) {
@@ -56,11 +58,12 @@ exec env -i HOME='${home}' USER=remote SHELL=/bin/bash PATH='${tools}:/usr/bin:/
         try { process.kill(-server.pid, 'SIGKILL'); } catch { /* gone */ }
         spawnSync(tmux, ['-L', socket, 'kill-server'], { stdio: 'ignore' });
         // The "remote" tmux server this IDE started (socket omo-desk-<ide id>): fixture = on this computer.
-        if (!LIVE) {
-            const ide = require('../extension/lib/node/remote-desk').ideId(env);
+        const ide = (() => { try { return fs.readFileSync(path.join(env.OMO_SPATIAL_DATA, 'desk-machine-id'), 'utf8').trim(); } catch { return ''; } })();
+        if (!/^[0-9a-f]{10}$/.test(ide)) { /* no remote desk was started */ }
+        else if (!LIVE) {
             spawnSync(tmux, ['-L', `omo-desk-${ide}`, 'kill-server'], { stdio: 'ignore' });
+            try { fs.rmSync(path.join(os.tmpdir(), `tmux-${process.getuid()}`, `omo-desk-${ide}`), { force: true }); } catch { /* gone */ }
         } else {
-            const ide = require('../extension/lib/node/remote-desk').ideId(env);
             spawnSync('ssh', ['-T', '-o', 'BatchMode=yes', '--', LIVE, `sh -lc '~/.omo-desk/bin/tmux -L omo-desk-${ide} kill-server 2>/dev/null; tmux -L omo-desk-${ide} kill-server 2>/dev/null; rm -rf ~/.omo-desk/data-${ide}'`], { stdio: 'ignore', timeout: 20000 });
         }
         fs.rmSync(S, { recursive: true, force: true });

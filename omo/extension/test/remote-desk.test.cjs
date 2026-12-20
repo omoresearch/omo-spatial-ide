@@ -41,8 +41,12 @@ test('the ssh argv ends options with --, never prompts, refuses a changed host k
     const dd = spec.args.indexOf('--');
     assert.ok(dd > 0 && spec.args[dd + 1] === 'intelmac', 'target follows --');
     assert.equal(spec.args.length, dd + 3, 'exactly one remote command after the target');
-    for (const o of ['BatchMode=yes', 'StrictHostKeyChecking=accept-new', '-T']) assert.ok(spec.args.includes(o), o);
-    const cmd = spec.args[spec.args.length - 1];
+    for (const o of ['BatchMode=yes', 'StrictHostKeyChecking=accept-new', '-T', 'ForwardAgent=no', 'ForwardX11=no', 'ClearAllForwardings=yes',
+        'PermitLocalCommand=no', 'ControlMaster=no', 'ControlPath=none']) assert.ok(spec.args.includes(o), o);
+    const wrapped = spec.args[spec.args.length - 1];
+    assert.match(wrapped, /^\/bin\/sh -c '/, 'one POSIX sh command, whatever the login shell is');
+    // unwrap the outer single-quoting the way sh would, then check the inner command
+    const cmd = wrapped.slice("/bin/sh -c '".length, -1).replace(/'\\''/g, "'");
     assert.match(cmd, /exec env PATH=/);
     assert.match(cmd, /'\/Users\/me o'\\''neil\/\.omo-desk\/runtime-0123456789abcdef\/omo_spatial_host\.py'/);
     assert.match(cmd, /OMO_TMUX_SOCKET='omo-desk-abc123'/);
@@ -51,6 +55,22 @@ test('the ssh argv ends options with --, never prompts, refuses a changed host k
     assert.throws(() => remote.remoteLaunch('intelmac', FACTS, '../x', 'abc123'), /hash/);
     const env = remote.sshEnv({ PATH: '/bin', HOME: '/h', SSH_AUTH_SOCK: '/a', OPENAI_API_KEY: 'sk-x', HERMES_HOME: '/x' });
     assert.deepEqual(Object.keys(env).sort(), ['HOME', 'PATH', 'SSH_AUTH_SOCK'], 'only what ssh needs reaches ssh');
+});
+
+test('only runtime code is copied (allowlist), the hash is stable, and each IDE install gets its own random id', () => {
+    const files = remote.runtimeFiles(RUNTIME);
+    assert.ok(files.includes('omo_spatial_host.py') && files.includes('bridge/omobridge.py') && files.includes('bridge/tmux.conf')
+        && files.includes('bridge/vendor/websockets/__init__.py') && files.includes('bridge/vendor/pyte/screens.py'), 'the bridge and its vendored packages');
+    assert.ok(!files.some(f => f.startsWith('tests/') || f.startsWith('.') || f.includes('/.') || f.endsWith('.pyc') || f.includes(',cover') || f.endsWith('.c')), files.filter(f => /,cover|\.c$|^\./.test(f)).join(' '));
+    assert.equal(remote.runtimeHash(RUNTIME), remote.runtimeHash(RUNTIME));
+    const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'omo-ideid-'));
+    try {
+        const a = remote.ideId(path.join(dir, 'a')), b = remote.ideId(path.join(dir, 'b'));
+        assert.match(a, /^[0-9a-f]{10}$/); assert.notEqual(a, b, 'two installs never share a remote socket');
+        assert.equal(remote.ideId(path.join(dir, 'a')), a, 'stable for one install');
+        assert.equal(fs.statSync(path.join(dir, 'a', 'desk-machine-id')).mode & 0o777, 0o600);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    assert.throws(() => remote.runtimeFiles(os.tmpdir()), /not an Omo runtime folder/);
 });
 
 test('ssh failures become one plain sentence each', () => {
@@ -113,8 +133,10 @@ function fixtureSsh(s, mode = 'ok') {
     // s.bin holds fixture agent CLIs (record argv + cwd, never call a model): they are "installed" on the remote box.
     const remotePath = mode === 'no-tmux' ? '/usr/bin:/bin' : `${tools}:${s.bin}:/usr/bin:/bin`;
     const run = `exec env -i HOME='${remoteHome}' USER=remote SHELL=/bin/bash PATH='${remotePath}' FIXTURE_AGENT_LOG='${s.log}' /bin/sh -c "$1"`;
-    const body = { ok: run, 'no-tmux': run, auth: `echo "remote@fixture-box: Permission denied (publickey)." >&2; exit 255`, hang: `sleep 30` }[mode];
-    fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/bash\nprintf '%s\\n' "$@" >> '${log}'; echo --- >> '${log}'\nwhile [ "$1" != "--" ]; do shift; done; shift; shift\n${body}\n`, { mode: 0o755 });
+    // noready: the probe and upload work, but the host command hangs like a .bashrc that execs another shell
+    const noready = `case "$1" in *omo_spatial_host.py*) exec sleep 60;; esac; ${run}`;
+    const body = { ok: run, 'no-tmux': run, noready, auth: `echo "remote@fixture-box: Permission denied (publickey)." >&2; exit 255`, hang: `sleep 30` }[mode];
+    fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/bash\nprintf '%s\\n' "$@" >> '${log}'; echo --- >> '${log}'\nenv | sort > '${log}.env'\nwhile [ "$1" != "--" ]; do shift; done; shift; shift\n${body}\n`, { mode: 0o755 });
     return { bin, remoteHome, log, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('---\n').filter(Boolean).length : 0) };
 }
 
@@ -125,8 +147,7 @@ function routedService(s, ssh, retryAfterMs = 15000) {
     const env = { ...s.env, PATH: `${ssh.bin}:${s.env.PATH}` };
     const host = new RuntimeHost(discoverRuntime(env, s.home), env);
     const store = new remote.DeskMachineStore(path.join(s.data, 'machines.json'));
-    const router = new remote.DeskRouter(host, store, RUNTIME, env, retryAfterMs,
-        m => new remote.RemoteRuntimeHost(m, RUNTIME, env, 20000, `t${process.pid}`));
+    const router = new remote.DeskRouter(host, store, RUNTIME, env, retryAfterMs, undefined, `t${process.pid}`);
     return { host, router, store, service: new OmoRuntimeServiceImpl(host, router) };
 }
 
@@ -243,6 +264,68 @@ test('a machine that never answers is reported as not answering within the deadl
     } finally { fs.rmSync(s.root, { recursive: true, force: true }); }
 });
 
+test('ssh connects but the desk never says ready: bounded, plain message, local fallback, then no probe storm', { skip, timeout: 90000 }, async () => {
+    const s = h.scratch('sshnoready');
+    const ssh = fixtureSsh(s, 'noready');
+    const { host, router, store, service } = routedService(s, ssh);
+    try {
+        const m = store.save({ label: 'Loopy box', target: 'fixture-box' });
+        await service.setDeskMachine({ stationId: 'd1', machineId: m.id });
+        const t0 = Date.now();
+        const ws = await service.openWorkspace({ stationId: 'd1', projectUri: s.projectUri, name: 'Desk' });
+        const ms = Date.now() - t0;
+        assert.ok(ms < 40000, `bounded (${ms} ms)`);
+        assert.equal(ws.machine.fallback, true);
+        assert.match(ws.machine.notice, /Loopy box connected but its desk did not start within 25 s\. A login script there/);
+        const calls = ssh.calls();
+        const t1 = Date.now();
+        const again = await service.openWorkspace({ stationId: 'd1', projectUri: s.projectUri, name: 'Desk' });
+        assert.ok(Date.now() - t1 < 3000 && ssh.calls() === calls, 'the cooldown answers at once, no new ssh');
+        assert.equal(again.machine.fallback, true);
+    } finally { await cleanup(s, router, host); }
+});
+
+test('with a router present: a LOCAL desk still gets the Hermes lease check; the spawned ssh gets only its own env', { skip, timeout: 60000 }, async () => {
+    const s = h.scratch('sshlease');
+    const ssh = fixtureSsh(s, 'ok');
+    const { host, router, store, service } = routedService(s, ssh);
+    try {
+        const ws = await service.openWorkspace({ stationId: 'local-desk', projectUri: s.projectUri, name: 'Local' });
+        assert.equal(ws.machine, undefined, 'a desk with no machine is a plain local desk');
+        // hold the default profile's lease: the local Hermes start must be refused before any launch
+        const { DatabaseSync } = require('node:sqlite');
+        const db = new DatabaseSync(path.join(s.hermesRoot, 'state.db'));
+        db.prepare('INSERT INTO session_turn_leases (conversation_id, holder, acquired_at, expires_at) VALUES (?, ?, ?, ?)').run('held', 'fixture-holder', Date.now() / 1000, Date.now() / 1000 + 60);
+        db.close();
+        await assert.rejects(service.newTab({ workspaceId: ws.id, kind: 'hermes', confirmedStart: true }), /refusing to start|lease/);
+        assert.equal(h.agentLog(s).filter(r => r[0] === 'hermes').length, 0, 'no Hermes start');
+        // the env ssh is spawned with (test connection): nothing from the IDE beyond what ssh needs
+        await service.testMachine({ target: 'fixture-box', label: 'x' });
+        const env = fs.readFileSync(`${ssh.log}.env`, 'utf8');
+        for (const leak of ['HERMES_SESSION_ID', 'HERMES_HOME', 'OMO_DATA', 'OMO_SPATIAL_DATA', 'TMUX=', 'FIXTURE_AGENT_LOG']) assert.ok(!env.includes(leak), `${leak} must not reach ssh`);
+    } finally { await cleanup(s, router, host); }
+});
+
+test('removing a machine: its open desk stops reconnecting there and says why; re-opening lands on this computer', { skip, timeout: 90000 }, async () => {
+    const s = h.scratch('sshremove');
+    const ssh = fixtureSsh(s, 'ok');
+    const { host, router, store, service } = routedService(s, ssh);
+    try {
+        const m = store.save({ label: 'Gone box', target: 'fixture-box' });
+        await service.setDeskMachine({ stationId: 'd1', machineId: m.id });
+        const ws = await service.openWorkspace({ stationId: 'd1', projectUri: s.projectUri, name: 'Desk' });
+        assert.equal(ws.machine.remote, true);
+        await router.forgetAll();                                    // stop the fixture remote first (test cleanup)
+        await service.removeMachine(m.id);
+        const calls = ssh.calls();
+        await assert.rejects(service.getWorkspace(ws.id), /Gone box was removed from your machines/);
+        assert.equal(ssh.calls(), calls, 'no ssh to a removed machine');
+        const local = await service.openWorkspace({ stationId: 'd1', projectUri: s.projectUri, name: 'Desk' });
+        assert.equal(local.machine, undefined, 'the desk is a local desk again');
+        await host.request('get', { workspaceId: local.id });
+    } finally { await cleanup(s, router, host); }
+});
+
 const LIVE = process.env.OMO_REMOTE_DESK_TARGET;
 test('live: a desk on a second machine over real ssh (prints first-input and key-echo latency)', { skip: LIVE ? false : 'set OMO_REMOTE_DESK_TARGET', timeout: 180000 }, async () => {
     const s = h.scratch('sshlive');
@@ -254,7 +337,7 @@ test('live: a desk on a second machine over real ssh (prints first-input and key
     const host = new RuntimeHost(discoverRuntime(env, s.home), env);
     const store = new remote.DeskMachineStore(path.join(s.data, 'machines.json'));
     const ide = `live${process.pid}`;
-    const router = new remote.DeskRouter(host, store, RUNTIME, sshEnv, 15000, m => new remote.RemoteRuntimeHost(m, RUNTIME, sshEnv, 20000, ide));
+    const router = new remote.DeskRouter(host, store, RUNTIME, sshEnv, 15000, undefined, ide);
     const service = new OmoRuntimeServiceImpl(host, router);
     const out = { target: LIVE };
     try {

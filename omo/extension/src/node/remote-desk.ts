@@ -1,7 +1,6 @@
 import * as cp from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
-import * as os from 'os';
 import * as path from 'path';
 import { RuntimeHost, RuntimeHostError } from './runtime-host';
 
@@ -80,7 +79,12 @@ export const q = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`;
 export function sshOptions(connectTimeoutS = 8): string[] {
     return ['-T', '-o', 'BatchMode=yes', '-o', `ConnectTimeout=${connectTimeoutS}`, '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3',
         // A machine seen for the first time is trusted the way `ssh` asks you to; a CHANGED key is still refused.
-        '-o', 'StrictHostKeyChecking=accept-new', '-o', 'LogLevel=ERROR'];
+        '-o', 'StrictHostKeyChecking=accept-new', '-o', 'LogLevel=ERROR',
+        // Whatever the person's ~/.ssh/config says: never hand this computer's agent or X display to the agents on the
+        // other machine, never open the config's port forwards per desk, never run a LocalCommand here, and never
+        // share or leave behind a ControlMaster (its background process would hold our pipes open).
+        '-o', 'ForwardAgent=no', '-o', 'ForwardX11=no', '-o', 'ClearAllForwardings=yes', '-o', 'PermitLocalCommand=no',
+        '-o', 'ControlMaster=no', '-o', 'ControlPath=none'];
 }
 
 /** Only what ssh itself needs: the IDE's environment never reaches the other machine. */
@@ -145,7 +149,7 @@ export function probeScript(runtimeHash: string): string {
 
 /** Pure: parse the probe's output. Undefined when the end marker is missing (a broken login shell, a cut link). */
 export function parseProbe(stdout: string): RemoteFacts | undefined {
-    const lines = stdout.split('\n').map(l => l.replace(/\r$/, ''));
+    const lines = stdout.split('\n').slice(0, 4000).map(l => l.replace(/\r$/, ''));
     const start = lines.indexOf('omo-probe-v1');
     const end = lines.indexOf('omo-probe-end');
     if (start < 0 || end < start) return undefined;
@@ -153,7 +157,7 @@ export function parseProbe(stdout: string): RemoteFacts | undefined {
     for (const line of lines.slice(start + 1, end)) {
         const i = line.indexOf('=');
         if (i < 0) continue;
-        const k = line.slice(0, i), v = line.slice(i + 1).trim();
+        const k = line.slice(0, i), v = line.slice(i + 1).trim().slice(0, k === 'path' ? 8192 : 1024);
         switch (k) {
             case 'os': f.os = v; break;
             case 'arch': f.arch = v; break;
@@ -195,23 +199,39 @@ export function judgeFacts(f: RemoteFacts, m: { label?: string; target: string }
     return { ...base, ok: true, kind: 'ok', message: `Connected to ${who} (${system}) in ${(ms / 1000).toFixed(1)} s. tmux and Python ${f.pythonVersion} found, so desks can run there.${agents}` };
 }
 
-/** Files of the runtime the remote host needs (no tests, no caches), sorted. */
+/** Top-level runtime files the remote host may receive. Never dotfiles, tests or dev leftovers. */
+const RUNTIME_TOP_RE = /^(?:[A-Za-z0-9_-]+\.(?:py|sh)|LICENSE|UPSTREAM\.md)$/;
+/** Inside bridge/ (the bridge and its vendored pure-Python packages): code, data and licence files only. */
+const BRIDGE_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+const BRIDGE_SKIP_RE = /(?:\.pyc|\.c|,cover|\.orig|\.rej|~)$/;
+
+/** Files of the runtime the remote host needs (allowlist; no tests, caches or dotfiles), sorted. */
 export function runtimeFiles(runtimeDir: string): string[] {
     const out: string[] = [];
-    const walk = (rel: string): void => {
+    const walk = (rel: string, depth: number): void => {
+        if (depth > 8) return;
         for (const e of fs.readdirSync(path.join(runtimeDir, rel), { withFileTypes: true })) {
             const r = rel ? `${rel}/${e.name}` : e.name;
-            if (e.name === 'tests' || e.name === '__pycache__' || e.name.endsWith('.pyc')) continue;
-            if (e.isDirectory()) walk(r);
+            if (depth === 0) {
+                if (e.isDirectory() && e.name === 'bridge') walk(r, 1);
+                else if (e.isFile() && RUNTIME_TOP_RE.test(e.name)) out.push(r);
+                continue;
+            }
+            if (!BRIDGE_NAME_RE.test(e.name) || e.name === '__pycache__' || e.name === 'tests' || BRIDGE_SKIP_RE.test(e.name)) continue;
+            if (e.isDirectory()) walk(r, depth + 1);
             else if (e.isFile()) out.push(r);
         }
     };
-    walk('');
+    walk('', 0);
+    if (!out.includes('omo_spatial_host.py') || !out.includes('bridge/omobridge.py')) throw new RuntimeHostError(`${runtimeDir} is not an Omo runtime folder`);
     return out.sort();
 }
 
-/** Content hash of the runtime: the remote copy is reused until the runtime changes. */
+const hashCache = new Map<string, string>();
+/** Content hash of the runtime: the remote copy is reused until the runtime changes. Cached per process. */
 export function runtimeHash(runtimeDir: string): string {
+    const cached = hashCache.get(runtimeDir);
+    if (cached) return cached;
     const h = crypto.createHash('sha256');
     for (const rel of runtimeFiles(runtimeDir)) {
         const st = fs.statSync(path.join(runtimeDir, rel));
@@ -219,13 +239,28 @@ export function runtimeHash(runtimeDir: string): string {
         h.update(fs.readFileSync(path.join(runtimeDir, rel)));
         h.update('\0');
     }
-    return h.digest('hex').slice(0, 16);
+    const hex = h.digest('hex').slice(0, 16);
+    hashCache.set(runtimeDir, hex);
+    return hex;
 }
 
-/** Pure: a stable id for THIS IDE install, so two IDEs on one remote machine never share a socket or data dir. */
-export function ideId(env: NodeJS.ProcessEnv = process.env): string {
-    const seed = `${os.hostname()}\0${env.USER || env.LOGNAME || ''}\0${env.OMO_SPATIAL_DATA || ''}`;
-    return crypto.createHash('sha256').update(seed).digest('hex').slice(0, 10);
+/**
+ * A random id for THIS IDE install, made once and kept in its data dir, so two IDEs on one remote machine never share a
+ * tmux socket or data folder (two Macs called "MacBook-Pro" with the same user name included).
+ */
+export function ideId(dataDir: string): string {
+    const file = path.join(dataDir, 'desk-machine-id');
+    try {
+        const v = fs.readFileSync(file, 'utf8').trim();
+        if (/^[0-9a-f]{10}$/.test(v)) return v;
+    } catch { /* first use */ }
+    const id = crypto.randomBytes(5).toString('hex');
+    fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    try { fs.writeFileSync(file, id + '\n', { mode: 0o600, flag: 'wx' }); } catch {
+        const v = fs.readFileSync(file, 'utf8').trim();                    // another process won the race
+        if (/^[0-9a-f]{10}$/.test(v)) return v;
+    }
+    return id;
 }
 
 /** Pure: the ssh argv that starts the runtime host on the remote machine. */
@@ -244,7 +279,8 @@ export function remoteLaunch(target: string, facts: RemoteFacts, hash: string, i
         + `PATH=${q(facts.path)} LANG=${q(lang)} OMO_DATA=${q(data)} OMO_TMUX_SOCKET=${q(socket)} OMO_TMUX=${q(facts.tmux)} OMO_SLEEP_AFTER=0 `
         + `PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 `
         + `${q(facts.python)} -I -B -u ${q(`${desk}/runtime-${hash}/omo_spatial_host.py`)}`;
-    return { file: 'ssh', args: [...sshOptions(), '--', t, cmd] };
+    // sshd runs the command with the account's login shell (zsh, fish, ...): hand it one POSIX sh command instead.
+    return { file: 'ssh', args: [...sshOptions(), '--', t, `/bin/sh -c ${q(cmd)}`] };
 }
 
 interface RunResult { code: number | null; stdout: string; stderr: string; ms: number; timedOut: boolean }
@@ -299,6 +335,7 @@ export async function uploadRuntime(target: string, runtimeDir: string, hash: st
     const script = `umask 077; D="$HOME/.omo-desk"; mkdir -p "$D" && T=$(mktemp -d "$D/.up-XXXXXX") && tar -xzf - -C "$T" `
         + `&& { if [ -d "$D/runtime-${hash}" ]; then rm -rf "$T"; else mv "$T" "$D/runtime-${hash}"; fi; }`;
     const r = await runSsh([...sshOptions(), '--', t, `/bin/sh -c ${q(script)}`], env, tar.stdout, 60000);
+    if (tar.exitCode === null) tar.kill('SIGKILL');
     if (r.code !== 0) throw new RuntimeHostError(`could not copy the desk runtime: ${(r.stderr.trim().split('\n').pop() || `exit ${r.code}`).slice(0, 160)}`);
 }
 
@@ -317,25 +354,61 @@ export class RemoteRuntimeHost extends RuntimeHost {
     protected facts?: RemoteFacts;
     /** The last probe (for status / messages). */
     lastProbe?: ProbeResult;
+    /** After a failed start, further requests fail at once with the same reason until this time (no probe storm). */
+    protected failedUntil = 0;
+    protected lastFailure?: RemoteDeskError;
+    /** Set when the machine was edited or removed: this host never starts again. */
+    protected retiredReason?: string;
 
-    constructor(readonly machine: DeskMachine, readonly runtimeDir: string, env: NodeJS.ProcessEnv = process.env, requestTimeoutMs = 20000,
-        readonly ide: string = ideId(env)) {
+    constructor(readonly machine: DeskMachine, readonly runtimeDir: string, env: NodeJS.ProcessEnv, readonly ide: string,
+        requestTimeoutMs = 20000, readonly retryAfterMs = 15000) {
         super({ dataDir: '', tmuxSocket: `omo-desk-${ide}`, hostScript: '' }, env, requestTimeoutMs);
         parseSshTarget(machine.target);                                 // validate up front
+        if (!/^[0-9a-z]{1,40}$/.test(ide)) throw new RuntimeHostError('bad IDE id');
     }
 
     get remoteHome(): string | undefined {
         return this.facts?.home;
     }
 
+    get running(): boolean { return this.pid !== undefined; }
+
+    /** Stop and never start again (the machine was edited or removed). Open desks then say so instead of reconnecting. */
+    retire(reason: string): Promise<void> {
+        this.retiredReason = reason;
+        return this.stop();
+    }
+
+    protected override get maxLineBytes(): number { return 16 * 1024 * 1024; }
+    protected override get readyTimeoutMs(): number { return 25000; }
+    protected override readyTimeoutMessage(): string {
+        return `${named(this.machine)} connected but its desk did not start within 25 s. A login script there may be starting another shell or waiting for input.`;
+    }
+    protected override startFailure(code: number | null, stderr: string): RuntimeHostError {
+        const c = classifySshFailure(stderr, code, this.machine);
+        return new RemoteDeskError(c.kind === 'error' ? { ...c, message: `The desk on ${named(this.machine)} stopped while starting: ${(stderr.trim().split('\n').pop() || `exit ${code}`).slice(0, 160)}` } : c);
+    }
+
+    protected override preflight(): void { /* the probe checks the remote tools */ }
+
     protected override async spawnHost(): Promise<void> {
-        const hash = runtimeHash(this.runtimeDir);
-        const { result, facts } = await probeMachine(this.machine, hash, this.env);
-        this.lastProbe = result;
-        if (!result.ok || !facts) throw new RemoteDeskError(result);
-        if (!facts.runtime) await uploadRuntime(this.machine.target, this.runtimeDir, hash, this.env);
-        this.facts = { ...facts, runtime: true };
-        return super.spawnHost();
+        if (this.retiredReason) throw new RemoteDeskError({ ok: false, kind: 'error', ms: 0, message: this.retiredReason });
+        if (this.lastFailure && Date.now() < this.failedUntil) throw this.lastFailure;
+        try {
+            const hash = runtimeHash(this.runtimeDir);
+            const { result, facts } = await probeMachine(this.machine, hash, this.env);
+            this.lastProbe = result;
+            if (!result.ok || !facts) throw new RemoteDeskError(result);
+            if (!facts.runtime) await uploadRuntime(this.machine.target, this.runtimeDir, hash, this.env);
+            this.facts = { ...facts, runtime: true };
+            await super.spawnHost();
+            this.lastFailure = undefined;
+        } catch (err) {
+            this.lastFailure = err instanceof RemoteDeskError ? err
+                : new RemoteDeskError({ ok: false, kind: 'error', ms: 0, message: `The desk on ${named(this.machine)} could not start: ${(err as Error).message}` });
+            this.failedUntil = Date.now() + this.retryAfterMs;
+            throw this.lastFailure;
+        }
     }
 
     /**
@@ -348,7 +421,7 @@ export class RemoteRuntimeHost extends RuntimeHost {
         if (!facts) return;
         const desk = `${facts.home.replace(/\/+$/, '')}/.omo-desk`;
         const cmd = `${q(facts.tmux)} -L ${q(`omo-desk-${this.ide}`)} kill-server 2>/dev/null; rm -rf ${q(`${desk}/data-${this.ide}`)}; true`;
-        await runSsh([...sshOptions(), '--', parseSshTarget(this.machine.target), cmd], this.env, undefined, 15000);
+        await runSsh([...sshOptions(), '--', parseSshTarget(this.machine.target), `/bin/sh -c ${q(cmd)}`], this.env, undefined, 15000);
     }
 
     protected override launchChild(): cp.ChildProcessWithoutNullStreams {
@@ -440,29 +513,36 @@ export class DeskRouter {
     protected readonly remotes = new Map<string, RemoteRuntimeHost>();
     protected readonly byWorkspace = new Map<string, RuntimeHost>();
     protected readonly byView = new Map<string, RuntimeHost>();
-    /** A machine that just failed is not retried for a short while, so a down machine never stalls every open. */
-    protected readonly down = new Map<string, { until: number; probe: ProbeResult }>();
+    readonly ide: string;
 
     constructor(readonly local: RuntimeHost, readonly store: DeskMachineStore, readonly runtimeDir: string,
         protected readonly env: NodeJS.ProcessEnv = process.env, readonly retryAfterMs = 15000,
-        protected readonly makeRemote: (m: DeskMachine) => RemoteRuntimeHost = m => new RemoteRuntimeHost(m, runtimeDir, env)) { }
+        protected readonly makeRemote?: (m: DeskMachine) => RemoteRuntimeHost, ide?: string) {
+        this.ide = ide ?? ideId(path.dirname(store.file));
+    }
 
+    /** The host for this machine; a machine whose target changed gets a new host (the old one is retired). */
     remoteFor(machine: DeskMachine): RemoteRuntimeHost {
         let h = this.remotes.get(machine.id);
-        if (h && h.machine.target !== machine.target) { void h.stop(); h = undefined; }
-        if (!h) { h = this.makeRemote(machine); this.remotes.set(machine.id, h); }
+        if (h && h.machine.target !== machine.target) { this.retire(machine.id, `${h.machine.label} was changed. Click the desk to connect again.`); h = undefined; }
+        if (!h) {
+            h = this.makeRemote ? this.makeRemote(machine) : new RemoteRuntimeHost(machine, this.runtimeDir, this.env, this.ide, 20000, this.retryAfterMs);
+            this.remotes.set(machine.id, h);
+        }
         return h;
     }
 
-    downFor(machineId: string): ProbeResult | undefined {
-        const d = this.down.get(machineId);
-        return d && d.until > Date.now() ? d.probe : undefined;
+    /** A machine was edited or removed: its host stops for good; open desks on it say so (never silently reconnect). */
+    retire(machineId: string, reason: string): void {
+        const h = this.remotes.get(machineId);
+        if (!h) return;
+        this.remotes.delete(machineId);
+        void h.retire(reason).catch(() => undefined);
     }
 
-    markDown(machineId: string, probe: ProbeResult): void { this.down.set(machineId, { until: Date.now() + this.retryAfterMs, probe }); }
-    clearDown(machineId: string): void { this.down.delete(machineId); }
-
     isRemote(host: RuntimeHost): boolean { return host !== this.local; }
+    /** A remote host that is not connected: nothing to detach there, and no reason to reconnect just to say goodbye. */
+    idle(host: RuntimeHost): boolean { return host instanceof RemoteRuntimeHost && !host.running; }
     /** The environment ssh runs with (connection tests use the same one as desks). */
     get sshEnvironment(): NodeJS.ProcessEnv { return this.env; }
     rememberWorkspace(id: string | undefined, host: RuntimeHost): void { if (id) this.byWorkspace.set(id, host); }
