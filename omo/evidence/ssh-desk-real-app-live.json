@@ -7,7 +7,7 @@
     {
       "name": "Test connection reports the machine and its tools",
       "pass": true,
-      "detail": "Connected to Intel Mac (macOS x86_64) in 0.3 s.tmux (3.7c) ✓ · Python 3.12 ✓ · Agents: claude, hermes"
+      "detail": "Connected to Intel Mac (macOS x86_64) in 0.5 s.tmux (3.7c) ✓ · Python 3.12 ✓ · Agents: claude, hermes"
     },
     {
       "name": "the desk re-opens on that machine (status line names it)",
@@ -17,16 +17,16 @@
     {
       "name": "typed on the desk monitor, the command ran on the other machine",
       "pass": true,
-      "detail": "U=Darwin H=/Users/harry"
+      "detail": "U=Darwin H=/Users/<me>"
     },
     {
       "name": "choosing \"This computer\" brings the local desk back",
       "pass": true
     }
   ],
-  "testMs": 325,
-  "switchToLiveMs": 1939,
-  "remoteLine": "U=Darwin H=/Users/harry",
+  "testMs": 630,
+  "switchToLiveMs": 1842,
+  "remoteLine": "U=Darwin H=/Users/<me>",
   "pass": true,
   "fixtureOnly": false,
   "modelCalls": 0

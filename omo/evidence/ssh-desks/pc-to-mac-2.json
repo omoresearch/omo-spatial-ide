@@ -1,18 +1,20 @@
 {
+ "from": "harry (linux x64)",
  "target": "intelmac",
  "probe": {
-  "ms": 360,
-  "message": "Connected to intelmac (macOS x86_64) in 0.4 s. tmux and Python 3.12 found, so desks can run there. Agents there: claude, hermes."
+  "ms": 242,
+  "kind": "ok",
+  "message": "Connected to intelmac (macOS x86_64) in 0.2 s. tmux and Python 3.12 found, so desks can run there. Agents there: claude, hermes."
  },
- "openMs": 1439,
- "connectToPromptMs": 1760,
- "firstInputEchoMs": 209,
+ "openMs": 1323,
+ "connectToPromptMs": 1624,
+ "firstInputEchoMs": 220,
  "uname": "Darwin",
  "keyEcho": {
   "n": 20,
-  "p50": 23,
-  "p95": 183,
-  "max": 183
+  "p50": 24,
+  "p95": 72,
+  "max": 72
  },
  "agents": [
   "shell",

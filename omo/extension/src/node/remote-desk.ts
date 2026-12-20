@@ -339,7 +339,9 @@ export async function uploadRuntime(target: string, runtimeDir: string, hash: st
     const files = runtimeFiles(runtimeDir);
     const tar = cp.spawn('tar', ['-czf', '-', '-C', runtimeDir, ...files], { stdio: ['ignore', 'pipe', 'ignore'], env: { PATH: env.PATH || '/usr/bin:/bin', COPYFILE_DISABLE: '1' } });
     const script = `umask 077; D="$HOME/.omo-desk"; mkdir -p "$D" && T=$(mktemp -d "$D/.up-XXXXXX") && tar -xzf - -C "$T" `
-        + `&& { if [ -d "$D/runtime-${hash}" ]; then rm -rf "$T"; else mv "$T" "$D/runtime-${hash}"; fi; }`;
+        + `&& { if [ -d "$D/runtime-${hash}" ]; then rm -rf "$T"; else mv "$T" "$D/runtime-${hash}"; fi; }`
+        // keep this version and the one before it (a second IDE may still run it); older copies go
+        + ` && { ls -1dt "$D"/runtime-* 2>/dev/null | tail -n +3 | while IFS= read -r old; do rm -rf "$old"; done; true; }`;
     const r = await runSsh([...sshOptions(), '--', t, `/bin/sh -c ${q(script)}`], env, tar.stdout, 60000);
     if (tar.exitCode === null) tar.kill('SIGKILL');
     if (r.code !== 0) throw new RuntimeHostError(`could not copy the desk runtime: ${(r.stderr.trim().split('\n').pop() || `exit ${r.code}`).slice(0, 160)}`);

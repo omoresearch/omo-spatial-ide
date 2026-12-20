@@ -68,7 +68,7 @@ const panelOpen = async p => {
         await p.waitForFunction(() => !/ · on /.test(document.querySelector('[data-testid="runtime-status"]')?.textContent || '') && /^Live/.test(document.querySelector('[data-testid="runtime-status"]')?.textContent || ''), { timeout: 30000 });
         ok('choosing "This computer" brings the local desk back', /This computer/.test(await p.$eval('[data-testid="runtime-machine-toggle"]', e => e.textContent)));
         out.pass = true;
-        fs.writeFileSync(path.resolve(__dirname, `../../evidence/ssh-desk-real-app${LIVE ? '-live' : ''}.json`), JSON.stringify({ ...out, fixtureOnly: !LIVE, modelCalls: 0 }, null, 2).replace(/\/(home|Users)\/[^"]*?\/omo-sshdesk-[A-Za-z0-9]+\//g, '<scratch>/'));
+        fs.writeFileSync(path.resolve(__dirname, `../../evidence/ssh-desk-real-app${LIVE ? '-live' : ''}.json`), JSON.stringify({ ...out, fixtureOnly: !LIVE, modelCalls: 0 }, null, 2).replace(/\/(home|Users)\/[^"]*?\/omo-sshdesk-[A-Za-z0-9]+\//g, '<scratch>/').replace(/H=\/(Users|home)\/[^" ]+/g, 'H=/$1/<me>'));
         console.log('PASS: SSH desk picker, kind errors, remote typing and switch back in the real app');
     } finally { if (w) await w.dispose(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

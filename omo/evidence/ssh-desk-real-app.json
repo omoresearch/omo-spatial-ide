@@ -11,12 +11,13 @@
     },
     {
       "name": "Test connection reports the machine and its tools",
-      "pass": true
+      "pass": true,
+      "detail": "Connected to Fixture box (Linux x86_64) in 0.1 s.tmux (3.7b) ✓ · Python 3.14 ✓ · Agents: codex"
     },
     {
       "name": "the desk re-opens on that machine (status line names it)",
       "pass": true,
-      "detail": "Live \u00b7 Shell \u00b7 on Fixture box"
+      "detail": "Live · Shell · on Fixture box"
     },
     {
       "name": "typed on the desk monitor, the command ran on the other machine",
@@ -28,8 +29,8 @@
       "pass": true
     }
   ],
-  "testMs": 755,
-  "switchToLiveMs": 1782,
+  "testMs": 148,
+  "switchToLiveMs": 821,
   "remoteLine": "U=Linux H=<scratch>/remote home",
   "pass": true,
   "fixtureOnly": true,

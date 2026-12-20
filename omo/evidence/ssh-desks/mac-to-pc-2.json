@@ -2,19 +2,19 @@
  "from": "Harrys-MacBook-Pro-2.local (darwin x64)",
  "target": "harry-linux",
  "probe": {
-  "ms": 261,
+  "ms": 223,
   "kind": "ok",
   "message": "Connected to harry-linux (Linux x86_64) in 0.2 s. tmux and Python 3.14 found, so desks can run there. Agents there: claude, hermes, codex."
  },
- "openMs": 573,
- "connectToPromptMs": 603,
- "firstInputEchoMs": 63,
+ "openMs": 593,
+ "connectToPromptMs": 623,
+ "firstInputEchoMs": 67,
  "uname": "Linux",
  "keyEcho": {
   "n": 20,
-  "p50": 17,
-  "p95": 56,
-  "max": 56
+  "p50": 20,
+  "p95": 64,
+  "max": 64
  },
  "agents": [
   "shell",
