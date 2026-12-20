@@ -83,10 +83,14 @@ export class RuntimeHost {
             await new Promise(r => setTimeout(r, wait));     // back-off between restarts
         }
         this.lastStart = Date.now();
+        this.beforeLaunch();
         const child = this.launchChild();
         this.child = child;
         await this.awaitReady(child);
     }
+
+    /** Last check before a process starts (a remote host refuses here when it was stopped or retired meanwhile). */
+    protected beforeLaunch(): void { /* local: nothing */ }
 
     /** Start the host process (local python3). remote-desk: RemoteRuntimeHost starts the same host through ssh. */
     protected launchChild(): cp.ChildProcessWithoutNullStreams {
@@ -140,13 +144,18 @@ export class RuntimeHost {
                 if (started) return;
                 started = true;
                 child.kill('SIGKILL');
-                reject(new RuntimeHostError(this.readyTimeoutMessage()));
+                reject(this.readyTimeoutError());
             }, this.readyTimeoutMs) : undefined;
+            if (Number.isFinite(this.maxLineBytes)) {
+                // Count bytes since the last newline: readline would buffer an endless line without limit.
+                let pending = 0;
+                child.stdout.on('data', (chunk: Buffer) => {
+                    const nl = chunk.lastIndexOf(10);
+                    pending = nl < 0 ? pending + chunk.length : chunk.length - nl - 1;
+                    if (pending > this.maxLineBytes) child.kill('SIGKILL');   // a broken peer: stop it, never buffer on
+                });
+            }
             readline.createInterface({ input: child.stdout, crlfDelay: Infinity }).on('line', line => {
-                if (line.length > this.maxLineBytes) {
-                    child.kill('SIGKILL');                          // a broken peer; never buffer without bound
-                    return;
-                }
                 let msg: { id?: number; ok?: boolean; result?: unknown; error?: string };
                 try {
                     msg = JSON.parse(line);
@@ -200,7 +209,7 @@ export class RuntimeHost {
     protected get maxLineBytes(): number { return Infinity; }
     /** How long a starting host may take to say ready. Local: no bound (unchanged); a remote host sets one. */
     protected get readyTimeoutMs(): number { return 0; }
-    protected readyTimeoutMessage(): string { return `runtime host did not start within ${Math.round(this.readyTimeoutMs / 1000)} s`; }
+    protected readyTimeoutError(): RuntimeHostError { return new RuntimeHostError(`runtime host did not start within ${Math.round(this.readyTimeoutMs / 1000)} s`); }
     protected startFailure(code: number | null, stderr: string): RuntimeHostError {
         const tail = stderr.trim().split('\n').slice(-3).join(' ');
         return new RuntimeHostError(`runtime host exited (${code}) during start: ${tail}`);

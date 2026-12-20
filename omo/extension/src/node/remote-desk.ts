@@ -257,8 +257,13 @@ export function ideId(dataDir: string): string {
     const id = crypto.randomBytes(5).toString('hex');
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
     try { fs.writeFileSync(file, id + '\n', { mode: 0o600, flag: 'wx' }); } catch {
-        const v = fs.readFileSync(file, 'utf8').trim();                    // another process won the race
-        if (/^[0-9a-f]{10}$/.test(v)) return v;
+        try {
+            const v = fs.readFileSync(file, 'utf8').trim();                // another process won the race
+            if (/^[0-9a-f]{10}$/.test(v)) return v;
+        } catch { /* unreadable: replace below */ }
+        const tmp = `${file}.${process.pid}.tmp`;                          // a damaged file: replace it, keep one id
+        fs.writeFileSync(tmp, id + '\n', { mode: 0o600 });
+        fs.renameSync(tmp, file);
     }
     return id;
 }
@@ -270,8 +275,9 @@ export function remoteLaunch(target: string, facts: RemoteFacts, hash: string, i
     const socket = `omo-desk-${ide}`;
     if (!SOCKET_RE.test(socket)) throw new RuntimeHostError(`remote tmux socket '${socket}' is not allowed`);
     for (const p of [facts.home, facts.tmux, facts.python]) {
-        if (!p.startsWith('/') || /[\u0000-\u001f]/.test(p)) throw new RuntimeHostError('the remote machine reported a path Omo cannot use');
+        if (!p.startsWith('/') || /[\u0000-\u001f\u007f'\\]/.test(p)) throw new RuntimeHostError('the remote machine reported a path Omo cannot use');
     }
+    if (/[\u0000-\u001f\u007f'\\]/.test(facts.path)) throw new RuntimeHostError('the remote machine reported a PATH Omo cannot use');
     const desk = `${facts.home.replace(/\/+$/, '')}/.omo-desk`;
     const data = `${desk}/data-${ide}`;
     const lang = facts.os === 'Darwin' ? 'en_US.UTF-8' : 'C.UTF-8';
@@ -379,10 +385,23 @@ export class RemoteRuntimeHost extends RuntimeHost {
         return this.stop();
     }
 
+    /** The person fixed something (a passing connection test, a new choice): try again on the next click. */
+    clearFailure(): void { this.lastFailure = undefined; this.failedUntil = 0; }
+
+    /** A renamed machine: later messages use the new name. */
+    rename(label: string): void { (this.machine as { label: string }).label = label; }
+
+    /** Refuse to start a process when this host was stopped or retired while it probed or uploaded. */
+    protected override beforeLaunch(): void {
+        if (this.retiredReason) throw new RemoteDeskError({ ok: false, kind: 'error', ms: 0, message: this.retiredReason });
+        if (this.stopping) throw new RuntimeHostError('the desk connection was closed while it was starting');
+    }
+
     protected override get maxLineBytes(): number { return 16 * 1024 * 1024; }
     protected override get readyTimeoutMs(): number { return 25000; }
-    protected override readyTimeoutMessage(): string {
-        return `${named(this.machine)} connected but its desk did not start within 25 s. A login script there may be starting another shell or waiting for input.`;
+    protected override readyTimeoutError(): RuntimeHostError {
+        return new RemoteDeskError({ ok: false, kind: 'error', ms: this.readyTimeoutMs,
+            message: `${named(this.machine)} connected but its desk did not start within 25 s. A login script there may be starting another shell or waiting for input.` });
     }
     protected override startFailure(code: number | null, stderr: string): RuntimeHostError {
         const c = classifySshFailure(stderr, code, this.machine);
@@ -399,9 +418,14 @@ export class RemoteRuntimeHost extends RuntimeHost {
             const { result, facts } = await probeMachine(this.machine, hash, this.env);
             this.lastProbe = result;
             if (!result.ok || !facts) throw new RemoteDeskError(result);
+            this.beforeLaunch();
             if (!facts.runtime) await uploadRuntime(this.machine.target, this.runtimeDir, hash, this.env);
             this.facts = { ...facts, runtime: true };
             await super.spawnHost();
+            if (this.retiredReason || this.stopping) {          // retired/stopped while it was waiting for ready
+                await super.stop();
+                throw new RemoteDeskError({ ok: false, kind: 'error', ms: 0, message: this.retiredReason || 'the desk connection was closed while it was starting' });
+            }
             this.lastFailure = undefined;
         } catch (err) {
             this.lastFailure = err instanceof RemoteDeskError ? err
@@ -513,13 +537,20 @@ export class DeskRouter {
     protected readonly remotes = new Map<string, RemoteRuntimeHost>();
     protected readonly byWorkspace = new Map<string, RuntimeHost>();
     protected readonly byView = new Map<string, RuntimeHost>();
-    readonly ide: string;
+    protected ideValue?: string;
 
     constructor(readonly local: RuntimeHost, readonly store: DeskMachineStore, readonly runtimeDir: string,
         protected readonly env: NodeJS.ProcessEnv = process.env, readonly retryAfterMs = 15000,
         protected readonly makeRemote?: (m: DeskMachine) => RemoteRuntimeHost, ide?: string) {
-        this.ide = ide ?? ideId(path.dirname(store.file));
+        this.ideValue = ide;
     }
+
+    /** Made on first remote use only: people with only local desks never get a file written. */
+    get ide(): string { return this.ideValue ??= ideId(path.dirname(this.store.file)); }
+
+    /** Forget a cached failure for this machine (a passing test, a fresh choice). */
+    clearFailure(machineId: string): void { this.remotes.get(machineId)?.clearFailure(); }
+    rename(machineId: string, label: string): void { this.remotes.get(machineId)?.rename(label); }
 
     /** The host for this machine; a machine whose target changed gets a new host (the old one is retired). */
     remoteFor(machine: DeskMachine): RemoteRuntimeHost {

@@ -32,7 +32,7 @@ test('SSH targets: aliases and user@host pass, anything that could be an option 
     }
 });
 
-const FACTS = { os: 'Darwin', arch: 'x86_64', home: "/Users/me o'neil", path: '/Users/me/.local/bin:/usr/local/bin:/usr/bin:/bin', tmux: '/usr/local/bin/tmux', tmuxVersion: 'tmux 3.5',
+const FACTS = { os: 'Darwin', arch: 'x86_64', home: '/Users/me two', path: '/Users/me/.local/bin:/usr/local/bin:/usr/bin:/bin', tmux: '/usr/local/bin/tmux', tmuxVersion: 'tmux 3.5',
     python: '/usr/local/bin/python3.12', pythonVersion: '3.12', bash: '/bin/bash', runtime: true, agents: ['claude'] };
 
 test('the ssh argv ends options with --, never prompts, refuses a changed host key, and quotes every remote path', () => {
@@ -48,7 +48,10 @@ test('the ssh argv ends options with --, never prompts, refuses a changed host k
     // unwrap the outer single-quoting the way sh would, then check the inner command
     const cmd = wrapped.slice("/bin/sh -c '".length, -1).replace(/'\\''/g, "'");
     assert.match(cmd, /exec env PATH=/);
-    assert.match(cmd, /'\/Users\/me o'\\''neil\/\.omo-desk\/runtime-0123456789abcdef\/omo_spatial_host\.py'/);
+    assert.match(cmd, /'\/Users\/me two\/\.omo-desk\/runtime-0123456789abcdef\/omo_spatial_host\.py'/);
+    // quotes and backslashes in remote-reported paths are refused (they break the nested quoting under fish)
+    for (const bad of ["/Users/o'neil", '/Users/a\\b']) assert.throws(() => remote.remoteLaunch('intelmac', { ...FACTS, home: bad }, '0123456789abcdef', 'abc123'), /path Omo cannot use/);
+    assert.throws(() => remote.remoteLaunch('intelmac', { ...FACTS, path: '/bin:/x\nrm' }, '0123456789abcdef', 'abc123'), /PATH Omo cannot use/);
     assert.match(cmd, /OMO_TMUX_SOCKET='omo-desk-abc123'/);
     assert.match(cmd, /'\/usr\/local\/bin\/python3\.12' -I -B -u /);
     assert.throws(() => remote.remoteLaunch('intelmac', { ...FACTS, python: 'python3' }, '0123456789abcdef', 'abc123'), /path/);
@@ -323,6 +326,25 @@ test('removing a machine: its open desk stops reconnecting there and says why; r
         const local = await service.openWorkspace({ stationId: 'd1', projectUri: s.projectUri, name: 'Desk' });
         assert.equal(local.machine, undefined, 'the desk is a local desk again');
         await host.request('get', { workspaceId: local.id });
+    } finally { await cleanup(s, router, host); }
+});
+
+test('a machine removed while its desk is still connecting never starts there (no ssh after retire)', { skip, timeout: 60000 }, async () => {
+    const s = h.scratch('sshretire');
+    const ssh = fixtureSsh(s, 'ok');
+    const { host, router, store, service } = routedService(s, ssh);
+    try {
+        const m = store.save({ label: 'Racy box', target: 'fixture-box' });
+        await service.setDeskMachine({ stationId: 'd1', machineId: m.id });
+        const opening = service.openWorkspace({ stationId: 'd1', projectUri: s.projectUri, name: 'Desk' });
+        await new Promise(r => setTimeout(r, 30));                        // the probe is under way
+        await service.removeMachine(m.id);
+        const ws = await opening;
+        assert.equal(ws.machine?.remote, false, 'it fell back');
+        assert.match(ws.machine.notice, /Racy box was removed from your machines/);
+        await new Promise(r => setTimeout(r, 1500));
+        const hostStarts = fs.readFileSync(ssh.log, 'utf8').split('---\n').filter(c => c.includes('omo_spatial_host.py')).length;
+        assert.equal(hostStarts, 0, 'no remote host was launched after the machine was removed');
     } finally { await cleanup(s, router, host); }
 });
 

@@ -149,6 +149,8 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         const before = input?.id ? this.router.store.get(input.id) : undefined;
         const m = this.router.store.save({ id: input?.id, label: input?.label, target: input?.target });
         if (before && before.target !== m.target) this.router.retire(m.id, `${before.label} was changed to ${m.target}. Click the desk to connect again.`);
+        else if (before && before.label !== m.label) this.router.rename(m.id, m.label);
+        this.router.clearFailure(m.id);
         return m;
     }
 
@@ -161,8 +163,11 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
 
     async testMachine(input: { label?: string; target: string }): Promise<ProbeResult> {
         const runtimeDir = this.router?.runtimeDir ?? path.dirname(this.locations.hostScript);
-        const { result } = await probeMachine({ label: typeof input?.label === 'string' ? input.label.slice(0, 40) : '', target: String(input?.target ?? '') },
+        const target = String(input?.target ?? '');
+        const { result } = await probeMachine({ label: typeof input?.label === 'string' ? input.label.slice(0, 40) : '', target },
             runtimeHash(runtimeDir), this.router?.sshEnvironment ?? process.env);
+        // A passing test means the person fixed it: saved machines with this target try again on the next click.
+        if (result.ok && this.router) for (const m of this.router.store.list()) if (m.target === target.trim()) this.router.clearFailure(m.id);
         return result;
     }
 
@@ -170,6 +175,7 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         if (!this.router) throw new Error('machines are not available here');
         const machineId = typeof input?.machineId === 'string' ? input.machineId : '';
         this.router.store.setDesk(requireString(input?.stationId, 'stationId', 128), machineId);
+        if (machineId) this.router.clearFailure(machineId);
     }
 
     async getWorkspace(workspaceId: string): Promise<SessionWorkspace> {
