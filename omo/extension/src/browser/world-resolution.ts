@@ -42,3 +42,32 @@ export class SizeKey {
     /** True when (w, h, ratio) differs from the last call (and records it). */
     changed(w: number, h: number, ratio: number): boolean { const k = `${w}x${h}@${ratio}`; if (k === this.last) return false; this.last = k; return true; }
 }
+
+/** A rendered interval above SLOW_FRAME_MS missed a 60 Hz vsync. SLOW_LIMIT misses in a window step down. */
+export const SLOW_FRAME_MS = 25, SLOW_LIMIT = 2, SCALE_WINDOW = 30, SCALE_DOWN_COOLDOWN_MS = 500, SCALE_UP_COOLDOWN_MS = 4000;
+/**
+ * autores: the first frames of every walk start are slow on their own (input, view smoother, GPU wake-up). A step there
+ * made the next frame 100-117 ms on the PC (6 of 6 runs) and fixed nothing. Frame times count only after this much
+ * continuous motion.
+ */
+export const MOTION_SETTLE_MS = 500;
+
+export interface ScaleState { step: number; steps: number; now: number; interval: number; continuous: boolean; motionAt: number; changedAt: number; frames: number; slow: number }
+/**
+ * The dynamic-resolution governor for one rendered frame. Missed vsyncs step the resolution down; a long clean run
+ * steps it back up one notch at a time. Only continuous motion counts, and not its first MOTION_SETTLE_MS.
+ */
+export function nextScaleStep(s: ScaleState): { step: number; motionAt: number; frames: number; slow: number } {
+    if (!s.continuous || s.interval > 100) return { step: s.step, motionAt: s.now, frames: 0, slow: 0 };
+    if (s.now - s.motionAt < MOTION_SETTLE_MS) return { step: s.step, motionAt: s.motionAt, frames: 0, slow: 0 };
+    let frames = s.frames + 1, slow = s.slow + (s.interval > SLOW_FRAME_MS ? 1 : 0);
+    const since = s.now - s.changedAt;
+    let step = s.step;
+    if (slow >= SLOW_LIMIT && since >= SCALE_DOWN_COOLDOWN_MS && step < s.steps - 1) step++;
+    else if (frames >= SCALE_WINDOW) {
+        if (slow === 0 && since >= SCALE_UP_COOLDOWN_MS && step > 0) step--;
+        frames = 0; slow = 0;
+    }
+    if (step !== s.step) { frames = 0; slow = 0; }
+    return { step, motionAt: s.motionAt, frames, slow };
+}

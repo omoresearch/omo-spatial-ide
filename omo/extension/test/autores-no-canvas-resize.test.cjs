@@ -55,3 +55,33 @@ test('room-scene routes every step, resize and chain change through applyResolut
     assert.match(body('syncResolution'), /applyResolution\(this\.renderer, this\.skyFx, this\.resolution\(\)/);
     assert.equal((scene.match(/renderer\.setPixelRatio\(/g) || []).length, 1, 'only the initial setup sets the ratio directly');
 });
+
+test('governor: no step in the first MOTION_SETTLE_MS of a walk, even when those frames are slow', () => {
+    const { nextScaleStep, MOTION_SETTLE_MS, SLOW_FRAME_MS } = require('../lib/browser/world-resolution.js');
+    let st = { step: 0, steps: 5, now: 1000, interval: 500, continuous: false, motionAt: 0, changedAt: -10000, frames: 0, slow: 0 };
+    let d = nextScaleStep(st); // idle -> motion starts
+    st = { ...st, motionAt: d.motionAt, frames: d.frames, slow: d.slow, continuous: true };
+    for (let t = 1000 + 40; t < 1000 + MOTION_SETTLE_MS; t += 40) {
+        d = nextScaleStep({ ...st, now: t, interval: 40 });
+        assert.equal(d.step, 0, `t+${t - 1000} ms: walk-start frames never step`);
+        st = { ...st, motionAt: d.motionAt, frames: d.frames, slow: d.slow };
+    }
+    // after the settle time, sustained slow frames still step down (the governor is not disabled)
+    let step = 0;
+    for (let t = 1000 + MOTION_SETTLE_MS; t < 1000 + MOTION_SETTLE_MS + 200; t += SLOW_FRAME_MS + 10) {
+        d = nextScaleStep({ ...st, now: t, interval: SLOW_FRAME_MS + 10, step });
+        st = { ...st, motionAt: d.motionAt, frames: d.frames, slow: d.slow }; step = d.step; if (step) break;
+    }
+    assert.equal(step, 1, 'slow frames after the settle time step down one notch');
+});
+
+test('governor: a clean long run steps back up one notch after the cooldown; an idle gap restarts the settle time', () => {
+    const { nextScaleStep, SCALE_WINDOW, SCALE_UP_COOLDOWN_MS, MOTION_SETTLE_MS } = require('../lib/browser/world-resolution.js');
+    let st = { step: 2, steps: 5, now: 0, interval: 16.7, continuous: true, motionAt: -1000, changedAt: -SCALE_UP_COOLDOWN_MS, frames: 0, slow: 0 }, d;
+    for (let i = 0; i < SCALE_WINDOW; i++) { d = nextScaleStep({ ...st, now: i * 16.7 }); st = { ...st, frames: d.frames, slow: d.slow, step: d.step }; }
+    assert.equal(st.step, 1);
+    d = nextScaleStep({ ...st, now: 5000, interval: 400 }); // a pause
+    assert.equal(d.motionAt, 5000, 'motion restarts the settle clock');
+    d = nextScaleStep({ ...st, motionAt: 5000, now: 5000 + MOTION_SETTLE_MS - 1, interval: 60 });
+    assert.equal(d.step, 1);
+});

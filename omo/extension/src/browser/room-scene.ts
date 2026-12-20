@@ -40,7 +40,7 @@ import { OfficeKitLoader } from './world-scene-office-baked'; // office-proof
 import { HallKitLoader, type HallLook } from './world-scene-hall-baked'; // look-dev; style pass
 import { readWorldLook, type WorldLookId } from './world-look-choice'; // look3: Settings > World look
 import { freeHallLook, freeHallEnv } from './world-scene-hall-baked'; // look3 review: free a dropped look's GPU memory
-import { resolutionPlan, applyResolution } from './world-resolution';
+import { resolutionPlan, applyResolution, nextScaleStep } from './world-resolution';
 import { qualityTier, QualitySettings } from './world-quality'; // look-dev
 import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGroupPlaces, kitArrival, styleKit } from '../common/world-style-kits'; // sky:merge M1; arrange-kit-furniture
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
@@ -213,8 +213,7 @@ const SCALE_STEPS = [1, 0.85, 0.72, 0.6, 0.5];
 const MIN_PIXEL_RATIO = 0.75;
 /** A still view is redrawn sharp after this pause (a short stop between keys keeps the reduced step). */
 const SHARPEN_DELAY_MS = 350;
-/** A rendered interval above SLOW_FRAME_MS missed a 60 Hz vsync. SLOW_LIMIT misses in a window step down. */
-const SLOW_FRAME_MS = 25, SLOW_LIMIT = 2, SCALE_WINDOW = 30, SCALE_DOWN_COOLDOWN_MS = 500, SCALE_UP_COOLDOWN_MS = 4000;
+/** The step rules (SLOW_FRAME_MS, SLOW_LIMIT, windows, cooldowns, MOTION_SETTLE_MS) live in world-resolution.ts nextScaleStep. */
 /** Inspection data (dataset JSON) while the view moves: at most this often; always once when it settles. */
 const DATA_INTERVAL_MS = 150;
 /** look2: the screen hint shows only for a screen this close (a click from here walks you there and attaches). */
@@ -269,6 +268,8 @@ export class RoomScene {
     private lastAmbientRender = 0;
     private readonly ambientTicks = new Set<(seconds: number) => boolean>();
     private scaleStep = 0;
+    /** autores: when the current run of continuous motion started (MOTION_SETTLE_MS). */
+    private motionAt = 0;
     private scaleChangedAt = 0;
     private frameCount = 0;
     private slowFrames = 0;
@@ -1819,19 +1820,11 @@ export class RoomScene {
     private governResolution(now: number, continuous: boolean): void {
         if (!this.dynamicResolution) return;
         const interval = now - this.lastRenderAt; this.lastRenderAt = now;
-        if (!continuous || interval > 100) { this.frameCount = 0; this.slowFrames = 0; return; }
-        this.frameCount++;
-        if (interval > SLOW_FRAME_MS) this.slowFrames++;
-        const since = now - this.scaleChangedAt;
-        let next = this.scaleStep;
-        if (this.slowFrames >= SLOW_LIMIT && since >= SCALE_DOWN_COOLDOWN_MS && next < SCALE_STEPS.length - 1) next++;
-        else if (this.frameCount >= SCALE_WINDOW) {
-            if (this.slowFrames === 0 && since >= SCALE_UP_COOLDOWN_MS && next > 0) next--;
-            this.frameCount = 0; this.slowFrames = 0;
-        }
-        if (next === this.scaleStep) return;
-        this.frameCount = 0; this.slowFrames = 0; this.scaleChangedAt = now;
-        this.applyScale(next);
+        const d = nextScaleStep({ step: this.scaleStep, steps: SCALE_STEPS.length, now, interval, continuous, motionAt: this.motionAt, changedAt: this.scaleChangedAt, frames: this.frameCount, slow: this.slowFrames });
+        this.motionAt = d.motionAt; this.frameCount = d.frames; this.slowFrames = d.slow;
+        if (d.step === this.scaleStep) return;
+        this.scaleChangedAt = now;
+        this.applyScale(d.step);
     }
     private applyScale(step: number): void {
         this.scaleStep = step; this.syncResolution();
