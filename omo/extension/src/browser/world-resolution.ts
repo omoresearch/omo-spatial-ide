@@ -20,3 +20,25 @@ export function resolutionPlan(base: number, scale: number, min: number, postCha
     const scaled = Math.max(Math.min(base, min), base * scale);
     return { canvas: postChain ? base : scaled, chain: scaled };
 }
+
+/** The two sizable things syncResolution touches (WebGLRenderer and SkylineFx shapes). */
+export interface ResolutionCanvas { getPixelRatio(): number; setPixelRatio(r: number): void; setSize(w: number, h: number): void }
+export interface ResolutionChain { setSize(ratio: number): boolean }
+
+/**
+ * Bring the canvas and the post chain to `plan`. The canvas drawing buffer is reallocated only when its own ratio
+ * changes; the chain resizes itself only when its size key changes. Returns whether anything was resized.
+ */
+export function applyResolution(canvas: ResolutionCanvas, chain: ResolutionChain | undefined, plan: ResolutionPlan, w: number, h: number): boolean {
+    let changed = false;
+    if (plan.canvas !== canvas.getPixelRatio()) { canvas.setPixelRatio(plan.canvas); canvas.setSize(w, h); changed = true; }
+    if (chain?.setSize(plan.chain)) changed = true;
+    return changed;
+}
+
+/** Remembers the last size key so a repeated resize request reallocates nothing. */
+export class SizeKey {
+    private last = '';
+    /** True when (w, h, ratio) differs from the last call (and records it). */
+    changed(w: number, h: number, ratio: number): boolean { const k = `${w}x${h}@${ratio}`; if (k === this.last) return false; this.last = k; return true; }
+}

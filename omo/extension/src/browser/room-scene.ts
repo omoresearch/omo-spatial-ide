@@ -40,7 +40,7 @@ import { OfficeKitLoader } from './world-scene-office-baked'; // office-proof
 import { HallKitLoader, type HallLook } from './world-scene-hall-baked'; // look-dev; style pass
 import { readWorldLook, type WorldLookId } from './world-look-choice'; // look3: Settings > World look
 import { freeHallLook, freeHallEnv } from './world-scene-hall-baked'; // look3 review: free a dropped look's GPU memory
-import { resolutionPlan } from './world-resolution';
+import { resolutionPlan, applyResolution } from './world-resolution';
 import { qualityTier, QualitySettings } from './world-quality'; // look-dev
 import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGroupPlaces, kitArrival, styleKit } from '../common/world-style-kits'; // sky:merge M1; arrange-kit-furniture
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
@@ -1803,7 +1803,7 @@ export class RoomScene {
     private viewInset = 0; /** Public camera API: keep the overview centred in the area left of a right-side panel (px; 0 = full view). */ setViewInset(px: number): void { const v = Math.max(0, Math.round(px)); if (v !== this.viewInset) { this.viewInset = v; this.positionCamera(); } } private applyViewInset(): void { const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return; const vis = this.navigation === 'overview' && this.viewInset > 0 && this.viewInset < w * 0.7 ? w - this.viewInset : w; if (vis < w) this.camera.setViewOffset(vis, h, 0, 0, w, h); else this.camera.clearViewOffset(); this.camera.aspect = vis / h; this.camera.updateProjectionMatrix(); this.lastView[0] = NaN; } // world-ui
     private resize():void {
         const w=this.host.clientWidth,h=this.host.clientHeight;if(!w||!h)return;
-        this.renderer.setSize(w,h);this.skyFx?.setSize(this.pixelRatio());/* sky:render; autores: the chain keeps the scaled ratio */this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.lastView[0]=NaN;this.positionCamera();
+        this.renderer.setSize(w,h);this.syncResolution();/* sky:render; autores: canvas + chain follow the plan (DPR may have changed with the resize) */this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.lastView[0]=NaN;this.positionCamera();
     }
     /** Device pixel ratio for the drawing buffer: capped, then scaled by the dynamic-resolution step. */
     private pixelRatio(): number { return this.resolution().chain; }
@@ -1844,10 +1844,7 @@ export class RoomScene {
      */
     private syncResolution(): void {
         if (!this.renderer) return;
-        const plan = this.resolution(); let changed = false;
-        if (plan.canvas !== this.renderer.getPixelRatio()) { this.renderer.setPixelRatio(plan.canvas); this.renderer.setSize(this.host.clientWidth, this.host.clientHeight); changed = true; }
-        if (this.skyFx?.setSize(plan.chain)) changed = true; /* sky:render */
-        if (changed) this.lastView[0] = NaN;
+        if (applyResolution(this.renderer, this.skyFx, this.resolution(), this.host.clientWidth, this.host.clientHeight)) this.lastView[0] = NaN; /* sky:render */
     }
     /**
      * The only animation loop. Each tick advances the walker, the view smoothing and any ambient modules

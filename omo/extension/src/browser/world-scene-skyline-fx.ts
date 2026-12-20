@@ -12,6 +12,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { SizeKey } from './world-resolution';
 
 /** beauty r3 (1) — AO reach (metres, world space) and strength. */
 export const AO = { radius: 0.55, blend: 0.95 } as const;
@@ -74,16 +75,15 @@ export class SkylineFx {
         (scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 0.35;
         this.setSize();
     }
-    private sized = '';
+    private readonly sized = new SizeKey();
     /**
      * Size the chain's targets: CSS size of the canvas x `ratio` (default: the canvas's own ratio). autores: the
      * dynamic-resolution step scales only these targets; the last pass stretches them over the full-size canvas.
      * Returns whether anything changed (an unchanged call reallocates nothing).
      */
     setSize(ratio = this.renderer.getPixelRatio()): boolean {
-        const el = this.renderer.domElement, w = el.clientWidth || el.width, h = el.clientHeight || el.height, key = `${w}x${h}@${ratio}`;
-        if (key === this.sized) return false;
-        this.sized = key;
+        const el = this.renderer.domElement, w = el.clientWidth || el.width, h = el.clientHeight || el.height;
+        if (!this.sized.changed(w, h, ratio)) return false;
         this.composer.setPixelRatio(ratio);
         this.composer.setSize(w, h);
         return true;
