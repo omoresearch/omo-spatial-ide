@@ -74,10 +74,19 @@ export class SkylineFx {
         (scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 0.35;
         this.setSize();
     }
-    setSize(): void {
-        const el = this.renderer.domElement;
-        this.composer.setPixelRatio(this.renderer.getPixelRatio());
-        this.composer.setSize(el.clientWidth || el.width, el.clientHeight || el.height);
+    private sized = '';
+    /**
+     * Size the chain's targets: CSS size of the canvas x `ratio` (default: the canvas's own ratio). autores: the
+     * dynamic-resolution step scales only these targets; the last pass stretches them over the full-size canvas.
+     * Returns whether anything changed (an unchanged call reallocates nothing).
+     */
+    setSize(ratio = this.renderer.getPixelRatio()): boolean {
+        const el = this.renderer.domElement, w = el.clientWidth || el.width, h = el.clientHeight || el.height, key = `${w}x${h}@${ratio}`;
+        if (key === this.sized) return false;
+        this.sized = key;
+        this.composer.setPixelRatio(ratio);
+        this.composer.setSize(w, h);
+        return true;
     }
     render(): void { this.composer.render(); }
     /** style pass — a hall look's colour grade (undefined = off, the look2 path is unchanged). */
