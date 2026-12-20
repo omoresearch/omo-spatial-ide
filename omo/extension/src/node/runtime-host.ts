@@ -69,15 +69,22 @@ export class RuntimeHost {
     }
 
     protected async spawnHost(): Promise<void> {
-        const { python, tmux, hostScript, dataDir, tmuxSocket } = this.locations;
-        if (!python || !tmux) {
-            throw new RuntimeHostError(!tmux ? 'tmux is not available' : 'python3 is not available');
-        }
         const wait = 1000 - (Date.now() - this.lastStart);
         if (wait > 0) {
             await new Promise(r => setTimeout(r, wait));     // back-off between restarts
         }
         this.lastStart = Date.now();
+        const child = this.launchChild();
+        this.child = child;
+        await this.awaitReady(child);
+    }
+
+    /** Start the host process (local python3). remote-desk: RemoteRuntimeHost starts the same host through ssh. */
+    protected launchChild(): cp.ChildProcessWithoutNullStreams {
+        const { python, tmux, hostScript, dataDir, tmuxSocket } = this.locations;
+        if (!python || !tmux) {
+            throw new RuntimeHostError(!tmux ? 'tmux is not available' : 'python3 is not available');
+        }
         fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
         const env: NodeJS.ProcessEnv = {
             ...sanitizedEnv(this.env),
@@ -104,8 +111,11 @@ export class RuntimeHost {
         if (this.env.OMO_SPATIAL_REMEMBER_EVERY) {
             env.OMO_SPATIAL_REMEMBER_EVERY = this.env.OMO_SPATIAL_REMEMBER_EVERY;
         }
-        const child = cp.spawn(python, ['-I', '-B', '-u', hostScript], { env, cwd: dataDir, stdio: ['pipe', 'pipe', 'pipe'] });
-        this.child = child;
+        return cp.spawn(python, ['-I', '-B', '-u', hostScript], { env, cwd: dataDir, stdio: ['pipe', 'pipe', 'pipe'] });
+    }
+
+    /** Wire the JSON-lines pipe and wait for the host's ready line (id 0). Same for a local or a remote host. */
+    protected awaitReady(child: cp.ChildProcessWithoutNullStreams): Promise<void> {
         const errTail: string[] = [];
         child.stderr.on('data', (chunk: Buffer) => {
             errTail.push(chunk.toString('utf8'));
@@ -113,7 +123,7 @@ export class RuntimeHost {
                 errTail.shift();
             }
         });
-        await new Promise<void>((resolve, reject) => {
+        return new Promise<void>((resolve, reject) => {
             let started = false;
             readline.createInterface({ input: child.stdout }).on('line', line => {
                 let msg: { id?: number; ok?: boolean; result?: unknown; error?: string };
