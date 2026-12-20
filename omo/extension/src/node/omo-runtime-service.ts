@@ -8,6 +8,7 @@ import {
 import { RuntimeLocations } from './runtime-discovery';
 import { RuntimeHost } from './runtime-host';
 import { assertHermesProfileTurnLeaseFree } from './hermes-profile-lease';
+import { DeskMachine, DeskRouter, probeMachine, ProbeResult, RemoteDeskError, runtimeHash } from './remote-desk';
 
 const AGENT_KINDS: readonly AgentKind[] = ['shell', 'hermes', 'claude', 'codex', 'dsh']; // w2:agents
 const INSTALL_TMUX = 'Install tmux (for example: sudo apt install tmux, or brew install tmux) or set OMO_SPATIAL_TMUX to a tmux binary.';
@@ -60,12 +61,28 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
     protected readonly host: RuntimeHost;
     protected readonly views = new Set<string>();
 
-    constructor(host: RuntimeHost) {
+    /** ssh-desks: which host serves which desk. Without a router every desk is local (as before). */
+    protected readonly router?: DeskRouter;
+
+    constructor(host: RuntimeHost, router?: DeskRouter) {
         this.host = host;
         this.locations = host.locations;
+        this.router = router;
     }
 
-    async status(): Promise<HostStatus> {
+    /** ssh-desks: the host that owns this workspace / view (local unless a remote desk opened it). */
+    protected ws(workspaceId: unknown): RuntimeHost { return this.router ? this.router.forWorkspace(workspaceId) : this.host; }
+    protected vw(viewId: unknown): RuntimeHost { return this.router ? this.router.forView(viewId) : this.host; }
+    protected remember<T extends { id?: string }>(host: RuntimeHost, workspace: T): T { this.router?.rememberWorkspace(workspace?.id, host); return workspace; }
+
+    async status(input?: { workspaceId?: string }): Promise<HostStatus> {
+        // ssh-desks: the status of the machine that runs this desk (agents and profiles THERE).
+        const owner = input?.workspaceId ? this.ws(input.workspaceId) : this.host;
+        if (owner !== this.host) {
+            try { return await owner.request<HostStatus>('status'); } catch (err) {
+                return { available: false, tmux: true, python: true, profiles: [], agents: [], detail: `remote desk unavailable: ${(err as Error).message}` };
+            }
+        }
         const { tmux, python } = this.locations;
         if (!tmux || !python) {
             const missing = !tmux ? INSTALL_TMUX : INSTALL_PYTHON;
@@ -100,22 +117,82 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         const projectDir = projectDirectory(projectUri);
         const name = typeof input.name === 'string' ? input.name.slice(0, 80) : '';
         const profile = typeof input.profile === 'string' ? input.profile.slice(0, 64) : '';
-        return this.host.request('open', { stationId, projectUri, projectDir, name, profile });
+        const machine = this.router?.store.deskMachine(stationId);
+        if (this.router && machine) {
+            // ssh-desks: this desk runs on another machine. Any failure says why in one line and falls back to local.
+            // A machine that just failed answers at once from its cooldown (15 s), so a down machine never stalls a click.
+            const remote = this.router.remoteFor(machine);
+            let reason: string;
+            try {
+                await remote.start();
+                const home = remote.remoteHome || '/';
+                // The project URI stays the desk's key; the shells start in the remote home folder.
+                // A profile chosen from THIS computer's list is not sent: the remote machine uses its own default.
+                const ws = await remote.request<SessionWorkspace>('open', { stationId, projectUri, projectDir: home, name, profile: '' });
+                return { ...this.remember(remote, ws), machine: { id: machine.id, label: machine.label, remote: true } };
+            } catch (err) {
+                reason = err instanceof RemoteDeskError ? err.probe.message : `The desk on ${machine.label} could not start: ${(err as Error).message}`;
+            }
+            const ws = await this.host.request<SessionWorkspace>('open', { stationId, projectUri, projectDir, name, profile });
+            return { ...this.remember(this.host, ws), machine: { id: machine.id, label: machine.label, remote: false, fallback: true, notice: `${reason} This desk runs on this computer for now.` } };
+        }
+        return this.remember(this.host, await this.host.request<SessionWorkspace>('open', { stationId, projectUri, projectDir, name, profile }));
+    }
+
+    // --- ssh-desks: saved machines, the connection test and the desk -> machine choice ---
+    async listMachines(): Promise<{ machines: DeskMachine[]; desks: Record<string, string> }> {
+        return this.router ? this.router.store.read() : { machines: [], desks: {} };
+    }
+
+    async saveMachine(input: { id?: string; label?: string; target: string }): Promise<DeskMachine> {
+        if (!this.router) throw new Error('machines are not available here');
+        const before = input?.id ? this.router.store.get(input.id) : undefined;
+        const m = this.router.store.save({ id: input?.id, label: input?.label, target: input?.target });
+        if (before && before.target !== m.target) this.router.retire(m.id, `${before.label} was changed to ${m.target}. Click the desk to connect again.`);
+        else if (before && before.label !== m.label) this.router.rename(m.id, m.label);
+        this.router.clearFailure(m.id);
+        return m;
+    }
+
+    async removeMachine(id: string): Promise<void> {
+        if (!this.router) return;
+        const m = this.router.store.get(requireString(id, 'id', 40));
+        this.router.store.remove(id);
+        if (m) this.router.retire(m.id, `${m.label} was removed from your machines. Click the desk to open it on this computer.`);
+    }
+
+    async testMachine(input: { label?: string; target: string }): Promise<ProbeResult> {
+        const runtimeDir = this.router?.runtimeDir ?? path.dirname(this.locations.hostScript);
+        const target = String(input?.target ?? '');
+        const { result } = await probeMachine({ label: typeof input?.label === 'string' ? input.label.slice(0, 40) : '', target },
+            runtimeHash(runtimeDir), this.router?.sshEnvironment ?? process.env);
+        // A passing test means the person fixed it: saved machines with this target try again on the next click.
+        if (result.ok && this.router) for (const m of this.router.store.list()) if (m.target === target.trim()) this.router.clearFailure(m.id);
+        return result;
+    }
+
+    async setDeskMachine(input: { stationId: string; machineId: string }): Promise<void> {
+        if (!this.router) throw new Error('machines are not available here');
+        const machineId = typeof input?.machineId === 'string' ? input.machineId : '';
+        this.router.store.setDesk(requireString(input?.stationId, 'stationId', 128), machineId);
+        if (machineId) this.router.clearFailure(machineId);
     }
 
     async getWorkspace(workspaceId: string): Promise<SessionWorkspace> {
-        return this.host.request('get', { workspaceId: requireString(workspaceId, 'workspaceId', 64) });
+        return this.ws(workspaceId).request('get', { workspaceId: requireString(workspaceId, 'workspaceId', 64) });
     }
 
     private async workspaceForAgent(workspaceId: string, tabId?: string): Promise<{ workspace: SessionWorkspace; profile: string; kind?: AgentKind }> {
-        const workspace = await this.host.request<SessionWorkspace>('get', { workspaceId });
+        const workspace = await this.ws(workspaceId).request<SessionWorkspace>('get', { workspaceId });
         const tab = tabId ? workspace.tabs.find(item => item.id === tabId) : undefined;
         if (tabId && !tab) throw new Error('no such tab');
         // A tab launches with its captured profile; only a new tab uses the workspace default.
         return { workspace, profile: tab?.profile || workspace.profile || 'default', kind: tab?.kind };
     }
 
-    private assertHermesLeaseFree(profile: string): void {
+    private assertHermesLeaseFree(profile: string, workspaceId?: string): void {
+        // ssh-desks: a remote desk's Hermes profiles live on that machine; its guarded launcher checks the lease there.
+        if (this.router && workspaceId && this.router.isRemote(this.router.forWorkspace(workspaceId))) return;
         // The host receives the same OMO_SPATIAL_HERMES_ROOT and uses it for
         // Hermes tabs. This read is local, read-only and never touches auth data.
         assertHermesProfileTurnLeaseFree(profile, this.host.hermesLeaseEnvironment ?? process.env);
@@ -129,9 +206,9 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         if (input.kind === 'hermes') {
             if (input.confirmedStart !== true) throw new Error('starting hermes needs an explicit confirmed start');
             const current = await this.workspaceForAgent(workspaceId);
-            this.assertHermesLeaseFree(typeof input.profile === 'string' && input.profile ? input.profile : current.profile);
+            this.assertHermesLeaseFree(typeof input.profile === 'string' && input.profile ? input.profile : current.profile, workspaceId);
         }
-        return this.host.request('tab_new', {
+        return this.ws(workspaceId).request('tab_new', {
             workspaceId, kind: input.kind,
             name: typeof input.name === 'string' ? input.name.slice(0, 80) : '',
             // Omit an unchosen profile so the host captures the workspace profile at
@@ -142,14 +219,14 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
     }
 
     async renameTab(input: { workspaceId: string; tabId: string; name: string }): Promise<SessionWorkspace> {
-        return this.host.request('tab_rename', {
+        return this.ws(input?.workspaceId).request('tab_rename', {
             workspaceId: requireString(input?.workspaceId, 'workspaceId', 64), tabId: requireString(input.tabId, 'tabId', 64),
             name: requireString(input.name, 'name', 80)
         });
     }
 
     async closeTab(input: { workspaceId: string; tabId: string; confirmedClose: boolean }): Promise<SessionWorkspace> {
-        return this.host.request('tab_close', {
+        return this.ws(input?.workspaceId).request('tab_close', {
             workspaceId: requireString(input?.workspaceId, 'workspaceId', 64), tabId: requireString(input.tabId, 'tabId', 64),
             confirmedClose: input.confirmedClose === true
         });
@@ -160,31 +237,33 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         const tabId = requireString(input.tabId, 'tabId', 64);
         if (input.confirmedStart !== true) throw new Error('reviving a tab starts it again; confirm the start first');
         const current = await this.workspaceForAgent(workspaceId, tabId);
-        if (current.kind === 'hermes') this.assertHermesLeaseFree(current.profile);
-        return this.host.request('tab_revive', {
+        if (current.kind === 'hermes') this.assertHermesLeaseFree(current.profile, workspaceId);
+        return this.ws(workspaceId).request('tab_revive', {
             workspaceId, tabId,
             confirmedStart: true
         });
     }
 
     async rerunTab(input: { workspaceId: string; tabId: string }): Promise<SessionWorkspace> {
-        return this.host.request('tab_rerun', {
+        return this.ws(input?.workspaceId).request('tab_rerun', {
             workspaceId: requireString(input?.workspaceId, 'workspaceId', 64), tabId: requireString(input.tabId, 'tabId', 64)
         });
     }
 
     async attach(input: { workspaceId: string; tabId: string; cols: number; rows: number; stationId?: string }): Promise<{ viewId: string; stationId?: string; tabId: string }> {
         const stationId = input?.stationId === undefined ? undefined : requireString(input.stationId, 'stationId', 128);
-        const result = await this.host.request<{ viewId: string; stationId?: string; tabId: string }>('attach', {
+        const owner = this.ws(input?.workspaceId);
+        const result = await owner.request<{ viewId: string; stationId?: string; tabId: string }>('attach', {
             workspaceId: requireString(input?.workspaceId, 'workspaceId', 64), tabId: requireString(input.tabId, 'tabId', 64),
             cols: requireSize(input.cols, 'cols'), rows: requireSize(input.rows, 'rows'), ...(stationId === undefined ? {} : { stationId })
         });
         this.views.add(result.viewId);
+        this.router?.rememberView(result.viewId, owner);
         return result;
     }
 
     async takeClipboardNotification(input: { viewId: string }): Promise<RuntimeClipboardNotification | undefined> {
-        const result = await this.host.request<RuntimeClipboardNotification | null>('clipboard_pending', {
+        const result = await this.vw(input?.viewId).request<RuntimeClipboardNotification | null>('clipboard_pending', {
             viewId: requireString(input?.viewId, 'viewId', 64)
         });
         return result || undefined;
@@ -193,9 +272,10 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
     async poll(input: { viewId: string; afterSequence: number }): Promise<RuntimePoll> {
         const after = typeof input?.afterSequence === 'number' && Number.isFinite(input.afterSequence) ? input.afterSequence : 0;
         try {
-            const result = await this.host.request<RuntimePoll>('poll', { viewId: requireString(input?.viewId, 'viewId', 64), afterSequence: after, waitMs: 250 });
+            const result = await this.vw(input?.viewId).request<RuntimePoll>('poll', { viewId: requireString(input?.viewId, 'viewId', 64), afterSequence: after, waitMs: 250 });
             if (result.state === 'detached') {
                 this.views.delete(input.viewId);
+                this.router?.forgetView(input.viewId);
             }
             return result;
         } catch (err) {
@@ -207,31 +287,36 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         if (typeof input?.data !== 'string') {
             throw new Error('data must be a string');
         }
-        await this.host.request('input', { viewId: requireString(input.viewId, 'viewId', 64), data: input.data });
+        await this.vw(input.viewId).request('input', { viewId: requireString(input.viewId, 'viewId', 64), data: input.data });
     }
 
     async resize(input: { viewId: string; cols: number; rows: number }): Promise<void> {
-        await this.host.request('resize', {
+        await this.vw(input?.viewId).request('resize', {
             viewId: requireString(input?.viewId, 'viewId', 64), cols: requireSize(input.cols, 'cols'), rows: requireSize(input.rows, 'rows')
         });
     }
 
     async detach(viewId: string): Promise<void> {
         this.views.delete(viewId);
-        await this.host.request('detach', { viewId: requireString(viewId, 'viewId', 64) });
+        const owner = this.vw(viewId);
+        this.router?.forgetView(viewId);
+        if (this.router?.idle(owner)) return;      // a disconnected remote has no view left to detach: never reconnect for it
+        await owner.request('detach', { viewId: requireString(viewId, 'viewId', 64) });
     }
 
     // --- advanced parity: thin validated forwards to the host (the bridge enforces limits) ---
     async listWorkspaces(): Promise<WorkspaceSummary[]> {
-        return this.host.request('ws_list');
+        const local = await this.host.request<WorkspaceSummary[]>('ws_list');
+        local.forEach(w => this.router?.rememberWorkspace(w.id, this.host));
+        return local;
     }
 
     async renameWorkspace(input: { workspaceId: string; name: string }): Promise<SessionWorkspace> {
-        return this.host.request('ws_rename', { workspaceId: requireString(input?.workspaceId, 'workspaceId', 64), name: requireString(input.name, 'name', 80) });
+        return this.ws(input?.workspaceId).request('ws_rename', { workspaceId: requireString(input?.workspaceId, 'workspaceId', 64), name: requireString(input.name, 'name', 80) });
     }
 
     async deleteWorkspace(input: { workspaceId: string; confirmedDelete: boolean; confirmedBusy?: boolean }): Promise<{ deleted: boolean; detail: string }> {
-        return this.host.request('ws_delete', {
+        return this.ws(input?.workspaceId).request('ws_delete', {
             workspaceId: requireString(input?.workspaceId, 'workspaceId', 64),
             confirmedDelete: input.confirmedDelete === true, confirmedBusy: input.confirmedBusy === true
         });
@@ -240,19 +325,19 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
     async bindStation(input: { stationId: string; projectUri: string; workspaceId: string }): Promise<SessionWorkspace> {
         const stationId = requireString(input?.stationId, 'stationId', 128);
         const projectUri = requireString(input.projectUri, 'projectUri', 4096);
-        return this.host.request('station_bind', {
+        return this.ws(input.workspaceId).request('station_bind', {
             stationId, projectUri, projectDir: projectDirectory(projectUri), workspaceId: requireString(input.workspaceId, 'workspaceId', 64)
         });
     }
 
     async setWorkspaceProfile(input: { workspaceId: string; profile: string }): Promise<SessionWorkspace> {
-        return this.host.request('ws_profile', {
+        return this.ws(input?.workspaceId).request('ws_profile', {
             workspaceId: requireString(input?.workspaceId, 'workspaceId', 64), profile: typeof input.profile === 'string' ? input.profile.slice(0, 64) : ''
         });
     }
 
     async setKeepAwake(input: { workspaceId: string; on: boolean }): Promise<SessionWorkspace> {
-        return this.host.request('ws_keep_awake', { workspaceId: requireString(input?.workspaceId, 'workspaceId', 64), on: input.on === true });
+        return this.ws(input?.workspaceId).request('ws_keep_awake', { workspaceId: requireString(input?.workspaceId, 'workspaceId', 64), on: input.on === true });
     }
 
     async resumeAgent(input: { workspaceId: string; tabId: string; confirmedStart: boolean }): Promise<ResumeResult> {
@@ -260,19 +345,19 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         const tabId = requireString(input.tabId, 'tabId', 64);
         if (input.confirmedStart !== true) throw new Error('resuming an agent starts it; confirm the start first');
         const current = await this.workspaceForAgent(workspaceId, tabId);
-        if (current.kind === 'hermes') this.assertHermesLeaseFree(current.profile);
-        return this.host.request('agent_resume', {
+        if (current.kind === 'hermes') this.assertHermesLeaseFree(current.profile, workspaceId);
+        return this.ws(workspaceId).request('agent_resume', {
             workspaceId, tabId,
             confirmedStart: true
         });
     }
 
     async scroll(input: { viewId: string; lines: number }): Promise<ViewModes> {
-        return this.host.request('scroll', { viewId: requireString(input?.viewId, 'viewId', 64), lines: requireSize(input.lines, 'lines') });
+        return this.vw(input?.viewId).request('scroll', { viewId: requireString(input?.viewId, 'viewId', 64), lines: requireSize(input.lines, 'lines') });
     }
 
     async wheel(input: { viewId: string; notches: number; x?: number; y?: number }): Promise<ViewModes> {
-        return this.host.request('wheel', {
+        return this.vw(input?.viewId).request('wheel', {
             viewId: requireString(input?.viewId, 'viewId', 64), notches: requireSize(input.notches, 'notches'),
             x: typeof input.x === 'number' && Number.isFinite(input.x) ? Math.round(input.x) : 0,
             y: typeof input.y === 'number' && Number.isFinite(input.y) ? Math.round(input.y) : 0
@@ -283,14 +368,14 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         if (typeof input?.query !== 'string') {
             throw new Error('query must be a string');
         }
-        return this.host.request('find', {
+        return this.vw(input.viewId).request('find', {
             viewId: requireString(input.viewId, 'viewId', 64), query: input.query.slice(0, 200),
             step: typeof input.step === 'number' && Number.isFinite(input.step) ? Math.sign(input.step) : 0
         });
     }
 
     async copyText(input: { viewId: string; x1: number; y1: number; x2: number; y2: number; unit?: 'char' | 'word' | 'line' }): Promise<CopyResult> {
-        return this.host.request('copy', {
+        return this.vw(input?.viewId).request('copy', {
             viewId: requireString(input?.viewId, 'viewId', 64),
             x1: requireSize(input.x1, 'x1'), y1: requireSize(input.y1, 'y1'), x2: requireSize(input.x2, 'x2'), y2: requireSize(input.y2, 'y2'),
             unit: input.unit === 'word' || input.unit === 'line' ? input.unit : 'char'
@@ -298,7 +383,7 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
     }
 
     async clearHistory(input: { viewId: string; confirmedClear: boolean }): Promise<ViewModes> {
-        return this.host.request('clear_history', { viewId: requireString(input?.viewId, 'viewId', 64), confirmedClear: input.confirmedClear === true });
+        return this.vw(input?.viewId).request('clear_history', { viewId: requireString(input?.viewId, 'viewId', 64), confirmedClear: input.confirmedClear === true });
     }
 
     async paste(input: { viewId: string; text: string }): Promise<PasteResult> {
@@ -308,14 +393,14 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         if (Buffer.byteLength(input.text, 'utf8') > PASTE_MAX_BYTES) {
             throw new Error(`paste too large (the limit is ${PASTE_MAX_BYTES / 1024} KiB)`);
         }
-        return this.host.request('paste', { viewId: requireString(input.viewId, 'viewId', 64), text: input.text });
+        return this.vw(input.viewId).request('paste', { viewId: requireString(input.viewId, 'viewId', 64), text: input.text });
     }
 
     /** Detach this connection's views only; the tabs keep running. */
     async detachAll(): Promise<void> {
         const ids = [...this.views];
         this.views.clear();
-        await Promise.all(ids.map(id => this.host.request('detach', { viewId: id }).catch(() => undefined)));
+        await Promise.all(ids.map(id => { const owner = this.vw(id); this.router?.forgetView(id); return this.router?.idle(owner) ? undefined : owner.request('detach', { viewId: id }).catch(() => undefined); }));
     }
 
     dispose(): void {

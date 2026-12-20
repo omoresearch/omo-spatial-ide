@@ -7,6 +7,7 @@ import { OmoRuntimeServiceImpl } from './omo-runtime-service';
 import * as path from 'node:path';
 import { discoverRuntime } from './runtime-discovery';
 import { RuntimeHost } from './runtime-host';
+import { DeskMachineStore, DeskRouter } from './remote-desk';
 import { OMO_WEB_PATH } from '../common/web-runtime-protocol';
 import { WebRuntimeService } from './web-runtime-service';
 import { webConnection } from './web-connection';
@@ -41,6 +42,7 @@ import { OMO_HOME_PATH } from '../common/home-protocol'; // ide-home
 import { HomeBackend, homeConnection } from './home-service'; // ide-home
 
 export const OmoRuntimeHost = Symbol('OmoRuntimeHost');
+export const OmoDeskRouter = Symbol('OmoDeskRouter');
 export const OmoManagedWeb = Symbol('OmoManagedWeb');
 const OmoRoomPresence = Symbol('OmoRoomPresence');
 const OmoTaskWorkspaceBackend = Symbol('OmoTaskWorkspaceBackend');
@@ -63,13 +65,20 @@ export class OmoRuntimeLifecycle implements BackendApplicationContribution {
     @inject(OmoRuntimeHost) protected readonly host!: RuntimeHost;
     @inject(OmoManagedWeb) protected readonly web!: WebRuntimeService;
 
+    @inject(OmoDeskRouter) protected readonly router!: DeskRouter;
+
     async onStop(): Promise<void> {
-        try { await this.web.closeAll(); } finally { await this.host.stop(); }
+        try { await this.web.closeAll(); } finally { await Promise.all([this.host.stop(), this.router.stopAll()]); }
     }
 }
 
 export default new ContainerModule(bind => {
     bind(OmoRuntimeHost).toDynamicValue(() => new RuntimeHost(discoverRuntime(process.env), process.env)).inSingletonScope();
+    // ssh-desks: saved machines (no secrets) next to the runtime data; remote hosts start on first use.
+    bind(OmoDeskRouter).toDynamicValue(ctx => {
+        const host = ctx.container.get<RuntimeHost>(OmoRuntimeHost);
+        return new DeskRouter(host, new DeskMachineStore(path.join(host.locations.dataDir, 'machines.json')), path.dirname(host.locations.hostScript), process.env);
+    }).inSingletonScope();
     bind(OmoManagedWeb).toDynamicValue(() => new WebRuntimeService()).inSingletonScope();
     bind(OmoRoomPresence).toDynamicValue(() => new RoomPresence()).inSingletonScope();
     bind(OmoTaskWorkspaceBackend).toDynamicValue(ctx => new TaskWorkspaceBackend(ctx.container.get<RuntimeHost>(OmoRuntimeHost))).inSingletonScope();
@@ -152,7 +161,7 @@ export default new ContainerModule(bind => {
         // One service per frontend connection, all sharing the one supervised host. When the
         // connection closes its views are detached; shells and agents keep running.
         return new RpcConnectionHandler<object>(OMO_RUNTIME_PATH, proxy => {
-            const service: OmoRuntimeService = new OmoRuntimeServiceImpl(host);
+            const service: OmoRuntimeService = new OmoRuntimeServiceImpl(host, ctx.container.get<DeskRouter>(OmoDeskRouter));
             proxy.onDidCloseConnection(() => (service as OmoRuntimeServiceImpl).dispose());
             return service;
         });

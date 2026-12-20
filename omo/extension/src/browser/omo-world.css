@@ -571,3 +571,23 @@
 @container omo-stage (max-width: 1499px) {
     .omo-presence-bar small { font-size: 0; overflow: hidden; } /* t3:polish2: the later base rule re-set 11px, so the chip showed clipped text */
 }
+
+/* ssh-desks: where this desk runs. One label column, 28 px controls, Save is the primary action. */
+.omo-machine { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 8px 12px; border-top: 1px solid var(--omo-line, #ffffff14); padding-top: 10px; max-width: 760px; }
+.omo-machine-label { color: var(--omo-text-3); letter-spacing: var(--omo-tracking-caps); font-size: var(--omo-fs-2xs); font-weight: 600; text-transform: uppercase; }
+.omo-machine-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.omo-machine-field { height: 28px; box-sizing: border-box; padding: 0 8px; border-radius: 6px; border: 1px solid var(--omo-line, #ffffff1a); background: var(--omo-field, #17232c); color: var(--omo-text-1, #e6eeec); font-size: var(--omo-fs-xs); min-width: 0; }
+select.omo-machine-field { min-width: 220px; }
+.omo-machine-field.is-target { flex: 1 1 220px; }
+.omo-machine-field.is-name { flex: 0 1 150px; }
+.omo-console-strip .omo-machine-btn { height: 28px; min-height: 28px; box-sizing: border-box; padding: 0 12px; border-radius: 6px; font-size: var(--omo-fs-xs); white-space: nowrap; border: 1px solid var(--omo-line-strong, #ffffff2e); background: transparent; color: var(--omo-text-1, #e6eeec); }
+.omo-console-strip .omo-machine-btn.is-primary { background: var(--omo-accent); color: var(--omo-accent-ink); font-weight: 650; border-color: transparent; }
+.omo-console-strip .omo-machine-btn.is-primary:not(:disabled):hover { background: var(--omo-accent-strong); }
+.omo-machine-result { grid-column: 2; max-width: 70ch; display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 10px; border-radius: 6px; font-size: var(--omo-fs-xs); line-height: 1.45; }
+.omo-machine-result .omo-icon { flex: none; margin-top: 1px; }
+.omo-machine-result.is-ok { color: var(--omo-ok); background: color-mix(in srgb, var(--omo-ok) 10%, transparent); }
+.omo-machine-result.is-bad { color: var(--omo-danger); background: color-mix(in srgb, var(--omo-danger) 10%, transparent); }
+.omo-machine-note { grid-column: 2; margin: 0; max-width: 70ch; color: var(--omo-text-3); font-size: var(--omo-fs-2xs); line-height: 1.5; }
+.omo-machine-result b { font-weight: 650; display: block; }
+.omo-machine-result small { display: block; color: var(--omo-text-2, #b9c6c3); font-size: var(--omo-fs-2xs); }
+.omo-machine-note { font-size: var(--omo-fs-xs); color: var(--omo-text-2, #b9c6c3); }
