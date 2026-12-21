@@ -1,0 +1,116 @@
+/*
+ * glass (Kaviru, 21 Dec 2026, option 3) — frosted glass ONLY on floating UI.
+ *
+ *   Glass:  ⌘K palette, the top bar, menus and dropdowns (Omo selects, the terminal menu, Theia menus and quick pick),
+ *           toasts and the notices list, the desk switcher, the settings sheet.
+ *   Solid:  editor text, terminals, git diff, every code-reading surface. This file never names them (glass-ui.test.cjs).
+ *
+ * glass-ui.ts writes <html data-omo-glass="on|off" data-omo-glass-look="C|A|B">:
+ *   on  — translucent tint of the World look on screen + backdrop blur + a soft edge light and one shadow.
+ *   off — the low quality tier, no backdrop-filter, or reduced transparency: the same parts as SOLID panels (no blur).
+ * No attribute yet (before the world draws) = the old styles, so the editor-first start is unchanged.
+ * Motion: no new animation; the existing 160 ms fades stay (calm, no bounce).
+ */
+
+/* ---------- Tint per World look ---------- */
+html[data-omo-glass] {
+    --omo-gl-bg: rgba(16, 26, 40, .42);          /* C — Bright: cool daylight glass */
+    --omo-gl-bg-solid: #121c29;
+    --omo-gl-edge: rgba(220, 236, 255, .22);
+    --omo-gl-line: rgba(255, 255, 255, .16);
+    --omo-gl-sheen: linear-gradient(180deg, rgba(255, 255, 255, .05), rgba(255, 255, 255, 0) 40%);
+    --omo-gl-blur: blur(8px) saturate(180%) brightness(.46); /* brightness = GLASS_BACKDROP_BRIGHTNESS */
+    --omo-gl-shadow: 0 0 0 1px rgba(0, 0, 0, .22), 0 22px 56px rgba(0, 0, 0, .34), 0 2px 8px rgba(0, 0, 0, .20);
+    --omo-gl-scrim: rgba(4, 7, 10, .10);
+    --omo-gl-text: #ecf1f4;
+    --omo-gl-text-2: #d3dbe0;
+    --omo-gl-text-3: #c7d0d6;
+}
+html[data-omo-glass-look="A"] {                  /* A — Warm painterly: amber glass */
+    --omo-gl-bg: rgba(34, 24, 17, .42);
+    --omo-gl-bg-solid: #21180f;
+    --omo-gl-edge: rgba(255, 222, 186, .24);
+    --omo-gl-line: rgba(255, 228, 200, .13);
+}
+html[data-omo-glass-look="B"] {                  /* B — Realistic: neutral smoke glass */
+    --omo-gl-bg: rgba(24, 25, 27, .42);
+    --omo-gl-bg-solid: #18191b;
+    --omo-gl-edge: rgba(236, 236, 232, .20);
+    --omo-gl-line: rgba(255, 255, 255, .11);
+}
+
+/* ---------- The floating parts (one material) ---------- */
+html[data-omo-glass="on"] .omo-topbar,
+html[data-omo-glass="on"] .omo-palette,
+html[data-omo-glass="on"] .omo-sheet,
+html[data-omo-glass="on"] .omo-select-list,
+html[data-omo-glass="on"] .omo-focus-menu,
+html[data-omo-glass="on"] .omo-hud-toast,
+html[data-omo-glass="on"] .omo-since,
+html[data-omo-glass="on"] .omo-hud-notice-list,
+html[data-omo-glass="on"] .omo-topbar-alert,
+html[data-omo-glass="on"] .omo-station-switch,
+html[data-omo-glass="on"] .lm-Menu,
+html[data-omo-glass="on"] .quick-input-widget,
+html[data-omo-glass="on"] .theia-notification-toasts .theia-notification-list-item {
+    background: var(--omo-gl-sheen), var(--omo-gl-bg) !important;
+    -webkit-backdrop-filter: var(--omo-gl-blur) !important; backdrop-filter: var(--omo-gl-blur) !important;
+    border-style: solid !important; border-top-width: 1px; border-right-width: 1px; border-bottom-width: 1px;
+    border-top-color: var(--omo-gl-line) !important; border-right-color: var(--omo-gl-line) !important; border-bottom-color: var(--omo-gl-line) !important;
+    box-shadow: inset 0 1px 0 var(--omo-gl-edge), var(--omo-gl-shadow) !important;
+}
+/* Solid fallback: the same parts, opaque, no blur (low tier / no backdrop-filter / reduced transparency). */
+html[data-omo-glass="off"] .omo-topbar,
+html[data-omo-glass="off"] .omo-palette,
+html[data-omo-glass="off"] .omo-sheet,
+html[data-omo-glass="off"] .omo-select-list,
+html[data-omo-glass="off"] .omo-focus-menu,
+html[data-omo-glass="off"] .omo-hud-toast,
+html[data-omo-glass="off"] .omo-since,
+html[data-omo-glass="off"] .omo-hud-notice-list,
+html[data-omo-glass="off"] .omo-topbar-alert,
+html[data-omo-glass="off"] .omo-station-switch,
+html[data-omo-glass="off"] .lm-Menu,
+html[data-omo-glass="off"] .quick-input-widget,
+html[data-omo-glass="off"] .theia-notification-toasts .theia-notification-list-item {
+    background: var(--omo-gl-bg-solid) !important;
+    -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+    border-style: solid !important; border-top-width: 1px; border-right-width: 1px; border-bottom-width: 1px;
+    border-top-color: var(--omo-gl-line) !important; border-right-color: var(--omo-gl-line) !important; border-bottom-color: var(--omo-gl-line) !important;
+}
+
+/* Every part except a toast gets the same 1 px left edge. A toast keeps its own 4 px coloured edge (kind class or the
+   person colour set inline by hud-overlay.tsx), so nothing here sets a toast's left border. */
+html[data-omo-glass] :is(.omo-topbar, .omo-palette, .omo-sheet, .omo-select-list, .omo-focus-menu, .omo-since, .omo-hud-notice-list, .omo-station-switch, .lm-Menu, .quick-input-widget, .theia-notification-toasts .theia-notification-list-item) {
+    border-left: 1px solid var(--omo-gl-line) !important;
+}
+/* The alert keeps its red edge. */
+html[data-omo-glass] .omo-topbar-alert { border-color: var(--omo-danger) !important; }
+
+/* ---------- Text on glass ----------
+   Base text colour of every glass part (zero specificity: .omo-hud-toast.is-leave etc. keep their own). */
+html:where([data-omo-glass]) :where(.omo-topbar, .omo-palette, .omo-sheet, .omo-select-list, .omo-focus-menu, .omo-hud-toast, .omo-since, .omo-hud-notice-list, .omo-topbar-alert, .omo-station-switch, .lm-Menu, .quick-input-widget) { color: var(--omo-gl-text); }
+/*
+   html:where(...) adds no specificity, so these only replace the old plain colours. A state rule (pressed desk,
+   unread bell, selected tab, hover, voice on) keeps winning, as before. */
+/* The scrim dims less, so the room reads through the palette (the reason for the glass). */
+html[data-omo-glass="on"] .omo-palette-scrim { background: var(--omo-gl-scrim); }
+html[data-omo-glass="on"] .omo-palette { border-radius: 14px; }
+html:where([data-omo-glass]) .omo-palette-search { border-bottom-color: var(--omo-gl-line); }
+html:where([data-omo-glass]) .omo-topbar kbd, html:where([data-omo-glass]) .omo-palette kbd { color: var(--omo-gl-text-2); border-color: rgba(255, 255, 255, .22); }
+html:where([data-omo-glass]) .omo-palette-item { color: var(--omo-gl-text-2); }
+html:where([data-omo-glass]) .omo-palette-item[aria-selected="true"] { background: rgba(255, 255, 255, .09); color: var(--omo-gl-text); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .06); }
+html:where([data-omo-glass]) .omo-palette-group, html:where([data-omo-glass]) .omo-palette-label small, html:where([data-omo-glass]) .omo-palette-empty { color: var(--omo-gl-text-3); }
+html:where([data-omo-glass]) .omo-topbar, html:where([data-omo-glass]) .omo-topbar button { color: var(--omo-gl-text-2); }
+html:where([data-omo-glass]) .omo-topbar-room { color: var(--omo-gl-text); }
+html:where([data-omo-glass]) .omo-topbar-views { background: rgba(0, 0, 0, .20); }
+html:where([data-omo-glass]) .omo-station-switch button { color: var(--omo-gl-text-2); }
+html:where([data-omo-glass]) .omo-select-list li.is-active { background: rgba(255, 255, 255, .09); color: var(--omo-gl-text); }
+html:where([data-omo-glass]) .lm-Menu-item.lm-mod-active { background: rgba(255, 255, 255, .09) !important; color: var(--omo-gl-text) !important; }
+/* Theia's quick pick list rows are their own surface: let the glass show through them. */
+html[data-omo-glass="on"] .quick-input-widget .monaco-list-rows,
+html[data-omo-glass="on"] .quick-input-widget .monaco-list,
+html[data-omo-glass="on"] .quick-input-widget .quick-input-header,
+html[data-omo-glass="on"] .quick-input-widget .quick-input-list { background: transparent !important; }
+
+@media (prefers-reduced-motion: reduce) { html[data-omo-glass] .omo-palette, html[data-omo-glass] .omo-sheet, html[data-omo-glass] .omo-hud-toast { animation: none; } }

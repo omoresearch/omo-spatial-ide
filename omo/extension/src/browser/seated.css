@@ -43,7 +43,7 @@ body.omo-seated #shell-tab-omo-world { display: none !important; }
  * ONE material for every panel and bar: the same tint, the same light blur. The room and the city read through it;
  * text keeps its contrast because the tint is dark and even. Code surfaces (open file, terminal, their tab rows) share ONE
  * dense tone, the terminal's own colour, so there is no box-in-a-box seam. */
-body.omo-seated { --omo-glass: rgba(16, 18, 22, 0.74); --omo-glass-dense: rgba(30, 30, 30, 0.95); /* dense = the terminal's own #1e1e1e (xterm's WebGL renderer paints it opaque) */ --omo-glass-blur: blur(3px) saturate(1.05); }
+body.omo-seated { --omo-glass: rgba(16, 18, 22, 0.74); --omo-glass-dense: rgb(30, 30, 30); /* dense = the terminal's own #1e1e1e, fully opaque (glass option 3: code surfaces are never see-through) */ --omo-glass-blur: blur(3px) saturate(1.05); }
 body.omo-seated #theia-top-panel,
 body.omo-seated #theia-statusBar,
 body.omo-seated .theia-app-sides,
@@ -67,14 +67,14 @@ body.omo-seated .xterm, body.omo-seated .xterm .xterm-viewport, body.omo-seated 
 body.omo-seated #theia-main-content-panel,
 body.omo-seated #theia-main-content-panel .lm-DockPanel,
 body.omo-seated #theia-main-content-panel .lm-TabBar-content { background: transparent !important; }
-body.omo-seated #theia-main-content-panel .lm-TabBar.theia-app-centers { background: var(--omo-glass-dense) !important; backdrop-filter: var(--omo-glass-blur); }
-body.omo-seated #theia-main-content-panel .lm-DockPanel-widget:not(.omo-world-widget) { background: var(--omo-glass-dense); backdrop-filter: var(--omo-glass-blur); }
+body.omo-seated #theia-main-content-panel .lm-TabBar.theia-app-centers { background: var(--omo-glass-dense) !important; backdrop-filter: none; }
+body.omo-seated #theia-main-content-panel .lm-DockPanel-widget:not(.omo-world-widget) { background: var(--omo-glass-dense); backdrop-filter: none; } /* glass option 3: solid */
 body.omo-seated #theia-main-content-panel .theia-editor .monaco-editor,
 body.omo-seated #theia-main-content-panel .theia-editor .monaco-editor-background,
 body.omo-seated #theia-main-content-panel .theia-editor .monaco-editor .margin,
 body.omo-seated #theia-main-content-panel .theia-editor .monaco-editor .minimap,
 body.omo-seated #theia-main-content-panel .theia-editor .monaco-editor .minimap canvas { background-color: transparent !important; }
-body.omo-seated #theia-bottom-content-panel { background: var(--omo-glass-dense) !important; }
+body.omo-seated #theia-bottom-content-panel { background: var(--omo-glass-dense) !important; backdrop-filter: none !important; } /* glass option 3: the terminal panel is solid */
 /* The activity bars and the status bar use the same glass as the side panels (no near-black slabs, no tinted bar). */
 body.omo-seated .theia-app-sides, body.omo-seated #theia-statusBar { background: var(--omo-glass) !important; }
 body.omo-seated #theia-statusBar { background: rgba(16, 18, 22, 0.9) !important; }

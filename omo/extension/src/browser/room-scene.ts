@@ -42,6 +42,7 @@ import { readWorldLook, type WorldLookId } from './world-look-choice'; // look3:
 import { freeHallLook, freeHallEnv } from './world-scene-hall-baked'; // look3 review: free a dropped look's GPU memory
 import { resolutionPlan, applyResolution, nextScaleStep } from './world-resolution';
 import { qualityTier, QualitySettings } from './world-quality'; // look-dev
+import { applyGlassUi, backdropSupported, clearGlassUi, glassPlan, prefersReducedTransparency } from './glass-ui'; // glass (Kaviru option 3)
 import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGroupPlaces, kitArrival, styleKit } from '../common/world-style-kits'; // sky:merge M1; arrange-kit-furniture
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
 import { dressingBlocks, dressRoom, roomDressing } from './world-scene-dressing'; // beauty r2 (5): set-dressed rooms
@@ -932,6 +933,7 @@ export class RoomScene {
         { const hallOn = !!(kit?.hall && shell); // look-dev: tier pixel cap + calm camera only inside the hall
             if (hallOn !== this.hallActive) { this.hallActive = hallOn; this.applyScale(this.scaleStep); this.smoother.setTimes(hallOn ? CALM_SMOOTHING : undefined); if (this.navigation === 'walk') { this.camera.fov = hallOn ? CALM_FOV : 65; this.camera.updateProjectionMatrix(); } }
             this.renderer.domElement.dataset.quality = hallOn ? this.quality().tier : ''; }
+        this.syncGlass(); // glass: tint follows the look on screen
         this.invalidate();
     }
     /** look-dev — the session's quality tier (GPU-picked, `omo.quality` overrides). */
@@ -952,6 +954,14 @@ export class RoomScene {
     /** The hall shell on screen: the wanted look when loaded, else the one already shown (never a procedural flash mid-switch). */
     private loadedShell(kit: StyleKit): { root: THREE.Group; env: THREE.Texture } | undefined {
         return this.kitShells.get(this.shellId(kit)) ?? (kit.hall && this.hallShownKey ? this.kitShells.get(this.hallShownKey) : undefined);
+    }
+    /** glass (Kaviru option 3) — floating UI (⌘K, menus, top bar, toasts, switchers) is frosted glass tinted by the World look
+     *  on screen; solid on the low tier, without backdrop-filter, or with reduced transparency. Code surfaces never change. */
+    private syncGlass(): void {
+        if (!this.renderer || this.disposed) return;
+        const shown = this.hallActive ? ((this.hallShownKey?.split('#')[1] ?? 'C') as WorldLookId) : 'C';
+        const plan = glassPlan({ look: shown, tier: this.quality().tier, backdrop: backdropSupported(), reducedTransparency: prefersReducedTransparency() });
+        if (applyGlassUi(plan)) this.setData('glassUi', `${plan.mode}:${plan.look}`);
     }
     /** look3 — pick the hall's world look (C default / A warm painterly / B realistic). Instant: no reload, no download. */
     setWorldLook(id: WorldLookId): void {
@@ -983,7 +993,7 @@ export class RoomScene {
         const id = this.shellId(kit);
         const ready = this.kitShells.get(id);
         if (ready && kit.hall && this.hallShownKey !== id) { // look3: the new look is in — free the old one off the high tier
-            const old = this.hallShownKey; this.hallShownKey = id; this.setData('worldLook', this.effectiveLook()); this.setData('gpuTextures', String(this.renderer?.info.memory.textures ?? ''));
+            const old = this.hallShownKey; this.hallShownKey = id; this.setData('worldLook', this.effectiveLook()); this.syncGlass(); this.setData('gpuTextures', String(this.renderer?.info.memory.textures ?? ''));
             // medium/low: keep only the look on screen (the old one, and any look that arrived after the pick moved on — review nit 2)
             if (old !== undefined && this.quality().tier !== 'high') for (const k of [...this.kitShells.keys()]) if (k !== id && (k === kit.id || k.startsWith(`${kit.id}#`))) this.dropLook(k);
         }
@@ -2039,6 +2049,7 @@ export class RoomScene {
     }
     resetCamera():void{if(this.navigation==='walk'){this.walker?.reset();this.invalidate();return;}cancelAnimationFrame(this.focusFrame);this.focus=undefined;this.focusWeight=0;this.state={azimuth:0.56,elevation:0.61,distance:24};this.positionCamera();this.options.onCameraChange({...this.state});}
     dispose():void{
+        if(this.renderer?.domElement.dataset.glassUi)clearGlassUi(); // glass: no world = the old overlay styles (review 4)
         this.setPeers([]);
         this.pointerView?.dispose();this.pointerView=undefined; // promise:share
         this.disposed=true;cancelAnimationFrame(this.focusFrame);for(const s of [...this.terminalSurfaces.values(),...this.linkedSurfaces.values()])s.source?.dispose();this.walker?.dispose();cancelAnimationFrame(this.frame);if(this.sharpTimer!==undefined)window.clearTimeout(this.sharpTimer);this.scheduled=false;this.observer?.disconnect();this.cleanup.forEach(fn=>fn());this.labels.forEach(label=>label.remove());
