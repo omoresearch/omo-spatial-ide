@@ -1,4 +1,4 @@
-import type { AgentKind, FindResult, HostStatus, OmoRuntimeService, RuntimeFrame, RuntimePoll, SessionTab, SessionWorkspace, ViewModes, WorkspaceSummary } from '../common/runtime-protocol';
+import type { AgentKind, DeskMachine, FindResult, HostStatus, MachineProbe, OmoRuntimeService, RuntimeFrame, RuntimePoll, SessionTab, SessionWorkspace, ViewModes, WorkspaceSummary } from '../common/runtime-protocol';
 import type { AgentTaskTarget } from './agent-task-draft';
 import type { StationRecipe } from './station-recipe';
 export type { AgentTaskTarget } from './agent-task-draft';
@@ -77,6 +77,10 @@ export interface RuntimeConsoleState {
     find?: FindResult;
     /** Station Lock: this desk refuses tab close and recipe changes (client flag, see station-recipe.ts). */
     stationLocked?: boolean;
+    /** ssh-desks: saved machines, this desk's choice ('' = this computer) and the last connection test. */
+    machines?: DeskMachine[];
+    deskMachine?: string;
+    machineTest?: { target: string; testing: boolean; result?: MachineProbe };
 }
 export interface LauncherOption { kind: AgentKind; label: string; available: boolean; reason: string; installHint?: string }
 export interface StorageLike { getItem(key: string): string | null; setItem(key: string, value: string): void }
@@ -485,7 +489,9 @@ export class RuntimeConsoleController {
             this.set({ host, phase: 'unavailable', statusText: host.detail || 'The local runtime is not available on this computer.' });
             return;
         }
-        this.set({ host, phase: 'opening', statusText: 'Opening this room’s terminal workspace…' });
+        const assigned = await this.loadMachines(binding.stationId);
+        if (epoch !== this.epoch) return;
+        this.set({ host, phase: 'opening', statusText: assigned ? `Connecting to ${assigned.label} over SSH…` : 'Opening this room’s terminal workspace…' });
         let workspace: SessionWorkspace;
         const preferred = this.options.preferredProfile?.(); // w2:runtime
         const createProfile = !this.current.profile && preferred && host.profiles.includes(preferred) ? preferred : undefined;
@@ -495,6 +501,14 @@ export class RuntimeConsoleController {
             return;
         }
         if (epoch !== this.epoch) return;
+        // ssh-desks: a desk on another machine lists the agents and Hermes profiles found THERE.
+        if (workspace.machine?.remote) {
+            try { host = await this.service.status({ workspaceId: workspace.id }); } catch { /* keep this computer's status */ }
+            if (epoch !== this.epoch) return;
+            this.set({ host, notice: '' });
+        } else if (workspace.machine?.fallback) {
+            this.set({ notice: workspace.machine.notice || `${workspace.machine.label} is not reachable. This desk runs on this computer for now.` });
+        }
         const tabs = workspace.tabs;
         const active = tabs.find(t => t.id === preferredTab) ?? tabs.find(t => t.state === 'running') ?? tabs[0];
         const profile = host.profiles.includes(this.current.profile) ? this.current.profile
@@ -572,7 +586,7 @@ export class RuntimeConsoleController {
         }
         const patch: Partial<RuntimeConsoleState> = result.state === 'connecting'
             ? { workspace, phase: 'attaching', statusText: result.detail || 'Connecting…' }
-            : { workspace, phase: 'live', error: '', statusText: tab ? describeTab(tab) : 'Live' };
+            : { workspace, phase: 'live', error: '', statusText: (tab ? describeTab(tab) : 'Live') + (workspace?.machine?.remote ? ` · on ${workspace.machine.label}` : workspace?.machine?.fallback ? ` · on this computer (${workspace.machine.label} not reachable)` : '') };
         const frame = result.frame;
         if (frame && frame.sequence > this.current.sequence) {
             if (Number.isSafeInteger(frame.bell) && frame.bell! >= 0) {
@@ -676,6 +690,50 @@ export class RuntimeConsoleController {
             return false;
         }
     }
+    // --- ssh-desks: which machine this desk runs on ---
+    /** Read saved machines and this desk's choice. Returns the assigned machine, if any. Never throws. */
+    async loadMachines(stationId = this.binding?.stationId): Promise<DeskMachine | undefined> {
+        if (typeof this.service.listMachines !== 'function') return undefined;
+        try {
+            const { machines, desks } = await this.service.listMachines();
+            const deskMachine = stationId ? desks[stationId] ?? '' : '';
+            this.set({ machines, deskMachine });
+            return machines.find(m => m.id === deskMachine);
+        } catch { return undefined; }
+    }
+    /** Connection test: plain result, nothing saved. */
+    async testMachine(target: string, label = ''): Promise<MachineProbe | undefined> {
+        if (typeof this.service.testMachine !== 'function' || this.disposed) return undefined;
+        this.set({ machineTest: { target, testing: true } });
+        let result: MachineProbe;
+        try { result = await this.service.testMachine({ target, label }); } catch (error) {
+            result = { ok: false, kind: 'error', message: message(error), ms: 0 };
+        }
+        if (this.current.machineTest?.target === target) this.set({ machineTest: { target, testing: false, result } });
+        return result;
+    }
+    async saveMachine(target: string, label: string): Promise<DeskMachine | undefined> {
+        if (typeof this.service.saveMachine !== 'function') return undefined;
+        try { const saved = await this.service.saveMachine({ target, label }); await this.loadMachines(); this.set({ error: '' }); return saved; } catch (error) {
+            this.set({ error: `Could not save the machine: ${message(error)}` }); return undefined;
+        }
+    }
+    async removeMachine(id: string): Promise<void> {
+        if (typeof this.service.removeMachine !== 'function') return;
+        try { await this.service.removeMachine(id); } catch (error) { this.set({ error: `Could not remove the machine: ${message(error)}` }); }
+        await this.loadMachines();
+    }
+    /** Point this desk at a machine ('' = this computer) and reopen it there. Tabs on the old machine keep running. */
+    async setDeskMachine(machineId: string): Promise<void> {
+        const binding = this.binding;
+        if (!binding || typeof this.service.setDeskMachine !== 'function' || this.current.acting) return;
+        try { await this.service.setDeskMachine({ stationId: binding.stationId, machineId }); } catch (error) {
+            this.set({ error: `Could not change the machine: ${message(error)}` }); return;
+        }
+        this.set({ deskMachine: machineId, notice: '', error: '' });
+        await this.open(binding, undefined);
+    }
+
     /** Rename metadata only: keep the existing attached view and process. */
     async renameTab(tabId: string, name: string): Promise<boolean> {
         const workspace = this.current.workspace;

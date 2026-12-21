@@ -39,7 +39,14 @@ export interface SessionWorkspace {
     state: 'running' | 'ended' | 'interrupted' | 'unknown';
     /** Metadata only; opt-in idle sleep is controlled by the runtime service. */
     keepAwake?: boolean;
+    /** ssh-desks: set when this desk is assigned to another machine. remote=false + fallback = it could not start there. */
+    machine?: DeskMachineState;
 }
+/** ssh-desks: a machine a desk can run its terminal on, over SSH (keys stay in ssh-agent / the macOS Keychain). */
+export interface DeskMachine { id: string; label: string; target: string }
+export interface DeskMachineState { id: string; label: string; remote: boolean; fallback?: boolean; notice?: string }
+export type MachineProbeKind = 'ok' | 'unreachable' | 'unknown-host' | 'auth' | 'host-key' | 'no-tmux' | 'no-python' | 'no-bash' | 'error';
+export interface MachineProbe { ok: boolean; kind: MachineProbeKind; message: string; ms: number; os?: string; arch?: string; tmux?: string; python?: string; agents?: string[] }
 /** One row of the workspace board: live metadata plus the stations bound to it. */
 export interface WorkspaceSummary extends SessionWorkspace {
     stations: string[];
@@ -111,7 +118,8 @@ export interface RuntimePoll {
 }
 /** Local, single-user backend. No bridge credentials are returned to the browser. */
 export interface OmoRuntimeService {
-    status(): Promise<HostStatus>;
+    /** With a workspaceId: the status of the machine that runs that desk (ssh-desks). */
+    status(input?: { workspaceId?: string }): Promise<HostStatus>;
     setIdleSleep(input: { authorized: boolean; afterSeconds?: number }): Promise<IdleSleepSettings>;
     openWorkspace(input: { stationId: string; projectUri: string; name: string; profile?: string }): Promise<SessionWorkspace>;
     getWorkspace(workspaceId: string): Promise<SessionWorkspace>;
@@ -142,5 +150,12 @@ export interface OmoRuntimeService {
     copyText(input: { viewId: string; x1: number; y1: number; x2: number; y2: number; unit?: 'char' | 'word' | 'line' }): Promise<CopyResult>;
     clearHistory(input: { viewId: string; confirmedClear: boolean }): Promise<ViewModes>;
     paste(input: { viewId: string; text: string }): Promise<PasteResult>;
+    // --- ssh-desks (additive): machines a desk can run on. Nothing here ever carries a key or password. ---
+    listMachines?(): Promise<{ machines: DeskMachine[]; desks: Record<string, string> }>;
+    saveMachine?(input: { id?: string; label?: string; target: string }): Promise<DeskMachine>;
+    removeMachine?(id: string): Promise<void>;
+    testMachine?(input: { label?: string; target: string }): Promise<MachineProbe>;
+    /** machineId '' = this computer (the default). */
+    setDeskMachine?(input: { stationId: string; machineId: string }): Promise<void>;
 }
 export const OmoRuntimeService = Symbol('OmoRuntimeService');
