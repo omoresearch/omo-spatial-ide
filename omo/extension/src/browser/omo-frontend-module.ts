@@ -32,6 +32,7 @@ import { CommandContribution } from '@theia/core/lib/common/command';
 import { MenuContribution } from '@theia/core/lib/common/menu';
 import { KeybindingContribution } from '@theia/core/lib/browser/keybinding';
 import '../../src/browser/claude-panel.css';
+import '../../src/browser/glass-ui.css'; // glass (Kaviru option 3): last, so it wins over the overlay styles
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service'; // r6 desktop
 import { NativeFileDialogService, OmoDesktopContribution, desktopBridge } from './desktop-shell'; // r6 desktop
 import { OmoVscodeFeelContribution } from './vscode-feel'; // r6 M3
