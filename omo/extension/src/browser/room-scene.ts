@@ -40,6 +40,7 @@ import { OfficeKitLoader } from './world-scene-office-baked'; // office-proof
 import { HallKitLoader, type HallLook } from './world-scene-hall-baked'; // look-dev; style pass
 import { readWorldLook, type WorldLookId } from './world-look-choice'; // look3: Settings > World look
 import { freeHallLook, freeHallEnv } from './world-scene-hall-baked'; // look3 review: free a dropped look's GPU memory
+import { resolutionPlan, applyResolution, nextScaleStep } from './world-resolution';
 import { qualityTier, QualitySettings } from './world-quality'; // look-dev
 import { activeKit, decorPropFor, kitBlocksFor, kitDeskIndex, kitGroupOf, kitGroupPlaces, kitArrival, styleKit } from '../common/world-style-kits'; // sky:merge M1; arrange-kit-furniture
 import { decorKitPlan, fitKitDecor } from './world-scene-decor'; // beauty:foundation
@@ -212,8 +213,7 @@ const SCALE_STEPS = [1, 0.85, 0.72, 0.6, 0.5];
 const MIN_PIXEL_RATIO = 0.75;
 /** A still view is redrawn sharp after this pause (a short stop between keys keeps the reduced step). */
 const SHARPEN_DELAY_MS = 350;
-/** A rendered interval above SLOW_FRAME_MS missed a 60 Hz vsync. SLOW_LIMIT misses in a window step down. */
-const SLOW_FRAME_MS = 25, SLOW_LIMIT = 2, SCALE_WINDOW = 30, SCALE_DOWN_COOLDOWN_MS = 500, SCALE_UP_COOLDOWN_MS = 4000;
+/** The step rules (SLOW_FRAME_MS, SLOW_LIMIT, windows, cooldowns, MOTION_SETTLE_MS) live in world-resolution.ts nextScaleStep. */
 /** Inspection data (dataset JSON) while the view moves: at most this often; always once when it settles. */
 const DATA_INTERVAL_MS = 150;
 /** look2: the screen hint shows only for a screen this close (a click from here walks you there and attaches). */
@@ -268,6 +268,8 @@ export class RoomScene {
     private lastAmbientRender = 0;
     private readonly ambientTicks = new Set<(seconds: number) => boolean>();
     private scaleStep = 0;
+    /** autores: when the current run of continuous motion started (MOTION_SETTLE_MS). */
+    private motionAt = 0;
     private scaleChangedAt = 0;
     private frameCount = 0;
     private slowFrames = 0;
@@ -871,7 +873,8 @@ export class RoomScene {
         if (on && !this.skyFx && this.renderer) {
             this.skyFx = new SkylineFx(this.renderer, this.scene, this.camera);
             this.renderer.toneMappingExposure = LIGHT_RIG.skyline.exposure;
-        } else if (!on && this.skyFx) { this.skyFx.dispose(); this.skyFx = undefined; this.renderer.toneMappingExposure = LIGHT_RIG.exposure; }
+            this.syncResolution(); // autores: canvas back to full ratio, the chain takes the step
+        } else if (!on && this.skyFx) { this.skyFx.dispose(); this.skyFx = undefined; this.renderer.toneMappingExposure = LIGHT_RIG.exposure; this.syncResolution(); }
         // beauty:foundation — the one light rig (world-look LIGHT_RIG): every non-kit world gets the same probe, key, fill and exposure.
         if (!on) this.useLookEnvironment();
         const L = LIGHT_RIG;
@@ -1801,12 +1804,14 @@ export class RoomScene {
     private viewInset = 0; /** Public camera API: keep the overview centred in the area left of a right-side panel (px; 0 = full view). */ setViewInset(px: number): void { const v = Math.max(0, Math.round(px)); if (v !== this.viewInset) { this.viewInset = v; this.positionCamera(); } } private applyViewInset(): void { const w = this.host.clientWidth, h = this.host.clientHeight; if (!w || !h) return; const vis = this.navigation === 'overview' && this.viewInset > 0 && this.viewInset < w * 0.7 ? w - this.viewInset : w; if (vis < w) this.camera.setViewOffset(vis, h, 0, 0, w, h); else this.camera.clearViewOffset(); this.camera.aspect = vis / h; this.camera.updateProjectionMatrix(); this.lastView[0] = NaN; } // world-ui
     private resize():void {
         const w=this.host.clientWidth,h=this.host.clientHeight;if(!w||!h)return;
-        this.renderer.setSize(w,h);this.skyFx?.setSize();/* sky:render */this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.lastView[0]=NaN;this.positionCamera();
+        this.renderer.setSize(w,h);this.syncResolution();/* sky:render; autores: canvas + chain follow the plan (DPR may have changed with the resize) */this.camera.aspect=w/h;this.camera.updateProjectionMatrix();this.lastView[0]=NaN;this.positionCamera();
     }
     /** Device pixel ratio for the drawing buffer: capped, then scaled by the dynamic-resolution step. */
-    private pixelRatio(): number {
+    private pixelRatio(): number { return this.resolution().chain; }
+    /** autores: canvas vs post-chain ratio (world-resolution.ts). With the skyline chain the canvas never changes size mid-walk. */
+    private resolution(): { canvas: number; chain: number } {
         const base = Math.min(window.devicePixelRatio || 1, this.hallActive ? this.quality().maxPixelRatio : MAX_PIXEL_RATIO); // look-dev: the tier caps the hall's pixel ratio
-        return Math.max(Math.min(base, MIN_PIXEL_RATIO), base * SCALE_STEPS[this.scaleStep]);
+        return resolutionPlan(base, SCALE_STEPS[this.scaleStep], MIN_PIXEL_RATIO, !!this.skyFx);
     }
     /**
      * Track consecutive rendered frame intervals while moving. Missed vsyncs step the resolution down;
@@ -1815,24 +1820,24 @@ export class RoomScene {
     private governResolution(now: number, continuous: boolean): void {
         if (!this.dynamicResolution) return;
         const interval = now - this.lastRenderAt; this.lastRenderAt = now;
-        if (!continuous || interval > 100) { this.frameCount = 0; this.slowFrames = 0; return; }
-        this.frameCount++;
-        if (interval > SLOW_FRAME_MS) this.slowFrames++;
-        const since = now - this.scaleChangedAt;
-        let next = this.scaleStep;
-        if (this.slowFrames >= SLOW_LIMIT && since >= SCALE_DOWN_COOLDOWN_MS && next < SCALE_STEPS.length - 1) next++;
-        else if (this.frameCount >= SCALE_WINDOW) {
-            if (this.slowFrames === 0 && since >= SCALE_UP_COOLDOWN_MS && next > 0) next--;
-            this.frameCount = 0; this.slowFrames = 0;
-        }
-        if (next === this.scaleStep) return;
-        this.frameCount = 0; this.slowFrames = 0; this.scaleChangedAt = now;
-        this.applyScale(next);
+        const d = nextScaleStep({ step: this.scaleStep, steps: SCALE_STEPS.length, now, interval, continuous, motionAt: this.motionAt, changedAt: this.scaleChangedAt, frames: this.frameCount, slow: this.slowFrames });
+        this.motionAt = d.motionAt; this.frameCount = d.frames; this.slowFrames = d.slow;
+        if (d.step === this.scaleStep) return;
+        this.scaleChangedAt = now;
+        this.applyScale(d.step);
     }
     private applyScale(step: number): void {
-        const before = this.pixelRatio(); this.scaleStep = step; const after = this.pixelRatio();
-        if (after !== before) { this.renderer.setPixelRatio(after); this.renderer.setSize(this.host.clientWidth, this.host.clientHeight); this.skyFx?.setSize(); /* sky:render */ this.lastView[0] = NaN; }
+        this.scaleStep = step; this.syncResolution();
         this.setData('renderScale', String(SCALE_STEPS[step]));
+    }
+    /**
+     * autores: bring the canvas and the post chain to the current plan. The canvas drawing buffer is reallocated only
+     * when its own ratio changes (tier, hall on/off, chain on/off), never for a dynamic-resolution step under the chain:
+     * that realloc cost 82-92 ms per step on the Intel Mac while the GPU was busy. The chain's targets resize cheaply.
+     */
+    private syncResolution(): void {
+        if (!this.renderer) return;
+        if (applyResolution(this.renderer, this.skyFx, this.resolution(), this.host.clientWidth, this.host.clientHeight)) this.lastView[0] = NaN; /* sky:render */
     }
     /**
      * The only animation loop. Each tick advances the walker, the view smoothing and any ambient modules
