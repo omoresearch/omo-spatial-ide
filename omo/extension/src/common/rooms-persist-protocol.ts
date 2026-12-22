@@ -23,8 +23,8 @@ export const ROOMS_MAX_KEY_LENGTH = 8192;
 export const ROOMS_MAX_KEYS = 5000;
 /** Window-storage journal of tracked keys changed here and not yet on disk (survives a quit; wiped with the profile). */
 export const ROOMS_DIRTY_KEY = 'omo.rooms.dirty.v1';
-/** Opt-out for this window profile ('off'): no restore, no mirroring. Legacy single-room tests use it. */
-export const ROOMS_PERSIST_PREF = 'omo.rooms.persist';
+/** TEST-ONLY opt-out for this window profile ('1'): no restore, no writes (changes are still journaled). Legacy shared-server tests use it. */
+export const ROOMS_PERSIST_PREF = 'omo.test.roomsPersistOff';
 
 /**
  * Window-storage keys that hold rooms and their layouts, and what each room's desks are attached to.
@@ -60,7 +60,7 @@ export type RoomsLoadState = 'new' | 'ok' | 'migrated' | 'recovered-backup' | 'c
 
 export interface RoomsSnapshot { state: RoomsLoadState; version: number; file?: string; entries: Record<string, string>; readOnly: boolean }
 export interface RoomsChange { set?: Record<string, string>; remove?: string[] }
-export interface RoomsSaveResult { ok: boolean; state: RoomsLoadState; count: number; error?: string }
+export interface RoomsSaveResult { ok: boolean; state: RoomsLoadState; count: number; error?: string; dropped?: string[] }
 
 export interface OmoRoomsPersistService {
     load(): Promise<RoomsSnapshot>;
@@ -104,16 +104,34 @@ export function parseRoomsFile(raw: unknown): ParseResult {
     return { ok: true, file: { format: ROOMS_FORMAT, version: ROOMS_VERSION, savedAt: typeof r.savedAt === 'number' ? r.savedAt : 0, entries: cleanEntries(r.entries) } };
 }
 
-/** Apply one change set; untracked keys and oversized values are ignored. Returns the keys that changed. */
-export function applyRoomsChange(entries: Record<string, string>, change: RoomsChange): number {
+/**
+ * Apply one change set; untracked keys and oversized values are ignored. Removes and updates to existing keys always
+ * apply; NEW keys past `maxKeys` are dropped (returned) so the cap never blocks other saves. Returns the change count.
+ */
+export function applyRoomsChange(entries: Record<string, string>, change: RoomsChange, maxKeys = Infinity, dropped: string[] = []): number {
     let changed = 0;
-    for (const [k, v] of Object.entries(change?.set ?? {})) {
-        if (tracksKey(k) && typeof v === 'string' && byteLength(v) <= ROOMS_MAX_VALUE_BYTES && entries[k] !== v) { entries[k] = v; changed++; }
-    }
     for (const k of Array.isArray(change?.remove) ? change.remove : []) {
         if (tracksKey(k) && Object.prototype.hasOwnProperty.call(entries, k)) { delete entries[k]; changed++; }
     }
+    let count = Object.keys(entries).length;
+    for (const [k, v] of Object.entries(change?.set ?? {})) {
+        if (!tracksKey(k) || typeof v !== 'string' || byteLength(v) > ROOMS_MAX_VALUE_BYTES || entries[k] === v) continue;
+        const isNew = !Object.prototype.hasOwnProperty.call(entries, k);
+        if (isNew && count >= maxKeys) { dropped.push(k); continue; }
+        entries[k] = v; changed++; if (isNew) count++;
+    }
     return changed;
+}
+
+/** The rooms list (`omo.rooms.v1`) from two places: one entry per folder, newest visit wins, newest first, capped. */
+export const ROOMS_LIST_KEY = 'omo.rooms.v1';
+export function unionRoomLists(a: string | undefined, b: string | undefined, cap = 24): string | undefined {
+    const rows = (v: string | undefined): Array<{ path: string; at: number }> => { try { const x = JSON.parse(v ?? '[]'); return Array.isArray(x) ? x.filter(r => r && typeof r.path === 'string' && typeof r.at === 'number') : []; } catch { return []; } };
+    const ra = rows(a), rb = rows(b);
+    if (!ra.length && !rb.length) return a ?? b;
+    const by = new Map<string, { path: string; at: number }>();
+    for (const r of [...ra, ...rb]) { const o = by.get(r.path); if (!o || r.at > o.at) by.set(r.path, r); }
+    return JSON.stringify([...by.values()].sort((x, y) => y.at - x.at).slice(0, cap));
 }
 
 /**
@@ -124,13 +142,17 @@ export function applyRoomsChange(entries: Record<string, string>, change: RoomsC
  *   differs (another window/profile saved a newer value since: each local write is journaled, so a clean key that
  *   differs is older than the file).
  * - Keys only in window storage go to the file (migration from builds that kept rooms only in window storage).
+ * - The rooms list is the union of both sides, so no merge can drop a room.
  */
 export function mergeOnStart(local: Record<string, string>, disk: Record<string, string>, dirty: readonly string[] = []): { restore: Record<string, string>; upload: Record<string, string>; remove: string[] } {
     const restore: Record<string, string> = {}, upload: Record<string, string> = {}, remove: string[] = [];
     const isDirty = new Set(dirty.filter(tracksKey));
     const has = (o: Record<string, string>, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
-    for (const k of isDirty) { if (has(local, k)) { if (disk[k] !== local[k]) upload[k] = local[k]; } else if (has(disk, k)) remove.push(k); }
-    for (const [k, v] of Object.entries(disk)) if (tracksKey(k) && !isDirty.has(k) && local[k] !== v) restore[k] = v;
-    for (const [k, v] of Object.entries(local)) if (tracksKey(k) && !isDirty.has(k) && !has(disk, k)) upload[k] = v;
+    for (const k of isDirty) { if (k === ROOMS_LIST_KEY) continue; if (has(local, k)) { if (disk[k] !== local[k]) upload[k] = local[k]; } else if (has(disk, k)) remove.push(k); }
+    for (const [k, v] of Object.entries(disk)) if (tracksKey(k) && k !== ROOMS_LIST_KEY && !isDirty.has(k) && local[k] !== v) restore[k] = v;
+    for (const [k, v] of Object.entries(local)) if (tracksKey(k) && k !== ROOMS_LIST_KEY && !isDirty.has(k) && !has(disk, k)) upload[k] = v;
+    // the rooms list is never shrunk by a merge: both sides' rooms are kept (newest visit wins)
+    const list = has(local, ROOMS_LIST_KEY) || has(disk, ROOMS_LIST_KEY) ? unionRoomLists(local[ROOMS_LIST_KEY], disk[ROOMS_LIST_KEY]) : undefined;
+    if (list !== undefined) { if (list !== local[ROOMS_LIST_KEY]) restore[ROOMS_LIST_KEY] = list; if (list !== disk[ROOMS_LIST_KEY]) upload[ROOMS_LIST_KEY] = list; }
     return { restore, upload, remove };
 }

@@ -84,9 +84,9 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
             await pause(800); // under load the first keystroke can land before the desk has the keys
             await page.keyboard.type(text, { delay: 5 }); await page.keyboard.press('Enter');
         };
-        const typeUntil = async (id, text, mark, label) => { // under load the first keys can land before the desk has them: retry
+        const typeUntil = async (id, text, mark, label, project) => { // under load the first keys can land in the world (e.g. Shape mode): reload the room and retry
             for (let t = 0; t < 4; t++) {
-                if (t) { await page.keyboard.press('Escape'); await pause(2000); }
+                if (t) { await page.keyboard.press('Escape'); await pause(500); if (project) { await page.reload({ waitUntil: 'domcontentloaded' }); await ready(); await sceneUp(); await pause(4000); await standUp(); } else await pause(2000); }
                 await typeOnDesk(id, (t ? '\u0015' : '') + text).catch(e => note('type retry', String(e).slice(0, 200))); // Ctrl+U clears a half-typed line
                 if (await waitLine(id, mark, 15000)) return true;
                 await shot(`${label}-type-retry-${t}`);
@@ -112,7 +112,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
         // 1. project A: a build on desk 1
         await open(A, 'p1-A');
         const wA = await world(), deskA = (await targets())[0];
-        const startedA = await typeUntil(deskA, '. ~/b.sh', 'ROOM-A-MARK', 'p1');
+        const startedA = await typeUntil(deskA, '. ~/b.sh', 'ROOM-A-MARK', 'p1', A);
         check('1 A: build started on desk 1', startedA);
         // a foreground program so the runtime reports the desk as busy
         await page.keyboard.type(`sleep 600`, { delay: 5 }); await page.keyboard.press('Enter'); await pause(1500);
@@ -133,7 +133,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
         check('2 desk 1 already shows a live shell prompt (no click needed)', live, (await deskText(deskG)).split('\n').filter(Boolean).slice(-3));
         const sessG = tmuxSessions(); note('tmux after new room', sessG);
         check('2 only shells started (no agent auto-start)', !fs.existsSync(path.join(S, 'agent-started')));
-        check('2 type on the new room\'s desk: real shell', await typeUntil(deskG, 'echo ROOM-G-MARK; pwd > ~/g.pwd', 'ROOM-G-MARK', 'p2'));
+        check('2 type on the new room\'s desk: real shell', await typeUntil(deskG, 'echo ROOM-G-MARK; pwd > ~/g.pwd', 'ROOM-G-MARK', 'p2', G));
         for (let i = 0; i < 40 && !fs.existsSync(path.join(home, 'g.pwd')); i++) await pause(250);
         check('2 its shell runs in the new project folder', fs.existsSync(path.join(home, 'g.pwd')) && fs.readFileSync(path.join(home, 'g.pwd'), 'utf8').trim() === fs.realpathSync(G));
         await page.keyboard.press('Escape'); await pause(500);

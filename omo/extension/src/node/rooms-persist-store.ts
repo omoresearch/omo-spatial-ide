@@ -21,7 +21,7 @@ export interface RoomsStoreOptions { now?: () => number; log?: (m: string) => vo
  *   (kept for recovery, a few at most) and the app keeps opening with what window storage still has. An I/O error
  *   (permissions, busy disk) never moves the file: the session goes read-only instead.
  * - A file written by a NEWER app version is never overwritten (a downgrade must not wipe it): read-only mode.
- * File mode 0600 in a 0700 dir: room layouts include project paths.
+ * File mode 0600 (and its dir is created 0700): room layouts include project paths.
  */
 export class RoomsPersistStore implements OmoRoomsPersistService {
     private data?: RoomsFile;
@@ -86,8 +86,8 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
         // Missing or unreadable: try the last good copy.
         let fromBackup: RoomsFile | undefined;
         try { const parsed = parseRoomsFile(JSON.parse(await this.readText(`${file}.bak`))); if (parsed.ok) fromBackup = parsed.file; } catch { /* no backup */ }
-        if (bad) await this.keepAside(file);
-        if (fromBackup) { this.data = fromBackup; this.state = 'recovered-backup'; await this.tryWrite(this.data); return this.data; }
+        if (bad) { await this.keepAside(file); this.lastBackup = this.now(); /* if moving it aside failed, never copy the bad file over .bak */ }
+        if (fromBackup) { this.data = fromBackup; this.state = 'recovered-backup'; this.lastBackup = this.now(); await this.tryWrite(this.data); return this.data; }
         this.data = emptyRoomsFile(this.now()); this.state = bad ? 'corrupt-reset' : 'new';
         return this.data;
     }
@@ -105,7 +105,9 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
         if (Buffer.byteLength(body) > ROOMS_MAX_FILE_BYTES) throw new Error('The rooms file would be too large.');
         // The file on disk was written by this store (a bad one was moved aside at load), so a plain copy is a good backup.
         if (this.now() - this.lastBackup >= BACKUP_EVERY_MS) {
-            try { await fs.promises.copyFile(file, `${file}.bak`); await fs.promises.chmod(`${file}.bak`, 0o600).catch(() => undefined); this.lastBackup = this.now(); } catch { /* nothing to keep yet */ }
+            const bakTemp = `${file}.bak.${process.pid}.tmp`; // copy then rename: a crash mid-copy never tears the backup
+            try { await fs.promises.copyFile(file, bakTemp); await fs.promises.chmod(bakTemp, 0o600).catch(() => undefined); await fs.promises.rename(bakTemp, `${file}.bak`); this.lastBackup = this.now(); }
+            catch { await fs.promises.rm(bakTemp, { force: true }).catch(() => undefined); /* nothing to keep yet */ }
         }
         const temp = `${file}.${process.pid}.${this.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
         const handle = await fs.promises.open(temp, 'w', 0o600);
@@ -135,11 +137,13 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
             const data = await this.ensure();
             if (this.readOnly || this.state === 'unavailable') return { ok: false, state: this.state, count: Object.keys(data.entries).length, error: 'read-only' };
             const entries = { ...data.entries };
-            const changed = applyRoomsChange(entries, change);
-            if (Object.keys(entries).length > ROOMS_MAX_KEYS) return { ok: false, state: this.state, count: Object.keys(data.entries).length, error: 'too many keys' };
-            if (!changed) return { ok: true, state: this.state, count: Object.keys(entries).length };
+            const dropped: string[] = [];
+            const changed = applyRoomsChange(entries, change, ROOMS_MAX_KEYS, dropped);
+            if (dropped.length) this.log(`rooms file is full (${ROOMS_MAX_KEYS} keys); ${dropped.length} new key(s) not saved`);
+            const done = { ok: true, state: this.state, count: Object.keys(entries).length, ...(dropped.length ? { dropped } : {}) };
+            if (!changed) return done;
             const next: RoomsFile = { ...data, entries };
-            try { await this.write(next); this.data = next; return { ok: true, state: this.state, count: Object.keys(entries).length }; }
+            try { await this.write(next); this.data = next; return done; }
             catch (e) { this.log(`rooms file write failed: ${e}`); return { ok: false, state: this.state, count: Object.keys(data.entries).length, error: String((e as Error)?.message ?? e) }; }
         });
     }
