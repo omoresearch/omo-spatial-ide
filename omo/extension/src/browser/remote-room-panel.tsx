@@ -51,7 +51,7 @@ export function RemoteRoomPopover(props: { anchor: HTMLElement | null; children:
     return createPortal(<div className="omo-world-widget omo-remote-layer" style={{ top: pos.top, left: pos.left }}>{props.children}</div>, document.body);
 }
 
-export function RemoteRoomPanel(props: { controller: RemoteRoomController; view: RemoteRoomView; onClose(): void; world?: WorldShareActions }): React.ReactElement {
+export function RemoteRoomPanel(props: { controller: RemoteRoomController; view: RemoteRoomView; onClose(): void; world?: WorldShareActions; /** presence v1 */ desks?: React.ReactNode }): React.ReactElement {
     const { controller, view } = props;
     const s = view.status;
     const [tab, setTab] = React.useState<'join' | 'host'>('join');
@@ -94,7 +94,8 @@ export function RemoteRoomPanel(props: { controller: RemoteRoomController; view:
             {view.invite?.code && <p className="omo-room-code" data-testid="remote-room-code-out">Room code <b data-testid="remote-room-code-value">{view.invite.code}</b> · works once · same expiry as the link. Others type it under “Join with a code” with this server: <code>{s.server}</code></p>}
             {view.invite && <label className="omo-field">Invite link{view.invite.role ? ` for a ${view.invite.role}` : ''} · works once · valid until {new Date(view.invite.expiresAt).toLocaleString()}
                 <input readOnly data-testid="remote-room-invite-link" value={view.invite.link} onFocus={e => e.currentTarget.select()} /></label>}
-            <small>Shared: the room, avatars, chat, voice and the world layout. Not shared: your terminals and agents stay on this computer.</small>
+            {s.phase === 'joined' && props.desks}{/* presence v1: read-only desk watching */}
+            <small>Shared: the room, avatars, chat, voice and the world layout. Your terminals and agents stay on this computer; a desk is shown to others only while you share it read-only.</small>
         </div> : <>
             <nav className="omo-remote-tabs" role="tablist">
                 <button type="button" role="tab" aria-selected={tab === 'join'} data-testid="remote-tab-join" onClick={() => setTab('join')}>Join a remote room</button>
