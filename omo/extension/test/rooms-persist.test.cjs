@@ -241,11 +241,11 @@ test('mirror: a slow backend reply still merges late (review #10)', async () => 
         await store(dir).save({ set: { [W]: 'disk', [R]: 'ptr' } });
         let release; const gate = new Promise(r => { release = r; });
         const real = store(dir), svc = { load: async () => { await gate; return real.load(); }, save: c => real.save(c) };
-        const ls = fakeStorage({ [W]: 'live' }); const m = new RoomsStorageMirror(svc, ls);
+        const ls = fakeStorage({ [W]: 'live' }); const m = new RoomsStorageMirror(svc, ls); let reloads = 0; m.onLateRestore = () => reloads++;
         await m.start(20); assert.equal(m.status.state, 'timeout');
         release(); await new Promise(r => setTimeout(r, 100));
         // a clean local key that differs is older than the file (every write is journaled): the file wins
-        assert.equal(m.status.late, true); assert.equal(ls.getItem(R), 'ptr'); assert.equal(ls.getItem(W), 'disk'); assert.equal(m.status.reloadSuggested, true);
+        assert.equal(m.status.late, true); assert.equal(ls.getItem(R), 'ptr'); assert.equal(ls.getItem(W), 'disk'); assert.equal(m.status.reloadSuggested, true); assert.equal(reloads, 1);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -269,10 +269,16 @@ test('mirror: a slow load on a WIPED profile never lets fresh defaults shrink th
         ls.setItem('omo.rooms.v1', JSON.stringify([{ path: '/c/gamma', name: 'gamma', at: 3 }])); ls.setItem(W, 'default-layout');
         await m.flush(); // nothing may be written before the merge
         assert.equal((await store(dir).load()).entries[W], 'saved-layout');
-        release(); await new Promise(r => setTimeout(r, 100)); await m.flush();
+        let reloads = 0; m.onLateRestore = () => reloads++;
+        release(); await new Promise(r => setTimeout(r, 100));
+        assert.equal(reloads, 1, 'the app is asked to reload once');
+        ls.setItem(W, 'default-layout+edit'); await m.flush(); // the open world re-saves its in-memory defaults before the reload
+        assert.equal((await store(dir).load()).entries[W], 'saved-layout', 'frozen until the reload: the file keeps the saved layout');
+        // after the reload, the restored list (union) and the saved layout are what a fresh start sees
+        const m2 = new RoomsStorageMirror(store(dir), ls); ls.setItem(W, 'saved-layout'); await m2.start(); await m2.flush();
         const disk = (await store(dir).load()).entries;
-        assert.deepEqual(JSON.parse(disk['omo.rooms.v1']).map(r => r.path), ['/c/gamma', '/c/alpha', '/c/beta'], 'union, nothing dropped');
-        assert.equal(disk[W], 'saved-layout'); assert.equal(ls.getItem(W), 'saved-layout'); assert.equal(m.status.reloadSuggested, true);
+        assert.deepEqual(JSON.parse(ls.getItem('omo.rooms.v1')).map(r => r.path), ['/c/gamma', '/c/alpha', '/c/beta'], 'union, nothing dropped');
+        assert.equal(disk[W], 'saved-layout');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -336,4 +342,18 @@ test('unionRoomLists keeps every room, newest visit wins', () => {
     const u = JSON.parse(P.unionRoomLists(JSON.stringify([{ path: '/a', at: 5 }, { path: '/b', at: 1 }]), JSON.stringify([{ path: '/b', at: 9 }, { path: '/c', at: 2 }])));
     assert.deepEqual(u.map(r => [r.path, r.at]), [['/b', 9], ['/a', 5], ['/c', 2]]);
     assert.equal(P.unionRoomLists(undefined, undefined), undefined);
+});
+
+test('mirror: on a non-empty profile, a journaled newer local value is not replaced by the file in a late merge (review3 #2)', async () => {
+    const dir = tmp();
+    try {
+        await store(dir).save({ set: { [W]: 'file-old' } });
+        const ls = fakeStorage({ [W]: 'local-newer', [P.ROOMS_DIRTY_KEY]: JSON.stringify([W]) }); // quit inside the write delay last time
+        let release; const gate = new Promise(r => { release = r; });
+        const real = store(dir), svc = { load: async () => { await gate; return real.load(); }, save: c => real.save(c) };
+        const m = new RoomsStorageMirror(svc, ls); let reloads = 0; m.onLateRestore = () => reloads++;
+        await m.start(20); ls.setItem(W, 'local-newer+edit'); // keeps editing while the file loads
+        release(); await new Promise(r => setTimeout(r, 100)); await m.flush();
+        assert.equal(ls.getItem(W), 'local-newer+edit'); assert.equal((await store(dir).load()).entries[W], 'local-newer+edit'); assert.equal(reloads, 0);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

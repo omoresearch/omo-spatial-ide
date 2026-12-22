@@ -12,6 +12,13 @@ export class OmoRoomsPersistContribution implements FrontendApplicationContribut
     async initialize(): Promise<void> {
         let storage: Storage | undefined; try { storage = window.localStorage; } catch { storage = undefined; }
         this.mirror = new RoomsStorageMirror(this.service, storage);
+        // a slow first load restored rooms after the views opened on defaults: reload once so they read the rooms
+        // (window storage and the journal are already consistent; a session flag stops a reload loop)
+        this.mirror.onLateRestore = () => {
+            try { if (window.sessionStorage.getItem('omo.rooms.lateReload') === '1') return; window.sessionStorage.setItem('omo.rooms.lateReload', '1'); } catch { return; }
+            console.warn('[omo] rooms restored from disk after start-up; reloading once');
+            window.location.reload();
+        };
         (window as unknown as { __omoRooms?: unknown }).__omoRooms = { status: this.mirror.status, flush: () => this.mirror?.flush() };
         await this.mirror.start();
     }

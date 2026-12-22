@@ -38,6 +38,9 @@ export class RoomsStorageMirror {
     private flushing: Promise<void> = Promise.resolve();
     private off = false;
     private disposed = false;
+    private frozen = false;
+    /** Called once when a late reply restored values into window storage (the app reloads the window). */
+    onLateRestore?: () => void;
     private retryMs = FLUSH_MS;
     private loadRetryMs = 2000;
     private startLocal: Record<string, string> = {};
@@ -95,10 +98,13 @@ export class RoomsStorageMirror {
         const { restore, upload, remove } = mergeOnStart(this.startLocal, disk, this.startDirty);
         // 2. keys this window wrote before the merge: the saved file wins (they are fresh defaults written while the
         //    file was still loading); the rooms list keeps both sides; keys the file lacks are uploaded
+        //    only for keys this profile did not hold or journal at start; for those, the current local value is newer
+        const ownedAtStart = (k: string): boolean => Object.prototype.hasOwnProperty.call(this.startLocal, k) || this.startDirty.includes(k);
         for (const k of this.sessionWrites) {
             delete restore[k]; delete upload[k];
             const now = this.get(k), has = Object.prototype.hasOwnProperty.call(disk, k);
             if (k === ROOMS_LIST_KEY) { const u = unionRoomLists(now ?? undefined, disk[k]); if (u !== undefined) { if (u !== now) restore[k] = u; if (u !== disk[k]) upload[k] = u; } }
+            else if (ownedAtStart(k)) { if (now === null) { if (has) remove.push(k); } else if (now !== disk[k]) upload[k] = now; }
             else if (has && now !== disk[k]) restore[k] = disk[k];
             else if (!has && now !== null) upload[k] = now;
         }
@@ -106,6 +112,9 @@ export class RoomsStorageMirror {
             if (this.get(k) === v) continue;
             try { this.rawSet(k, v); this.status.restored++; if (late) this.status.reloadSuggested = true; } catch { /* quota: stays on disk */ }
         }
+        // a late restore changed what the open views hold in memory: stop writing (their next save would carry the
+        // old defaults over the restored rooms) and let the app reload once so every view reads the restored values
+        if (this.status.reloadSuggested) { this.status.merged = true; this.frozen = true; this.onLateRestore?.(); return; }
         this.status.merged = true;
         const keys = [...Object.keys(upload), ...remove];
         this.status.uploaded = Object.keys(upload).length; this.status.removed = remove.length;
@@ -159,7 +168,7 @@ export class RoomsStorageMirror {
     /** Send what is pending (values read now). Resolves when the backend has written the file. */
     flush(): Promise<void> {
         if (this.timer) { clearTimeout(this.timer); this.timer = undefined; }
-        if (!this.status.merged || this.off || this.status.readOnly || !this.pending.size) return this.flushing;
+        if (!this.status.merged || this.off || this.frozen || this.status.readOnly || !this.pending.size) return this.flushing;
         const keys = [...this.pending]; this.pending.clear(); this.status.pending = 0;
         this.flushing = this.flushing.then(async () => {
             const set: Record<string, string> = {}, remove: string[] = [];
