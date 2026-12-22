@@ -110,7 +110,12 @@ export default new ContainerModule(bind => {
     // w2:admin — Hermes world admin: plans WorldProposals only; Hermes runs only on explicit, confirmed opt-in.
     bind(ConnectionHandler).toDynamicValue(ctx => {
         const host = ctx.container.get<RuntimeHost>(OmoRuntimeHost);
-        const admin = new WorldAdminBackend({ leaseEnv: () => host.hermesLeaseEnvironment });
+        const admin = new WorldAdminBackend({ leaseEnv: () => host.hermesLeaseEnvironment, projectRoot: async requested => {
+            // smart-arrange — only a workspace this backend knows is read (same rule as the open-loops route)
+            const server = ctx.container.get<WorkspaceServer>(WorkspaceServer);
+            const known = new Set([await server.getMostRecentlyUsedWorkspace(), ...await server.getRecentWorkspaces()].filter((u): u is string => !!u));
+            return known.has(requested) ? FileUri.fsPath(requested) : undefined;
+        } });
         return new RpcConnectionHandler<object>(OMO_WORLD_ADMIN_PATH, () => worldAdminConnection(admin));
     }).inSingletonScope();
     // end w2:admin

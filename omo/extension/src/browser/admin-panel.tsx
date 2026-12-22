@@ -3,6 +3,7 @@ import type { WorldOp } from '../common/world-model';
 import { ADMIN_EXAMPLES, ADMIN_PROMPT_PLACEHOLDER } from '../common/world-admin-rules';
 import { WORLD_ADMIN_PROMPT_MAX } from '../common/world-admin-protocol';
 import type { AdminController, AdminEntry, AdminState } from './admin-controller';
+import { AgentConsent, ArrangeReasons } from './arrange-consent'; // smart-arrange
 import '../../src/browser/admin.css';
 
 /**
@@ -23,12 +24,14 @@ function Entry(props: { entry: AdminEntry; active: boolean; busy: boolean; contr
     return <li className={`omo-admin-entry is-${entry.status}${active ? ' is-active' : ''}`} data-testid="admin-entry" data-status={entry.status}>
         <div className="omo-admin-you"><time>{time(entry.at)}</time><b>You</b><span>{entry.prompt}</span></div>
         <div className="omo-admin-reply">
-            <b>{entry.planner === 'hermes' ? 'Hermes admin' : 'Admin'}</b>
+            <b>{entry.planner === 'hermes' ? 'Hermes admin' : entry.planner === 'agent' ? 'Your agent' : 'Admin'}</b>
             {entry.status === 'thinking'
                 ? <span className="omo-admin-thinking" role="status">{entry.planner === 'hermes' ? 'Asking Hermes (no tools, one answer)…' : 'Planning…'}</span>
                 : <span data-testid="admin-explanation">{plan?.explanation ?? entry.outcome ?? ''}</span>}
+            <AgentConsent entry={entry} controller={controller} busy={props.busy} />{/* smart-arrange */}
             {proposal && <div className="omo-admin-proposal" data-testid="admin-proposal">
                 <div className="omo-admin-summary"><span className="omo-admin-kicker">PROPOSAL · {proposal.ops.length} change{proposal.ops.length === 1 ? '' : 's'}</span><strong>{proposal.summary}</strong></div>
+                <ArrangeReasons entry={entry} />{/* smart-arrange */}
                 <ol className="omo-admin-ops" data-testid="admin-ops">
                     {proposal.ops.map((op, i) => <li key={i} data-op={op.op}><i aria-hidden="true">{OP_ICON[op.op] ?? '•'}</i><span>{plan?.steps[i] ?? op.op}</span></li>)}
                 </ol>

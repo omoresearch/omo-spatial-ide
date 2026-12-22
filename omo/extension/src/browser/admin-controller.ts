@@ -17,8 +17,8 @@ import { inTypingBurst } from './key-burst'; // agent-devs fix 2
 import { applyWorldOps, readWorld, validateWorld, worldFromRoomV1, worldStorageKey } from '../common/world-model';
 import type { WorldProposal, WorldResult, WorldSpec } from '../common/world-model';
 import type { RoomState } from '../common/room-state';
-import type { WorldAdminHermesStatus, WorldAdminPlan, WorldAdminRequest, WorldAdminService } from '../common/world-admin-protocol';
-import { WORLD_ADMIN_PROFILE_RE, WORLD_ADMIN_PROMPT_MAX } from '../common/world-admin-protocol';
+import type { WorldAdminHermesStatus, WorldAdminPlan, WorldAdminRequest, WorldAdminService, LocalAgentId } from '../common/world-admin-protocol';
+import { LOCAL_AGENT_IDS, WORLD_ADMIN_PROFILE_RE, WORLD_ADMIN_PROMPT_MAX } from '../common/world-admin-protocol';
 
 /** What the admin console needs from the world store (build lane). */
 export interface AdminWorldStore {
@@ -34,6 +34,10 @@ export interface AdminWorldStore {
     preview?(proposal: WorldProposal | undefined): void;
     /** Optional: called when the world changes outside the console. Returns an unsubscribe. */
     subscribe?(listener: () => void): () => void;
+    /** smart-arrange — optional: undo the last applied change (the store's one undo step). */
+    undo?(): WorldResult;
+    /** smart-arrange — optional: the label of the change Undo would take back. */
+    readonly undoLabel?: string;
 }
 
 /** STUB until the build lane's WorldStore lands: world v2 kept in localStorage, v1 room migrated. */
@@ -84,7 +88,7 @@ export interface AdminEntry {
     id: string;
     prompt: string;
     at: number;
-    planner: 'rules' | 'hermes';
+    planner: 'rules' | 'hermes' | 'agent';
     status: AdminEntryStatus;
     plan?: WorldAdminPlan;
     /** Result text after Apply/Discard, or the error. */
@@ -109,6 +113,8 @@ export interface AdminState {
     embedded?: boolean;
     /** builder-ui — bumps when H / the Admin button asks for the console while it is embedded (the builder shows Talk). */
     talkFocus?: number;
+    /** smart-arrange — the local agent the user allowed to read the project (asked once, remembered on this device). */
+    agent?: LocalAgentId | 'none';
 }
 
 export interface AdminControllerHost {
@@ -118,10 +124,18 @@ export interface AdminControllerHost {
     /** Short status line for the footer / toast. */
     message?: (text: string) => void;
     storage?: Storage;
+    /** smart-arrange — the project URI this window has open (sent so the backend can read it, read-only). */
+    project?: () => string | undefined;
+    /** smart-arrange — ids pinned on this device (never moved by an arrange). */
+    pins?: () => readonly string[];
+    /** smart-arrange — false for a guest in a shared room: only a builder or owner may arrange or apply. */
+    canEdit?: () => boolean;
 }
 
 const MAX_ENTRIES = 30;
 const PROFILE_KEY = 'omo.admin.profile.v1';
+export const AGENT_KEY = 'omo.admin.agent.v1';
+const AGENT_CHOICES = new Set<string>([...LOCAL_AGENT_IDS, 'none']);
 let entrySeq = 0;
 
 export class AdminController {
@@ -131,7 +145,27 @@ export class AdminController {
 
     constructor(private readonly host: AdminControllerHost) {
         try { const saved = host.storage?.getItem(PROFILE_KEY); if (saved && WORLD_ADMIN_PROFILE_RE.test(saved)) this.state.profile = saved; } catch { /* default */ }
+        try { const a = host.storage?.getItem(AGENT_KEY); if (a && AGENT_CHOICES.has(a)) this.state.agent = a as LocalAgentId | 'none'; } catch { /* ask */ }
     }
+
+    /**
+     * smart-arrange — the user picked an agent (or 'none') in the question. For "arrange from the code base" the choice is
+     * remembered (asked once); for a free-form request it covers THAT request only, and nothing is remembered.
+     */
+    async chooseAgent(agent: LocalAgentId | 'none'): Promise<void> {
+        if (!AGENT_CHOICES.has(agent)) return;
+        const last = [...this.state.entries].reverse().find(e => e.plan?.consent);
+        if (last?.plan?.consent?.freeForm) {
+            if (agent === 'none') { this.patchEntry(last.id, { outcome: 'Kept the built-in planner. Try one of the example requests.' }); return; }
+            await this.ask(last.prompt, { agentForThis: agent });
+            return;
+        }
+        this.emit({ agent });
+        try { this.host.storage?.setItem(AGENT_KEY, agent); } catch { /* memory only */ }
+        if (last) await this.ask(last.prompt);
+    }
+    /** smart-arrange — forget the agent choice (the next smart request asks again). */
+    forgetAgent(): void { this.emit({ agent: undefined }); try { this.host.storage?.removeItem?.(AGENT_KEY); } catch { /* memory */ } }
 
     private emit(patch: Partial<AdminState>): void { this.state = { ...this.state, ...patch }; this.host.onChange(this.state); }
     private patchEntry(id: string, patch: Partial<AdminEntry>): void {
@@ -205,7 +239,7 @@ export class AdminController {
     }
 
     // ---- Asking ----------------------------------------------------------------------------
-    async ask(prompt: string, extra: { wallSpot?: WorldAdminRequest['wallSpot'] } = {}): Promise<void> {
+    async ask(prompt: string, extra: { wallSpot?: WorldAdminRequest['wallSpot']; agentForThis?: LocalAgentId } = {}): Promise<void> {
         const text = prompt.trim();
         if (!text || this.state.busy) return;
         if (text.length > WORLD_ADMIN_PROMPT_MAX) { this.emit({ error: `Keep the request under ${WORLD_ADMIN_PROMPT_MAX} characters.` }); return; }
@@ -214,6 +248,19 @@ export class AdminController {
         if (!store || !world) { this.emit({ error: 'Create your room first. The admin edits a saved world.' }); return; }
         const useHermes = this.state.useHermes && this.state.hermesConfirmed;
         const id = `e${Date.now().toString(36)}${(++entrySeq).toString(36)}`;
+        // smart-arrange — "forget my agent" / "use a different agent": the next code-base request asks again.
+        if (/^\s*(?:pls\s+|please\s+)?(?:forget|reset|clear)\s+(?:my|the)\s+agent\b|^\s*(?:pls\s+|please\s+)?(?:use|pick|choose)\s+(?:a\s+)?(?:different|another|other)\s+agent\b/i.test(text)) {
+            this.forgetAgent();
+            const plan: WorldAdminPlan = { proposal: null, explanation: 'Done. The next time you ask me to arrange from the code base, I will ask which agent may read it.', planner: 'rules', steps: [], notes: [] };
+            this.emit({ entries: [...this.state.entries, { id, prompt: text, at: Date.now(), planner: 'rules' as const, status: 'answered' as const, plan }].slice(-MAX_ENTRIES), activeId: id, error: '' });
+            return;
+        }
+        // smart-arrange — a guest in a shared room cannot change the world: say so plainly, ask nothing.
+        if (this.host.canEdit && !this.host.canEdit()) {
+            const plan: WorldAdminPlan = { proposal: null, explanation: 'Only a builder or owner of this shared room can change the world. Ask the owner to arrange it, or to make you a builder.', planner: 'rules', steps: [], notes: [] };
+            this.emit({ entries: [...this.state.entries, { id, prompt: text, at: Date.now(), planner: 'rules' as const, status: 'answered' as const, plan }].slice(-MAX_ENTRIES), activeId: id, error: '' });
+            return;
+        }
         // A new request replaces the pending one (it is discarded, never applied).
         const prev = this.activeEntry;
         if (prev?.status === 'proposed' && prev.plan?.proposal) { store.discard(prev.plan.proposal.id); }
@@ -223,8 +270,22 @@ export class AdminController {
         this.emit({ entries: [...entries, entry].slice(-MAX_ENTRIES), activeId: id, busy: true, error: '' });
         const epoch = ++this.epoch;
         try {
-            const plan = await this.host.service.plan({ world, prompt: text, ...(extra.wallSpot ? { wallSpot: extra.wallSpot } : {}), ...(useHermes ? { useHermes: true, confirmedHermes: true, profile: this.state.profile || 'default' } : {}) });
+            const agent = extra.agentForThis ?? this.state.agent;
+            const smartExtra: Partial<WorldAdminRequest> = { ...(this.host.project?.() ? { project: this.host.project!() } : {}), ...(agent ? { agent, confirmedAgent: agent !== 'none' } : {}),
+                ...(this.host.pins ? { pinned: [...this.host.pins()].slice(0, 512) } : {}), ...(!useHermes && agent && agent !== 'none' ? { profile: this.state.profile || 'default' } : {}),
+                ...(extra.agentForThis ? { agentForThis: true } : {}) }; // smart-arrange
+            const plan = await this.host.service.plan({ world, prompt: text, ...(extra.wallSpot ? { wallSpot: extra.wallSpot } : {}), ...smartExtra, ...(useHermes ? { useHermes: true, confirmedHermes: true, profile: this.state.profile || 'default' } : {}) });
             if (epoch !== this.epoch) return;
+            if (plan.planner === 'agent') this.patchEntry(id, { planner: 'agent' });
+            if (plan.undo) { // smart-arrange — "undo that": the store's one undo step
+                const s = this.host.store();
+                const label = s?.undoLabel;
+                const r = s?.undo ? s.undo() : { ok: false as const, error: 'Undo is not available here. Use Ctrl+Z in build mode.' };
+                const explanation = r.ok ? `Undid “${label ?? 'the last change'}”. Everything is back where it was.` : `Nothing to undo: ${r.error}`;
+                this.patchEntry(id, { plan: { ...plan, explanation }, status: 'answered' });
+                if (r.ok) this.host.message?.(explanation);
+                return;
+            }
             if (plan.proposal) {
                 const now = this.host.store()?.world;
                 if (!now || now.revision !== plan.proposal.baseRevision) {
@@ -253,10 +314,12 @@ export class AdminController {
         const store = this.host.store();
         const proposal = entry?.plan?.proposal;
         if (!entry || entry.status !== 'proposed' || !proposal || !store) return;
+        if (this.host.canEdit && !this.host.canEdit()) { this.patchEntry(entryId, { status: 'failed', outcome: 'Only a builder or owner of this shared room can apply changes.' }); return; } // smart-arrange
         store.preview?.(undefined);
         const result = store.apply(proposal.id);
         if (result.ok) {
-            this.patchEntry(entryId, { status: 'applied', outcome: `Applied ${proposal.ops.length} change${proposal.ops.length === 1 ? '' : 's'}. Nothing was started.` });
+            const undoHint = entry.plan?.reasons?.length ? ' Say “undo that” or press Ctrl+Z to put everything back.' : '';
+            this.patchEntry(entryId, { status: 'applied', outcome: `Applied ${proposal.ops.length} change${proposal.ops.length === 1 ? '' : 's'}. Nothing was started.${undoHint}` });
             this.host.message?.(`World updated: ${proposal.summary}`);
         } else {
             this.patchEntry(entryId, { status: /changed since/.test(result.error) ? 'stale' : 'failed', outcome: `Not applied: ${result.error}` });

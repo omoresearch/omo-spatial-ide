@@ -214,6 +214,7 @@ export class OmoWorldWidget extends ReactWidget {
             propose: proposal => { shared.propose({ ...proposal }); },
             apply: () => shared.apply(),
             discard: () => shared.discard(),
+            undo: () => shared.undo(), get undoLabel() { return shared.undoLabel; }, // smart-arrange: "undo that"
             subscribe: listener => shared.onChange(() => listener()) };
         if (!this.project || !this.room || this.configuring) return undefined;
         const uri = this.project.toString();
@@ -595,6 +596,7 @@ export class OmoWorldWidget extends ReactWidget {
         { const offBuild = this.buildMode.subscribe(() => this.update()); this.toDispose.push({ dispose: offBuild }); } // w2:build
         // --- w2:admin (mount hook): the admin only plans; Apply goes through the world store. Starts nothing. ---
         this.admin = new AdminController({ service: this.worldAdminService, store: this.adminStore, storage: safeStorage(),
+            project: () => this.project?.toString(), pins: () => [...this.buildMode.pins()], canEdit: () => this.canEditWorld(), // smart-arrange
             onChange: state => { this.adminState = state; this.update(); }, message: text => { this.feedback = text; this.update(); } });
         this.adminState = this.admin.state;
         const adminToggle = (): void => { if (this.room && !this.configuring) { this.worldScene?.releaseTyping(); this.admin?.toggle(); } };

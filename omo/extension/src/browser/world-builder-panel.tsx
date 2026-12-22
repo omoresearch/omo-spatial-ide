@@ -22,6 +22,8 @@ import { BuildGlyph } from './build-glyphs';
 import { Icon } from './icons';
 import { WorldSizeSection } from './build-world-size';
 import { entityTitle } from './world-store';
+import { AgentConsent, ArrangeReasons } from './arrange-consent'; // smart-arrange
+import '../../src/browser/admin.css'; // smart-arrange: consent + reasons styles
 import type { RoomEntity, TabKind, WallSide, WorldSpec } from '../common/world-model';
 import { applyWorldOps, stations, WALL_SIDES, ROOM_MIN, ROOM_MAX } from '../common/world-model';
 import { WORLD_ADMIN_PROMPT_MAX } from '../common/world-admin-protocol';
@@ -163,11 +165,13 @@ function TalkEntry(props: { entry: AdminEntry; world: WorldSpec; admin: AdminCon
     return <li className={`omo-wb-msg is-${entry.status}`} data-testid="admin-entry" data-status={entry.status}>
         <div className="omo-wb-you"><span>{entry.prompt}</span><time>{time(entry.at)}</time></div>
         <div className="omo-wb-reply">
-            <div className="omo-wb-who"><BuildGlyph name="sparkle" size={12} /> {entry.planner === 'hermes' ? 'Hermes' : 'Planner'}<span className={`omo-wb-status is-${entry.status}`}>{statusText(entry.status)}</span></div>
+            <div className="omo-wb-who"><BuildGlyph name="sparkle" size={12} /> {entry.planner === 'hermes' ? 'Hermes' : entry.planner === 'agent' ? 'Your agent' : 'Planner'}<span className={`omo-wb-status is-${entry.status}`}>{statusText(entry.status)}</span></div>
             {entry.status === 'thinking'
                 ? <p className="omo-wb-thinking" role="status">{entry.planner === 'hermes' ? 'Asking Hermes (no tools, one answer)…' : 'Planning…'}</p>
                 : <p data-testid="admin-explanation">{proposal ? proposal.summary : plan?.explanation ?? entry.outcome ?? ''}</p>}
+            <AgentConsent entry={entry} controller={admin} busy={admin.state.busy} />{/* smart-arrange */}
             {proposal && <>
+                <ArrangeReasons entry={entry} />{/* smart-arrange */}
                 {diff && <p className="omo-wb-diffline" data-testid="builder-plan-diff">{diff}</p>}
                 <ol className="omo-wb-steps" data-testid="admin-ops">{proposal.ops.map((op, i) => <li key={i} data-op={op.op}>{plan?.steps[i] ?? op.op}</li>)}</ol>
                 {plan && plan.notes.length > 0 && <ul className="omo-wb-notes">{plan.notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
