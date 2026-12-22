@@ -41,6 +41,20 @@ export function desktopBridge(): OmoDesktopBridge | undefined {
     } catch { return undefined; }
 }
 
+/**
+ * host-lock: Cmd+Q hung with a false "You have unsaved changes" sheet. The page is Theia's BROWSER build, but inside the
+ * desktop app its user agent says Electron, so Theia's WorkspaceService takes its Electron path: onWillStop returns a
+ * veto ("set workspace root as most recently used") instead of saving in onStop. The browser build cannot run veto
+ * actions, so it blocks the unload, Electron fires will-prevent-unload and the app waits on that sheet, its server
+ * already stopping, the next launch blocked behind it. Save the recent folder in onStop (the browser path) and never veto.
+ * Real unsaved editors still ask (that veto is CommonFrontendContribution's, untouched).
+ */
+@injectable()
+export class OmoWorkspaceService extends WorkspaceService {
+    override onStop(): void { this.setMostRecentlyUsedWorkspace(); }
+    override onWillStop(): undefined { return undefined; }
+}
+
 export const DESKTOP_NEW_FILE = { id: 'omo.desktop.newFile', label: 'File: New File' };
 export const DESKTOP_NEW_PROJECT = { id: 'omo.desktop.newProject', label: 'File: New Project…' };
 export const DESKTOP_CLEAR_RECENT = { id: 'omo.desktop.clearRecent' };

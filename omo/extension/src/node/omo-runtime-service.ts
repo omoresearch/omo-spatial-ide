@@ -6,7 +6,7 @@ import {
     RuntimePoll, SessionWorkspace, ViewModes, WorkspaceSummary
 } from '../common/runtime-protocol';
 import { RuntimeLocations } from './runtime-discovery';
-import { RuntimeHost } from './runtime-host';
+import { HOST_BUSY_LINE, HOST_STUCK_LINE, HostLockError, RuntimeHost } from './runtime-host';
 import { assertHermesProfileTurnLeaseFree } from './hermes-profile-lease';
 import { DeskMachine, DeskRouter, MachineDesks, probeMachine, ProbeResult, RemoteDeskError, runtimeHash, setAutostart } from './remote-desk';
 
@@ -49,6 +49,13 @@ export function projectDirectory(projectUri: string): string {
         throw new Error('the project directory is not a directory');
     }
     return real;
+}
+
+/** host-lock: one plain sentence for a blocked desk folder. Never a pid, path or stack on the main surface. */
+export { HOST_BUSY_LINE, HOST_STUCK_LINE };
+export function blockedStatus(err: HostLockError): HostStatus {
+    const busy = err.verdict === 'busy';
+    return { available: false, tmux: true, python: true, profiles: [], agents: [], blocked: busy ? 'busy' : 'stuck', detail: busy ? HOST_BUSY_LINE : HOST_STUCK_LINE };
 }
 
 /**
@@ -95,11 +102,21 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         try {
             return await this.host.request<HostStatus>('status');
         } catch (err) {
+            if (err instanceof HostLockError) return blockedStatus(err);
             return {
                 available: false, tmux: true, python: true, profiles: [], agents: [],
                 detail: `runtime host unavailable: ${(err as Error).message}`
             };
         }
+    }
+
+    /**
+     * host-lock: the Try again button. Every start already replaces a leftover; this forgets the remembered "busy"
+     * verdict and starts again (the other Omo may have been closed meanwhile). Never stops a host that a window uses.
+     */
+    async fixHost(): Promise<HostStatus> {
+        this.host.clearLockVerdict();   // look again now (the other Omo may be closed); the start replaces a leftover
+        return this.status();
     }
 
     async setIdleSleep(input: { authorized: boolean; afterSeconds?: number }): Promise<IdleSleepSettings> {

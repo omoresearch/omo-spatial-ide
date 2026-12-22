@@ -15,6 +15,13 @@ export interface HostStatus {
     detail: string;
     limits?: RuntimeLimits;
     idleSleep?: IdleSleepSettings;
+    /**
+     * host-lock: the terminal runtime could not start because another Omo holds this computer's desk folder (a leftover
+     * with no window is replaced automatically before this is ever shown). 'busy' = a window of another Omo uses it;
+     * 'stuck' = it could not be proven safe to replace. `detail` holds one plain sentence, never a pid, path or trace.
+     * The strip shows a Try again button for both.
+     */
+    blocked?: 'busy' | 'stuck';
 }
 export interface SessionTab {
     id: string;
@@ -131,6 +138,11 @@ export interface OmoRuntimeService {
     /** With a workspaceId: the status of the machine that runs that desk (ssh-desks). */
     status(input?: { workspaceId?: string }): Promise<HostStatus>;
     setIdleSleep(input: { authorized: boolean; afterSeconds?: number }): Promise<IdleSleepSettings>;
+    /**
+     * host-lock: the Try again button. Starts this window's runtime again, replacing the Omo runtime that holds this
+     * computer's desk folder only when no window uses it (never one in use; desks keep running in tmux).
+     */
+    fixHost?(): Promise<HostStatus>;
     openWorkspace(input: { stationId: string; projectUri: string; name: string; profile?: string }): Promise<SessionWorkspace>;
     getWorkspace(workspaceId: string): Promise<SessionWorkspace>;
     newTab(input: { workspaceId: string; kind: AgentKind; name?: string; profile?: string; confirmedStart: boolean }): Promise<SessionWorkspace>;
