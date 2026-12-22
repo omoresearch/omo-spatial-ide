@@ -148,12 +148,20 @@ export class AdminController {
         try { const a = host.storage?.getItem(AGENT_KEY); if (a && AGENT_CHOICES.has(a)) this.state.agent = a as LocalAgentId | 'none'; } catch { /* ask */ }
     }
 
-    /** smart-arrange — the user picked an agent (or 'none') in the one-time question: remember it and re-ask the last request. */
+    /**
+     * smart-arrange — the user picked an agent (or 'none') in the question. For "arrange from the code base" the choice is
+     * remembered (asked once); for a free-form request it covers THAT request only, and nothing is remembered.
+     */
     async chooseAgent(agent: LocalAgentId | 'none'): Promise<void> {
         if (!AGENT_CHOICES.has(agent)) return;
+        const last = [...this.state.entries].reverse().find(e => e.plan?.consent);
+        if (last?.plan?.consent?.freeForm) {
+            if (agent === 'none') { this.patchEntry(last.id, { outcome: 'Kept the built-in planner. Try one of the example requests.' }); return; }
+            await this.ask(last.prompt, { agentForThis: agent });
+            return;
+        }
         this.emit({ agent });
         try { this.host.storage?.setItem(AGENT_KEY, agent); } catch { /* memory only */ }
-        const last = [...this.state.entries].reverse().find(e => e.plan?.consent);
         if (last) await this.ask(last.prompt);
     }
     /** smart-arrange — forget the agent choice (the next smart request asks again). */
@@ -231,7 +239,7 @@ export class AdminController {
     }
 
     // ---- Asking ----------------------------------------------------------------------------
-    async ask(prompt: string, extra: { wallSpot?: WorldAdminRequest['wallSpot'] } = {}): Promise<void> {
+    async ask(prompt: string, extra: { wallSpot?: WorldAdminRequest['wallSpot']; agentForThis?: LocalAgentId } = {}): Promise<void> {
         const text = prompt.trim();
         if (!text || this.state.busy) return;
         if (text.length > WORLD_ADMIN_PROMPT_MAX) { this.emit({ error: `Keep the request under ${WORLD_ADMIN_PROMPT_MAX} characters.` }); return; }
@@ -262,9 +270,10 @@ export class AdminController {
         this.emit({ entries: [...entries, entry].slice(-MAX_ENTRIES), activeId: id, busy: true, error: '' });
         const epoch = ++this.epoch;
         try {
-            const agent = this.state.agent;
+            const agent = extra.agentForThis ?? this.state.agent;
             const smartExtra: Partial<WorldAdminRequest> = { ...(this.host.project?.() ? { project: this.host.project!() } : {}), ...(agent ? { agent, confirmedAgent: agent !== 'none' } : {}),
-                ...(this.host.pins ? { pinned: [...this.host.pins()].slice(0, 512) } : {}), ...(!useHermes && agent && agent !== 'none' ? { profile: this.state.profile || 'default' } : {}) }; // smart-arrange
+                ...(this.host.pins ? { pinned: [...this.host.pins()].slice(0, 512) } : {}), ...(!useHermes && agent && agent !== 'none' ? { profile: this.state.profile || 'default' } : {}),
+                ...(extra.agentForThis ? { agentForThis: true } : {}) }; // smart-arrange
             const plan = await this.host.service.plan({ world, prompt: text, ...(extra.wallSpot ? { wallSpot: extra.wallSpot } : {}), ...smartExtra, ...(useHermes ? { useHermes: true, confirmedHermes: true, profile: this.state.profile || 'default' } : {}) });
             if (epoch !== this.epoch) return;
             if (plan.planner === 'agent') this.patchEntry(id, { planner: 'agent' });

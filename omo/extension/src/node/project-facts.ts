@@ -134,14 +134,14 @@ function scriptCmd(pm: string, script: string, ws?: string): string {
     return pm === 'yarn' ? `yarn ${script}` : `${pm} run ${script}`;
 }
 
-function recentByDir(root: string, isGit: boolean): Map<string, number> {
+function recentByDir(root: string, isGit: boolean, tracked: ReadonlySet<string>): Map<string, number> {
     const counts = new Map<string, number>();
     if (!isGit) return counts;
     try {
         const out = git(root, ['log', '--since=90.days', '-n', '300', '--name-only', '--pretty=format:%x00']);
         for (const commit of out.split('\0')) {
             const seen = new Set<string>();
-            for (const f of commit.split('\n').map(s => s.trim()).filter(Boolean)) {
+            for (const f of commit.split('\n').map(s => s.trim()).filter(Boolean).filter(f => !skip(f) && tracked.has(f))) { // only files tracked now, with the same filter as the file list
                 const parts = f.split('/');
                 for (let i = 1; i <= Math.min(2, parts.length - 1); i++) seen.add(parts.slice(0, i).join('/'));
                 seen.add('.');
@@ -164,7 +164,7 @@ function readme(root: string, files: string[]): string | undefined {
 /** Read the project at `root` (read-only). Never throws for a bad project; returns shape 'unknown' instead. */
 export async function readProjectFacts(root: string): Promise<ProjectFacts> {
     const { files, git: isGit } = listFiles(root);
-    const recent = recentByDir(root, isGit);
+    const recent = recentByDir(root, isGit, new Set(files));
     const rootPkg = files.includes('package.json') ? readPkg(root, 'package.json') : undefined;
     const pm = runner(files);
     const name = clean(rootPkg?.name) ?? clean(path.basename(root)) ?? 'project';

@@ -273,8 +273,64 @@ test('backend: a free-form request the rules do not understand goes to the conse
   const { backend } = backendWith({ answer: ops });
   const plain = await backend.plan({ world: world(), prompt: 'give me somewhere calm to think' });
   assert.equal(plain.proposal, null); assert.ok(plain.consent, 'offers the agent instead of a bare "did not understand"');
-  const plan = await backend.plan({ world: world(), prompt: 'give me somewhere calm to think', agent: 'codex', confirmedAgent: true });
+  // a saved agent choice alone never sends other free text to the agent
+  const saved = await backend.plan({ world: world(), prompt: 'give me somewhere calm to think', agent: 'codex', confirmedAgent: true });
+  assert.equal(saved.proposal, null); assert.ok(saved.consent && saved.consent.freeForm, 'asks again, for this request only');
+  const plan = await backend.plan({ world: world(), prompt: 'give me somewhere calm to think', agent: 'codex', confirmedAgent: true, agentForThis: true });
   assert.ok(plan.proposal, plan.explanation); assert.equal(plan.proposal.ops[0].entity.id, 'quiet-plant');
+});
+
+test('review: Codex runs with every tool feature off, no user config, no web, no apply_patch', () => {
+  const { agentArgv, CODEX_DISABLE } = require('../lib/node/local-agents.js');
+  const { argv } = agentArgv('codex', 'x', { outFile: '/tmp/o' });
+  for (const f of ['shell_tool', 'unified_exec', 'code_mode_host', 'apps', 'plugins', 'multi_agent', 'view_image', 'browser_use', 'computer_use', 'hooks']) {
+    assert.ok(CODEX_DISABLE.includes(f)); const i = argv.indexOf(f); assert.ok(i > 0 && argv[i - 1] === '--disable', f);
+  }
+  for (const a of ['--ignore-user-config', '--ephemeral', 'read-only', 'mcp_servers={}', 'web_search="disabled"', 'include_apply_patch_tool=false']) assert.ok(argv.includes(a), a);
+  const claude = agentArgv('claude', 'x', { outFile: '/tmp/o' }).argv;
+  assert.equal(claude[claude.indexOf('--tools') + 1], ''); assert.ok(claude.includes('--strict-mcp-config'));
+});
+
+test('review: a Codex that does not know a feature name is retried without it (nothing silently dropped otherwise)', async () => {
+  const calls = [];
+  const runner = async (exe, argv) => { calls.push(argv); return argv.includes('goals') ? { text: '', stderr: 'Error: Unknown feature flag: goals', code: 2, timedOut: false } : { text: ZONES, stderr: '', code: 0, timedOut: false }; };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omo-smart-retry-'));
+  const bin = fakeAgent(dir, 'codex', '');
+  const b = new admin.WorldAdminBackend({ env: { HOME: dir, PATH: '/usr/bin:/bin', OMO_SPATIAL_CODEX_BIN: bin }, leaseEnv: () => ({ HOME: dir }), agentRunner: runner, projectRoot: async () => repos.mono });
+  const plan = await b.plan({ world: world(), prompt: KAVIRU, project: 'file:///mono', agent: 'codex', confirmedAgent: true });
+  assert.equal(calls.length, 2); assert.ok(!calls[1].includes('goals') && calls[1].includes('shell_tool'));
+  assert.equal(plan.planner, 'agent');
+});
+
+test('review: git history never counts .env, keys, node_modules or files no longer tracked', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omo-smart-hist-'));
+  write(dir, 'package.json', JSON.stringify({ name: 'h', scripts: { dev: 'x' } }));
+  write(dir, 'src/a.ts', 'a');
+  git(dir, 'init', '-q'); git(dir, 'add', '-A'); git(dir, 'commit', '-qm', 'i');
+  for (let i = 0; i < 5; i++) { write(dir, `secrets/k${i}.pem`, 'x'); write(dir, `old/.env`, `S=${i}`); git(dir, 'add', '-A', '-f'); git(dir, 'commit', '-qm', `s${i}`); }
+  git(dir, 'rm', '-rq', 'secrets', 'old'); git(dir, 'commit', '-qm', 'rm');
+  const f = await facts.readProjectFacts(dir);
+  const text = JSON.stringify(f);
+  assert.ok(!/secrets|\.pem|\.env|old/.test(text), text);
+  assert.equal(f.parts.find(p => p.path === '.').recent, 1, 'commits that touched only secret or untracked files are not counted');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('review: world labels, tab names and the request are scrubbed before they reach an agent', async () => {
+  let w = world();
+  w = model.applyWorldOps(w, [{ op: 'rename', id: 'terminal', label: 'ops /home/kaviru/.ssh/id_rsa' }, { op: 'update-station', id: 'terminal-2', station: { tabs: [{ name: 'TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123', kind: 'shell' }] } }]).world;
+  const prompt = smart.buildLayoutPrompt({ name: 'p', shape: 'single-app', parts: [], files: 1, git: true }, w, `${KAVIRU} sk-live-abcdefghijklmnopqrstuvwx`);
+  for (const bad of ['/home/kaviru', 'id_rsa', 'ghp_abc', 'sk-live']) assert.ok(!prompt.includes(bad), bad);
+  const scrubbed = JSON.stringify(smart.scrubWorld(w));
+  for (const bad of ['/home/kaviru', 'ghp_abc']) assert.ok(!scrubbed.includes(bad), bad);
+  // and the free-form agent prompt (whole world JSON) is scrubbed too
+  let seen = '';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'omo-smart-scrub-'));
+  const bin = fakeAgent(dir, 'codex', '');
+  const b = new admin.WorldAdminBackend({ env: { HOME: dir, PATH: '', OMO_SPATIAL_CODEX_BIN: bin }, leaseEnv: () => ({ HOME: dir }), agentRunner: async (e, a, o) => { seen = o.input; return { text: '{"summary":"","explanation":"no","ops":[]}', stderr: '', code: 0, timedOut: false }; } });
+  await b.plan({ world: w, prompt: 'make it feel calmer please ~/.ssh/config', agent: 'codex', confirmedAgent: true, agentForThis: true });
+  assert.ok(seen.length > 100);
+  for (const bad of ['/home/kaviru', 'ghp_abc', '~/.ssh']) assert.ok(!seen.includes(bad), bad);
 });
 
 test('backend: simple commands stay on the instant rules planner even with an agent chosen', async () => {

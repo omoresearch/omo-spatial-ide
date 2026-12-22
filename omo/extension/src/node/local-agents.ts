@@ -68,11 +68,26 @@ export const spawnAgent: AgentRunner = (executable, argv, options) => new Promis
     child.on('close', code => done(code));
 });
 
-/** The exact argv for a one-shot, tool-less answer. `outFile` is where Codex writes its last message. */
-export function agentArgv(id: LocalAgentId, prompt: string, opts: { profile?: string; outFile: string }): { argv: string[]; input?: string; outputFile?: string } {
+/** Every Codex feature that could give the model a tool (shell, code mode, files, images, web, apps, sub-agents, hooks). */
+export const CODEX_DISABLE = ['shell_tool', 'unified_exec', 'code_mode_host', 'apps', 'plugins', 'remote_plugin', 'multi_agent', 'view_image', 'image_generation',
+    'browser_use', 'browser_use_external', 'computer_use', 'in_app_browser', 'tool_suggest', 'skill_search', 'skill_mcp_dependency_install', 'goals', 'sleep_tool',
+    'hooks', 'workspace_dependencies'];
+
+/** The exact argv for a one-shot, tool-less answer. `outFile` is where Codex writes its last message. `skip` = Codex feature names this version does not know. */
+export function agentArgv(id: LocalAgentId, prompt: string, opts: { profile?: string; outFile: string; skip?: readonly string[] }): { argv: string[]; input?: string; outputFile?: string } {
     if (id === 'claude') return { argv: ['-p', '--output-format', 'text', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence', '--permission-mode', 'dontAsk'], input: prompt };
-    if (id === 'codex') return { argv: ['exec', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '--disable', 'shell_tool', '--disable', 'unified_exec', '-c', 'mcp_servers={}', '--color', 'never', '-o', opts.outFile, '-'], input: prompt, outputFile: opts.outFile };
+    if (id === 'codex') {
+        const off = CODEX_DISABLE.filter(f => !opts.skip?.includes(f)).flatMap(f => ['--disable', f]);
+        // --ignore-user-config: no user MCP servers, hooks or plugins (auth still comes from CODEX_HOME).
+        return { argv: ['exec', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config', '-s', 'read-only', ...off, '-c', 'mcp_servers={}', '-c', 'web_search="disabled"',
+            '-c', 'include_apply_patch_tool=false', '-c', 'tools.view_image=false', '--color', 'never', '-o', opts.outFile, '-'], input: prompt, outputFile: opts.outFile };
+    }
     return { argv: ['-p', opts.profile || 'default', '-z', prompt, '-t', 'bot_room', '--ignore-rules'] };
+}
+/** An older/newer Codex that does not know a feature name says so; that feature does not exist there, so it is safe to drop. */
+export function unknownCodexFeature(run: AgentRunResult): string | undefined {
+    const m = /Unknown feature flag:\s*([a-z0-9_]+)/i.exec(`${run.stderr}\n${run.text}`);
+    return m && CODEX_DISABLE.includes(m[1]) ? m[1] : undefined;
 }
 
 /** A plain reason for a failed agent run (never a path or a key). */

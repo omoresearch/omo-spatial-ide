@@ -41,10 +41,10 @@ import { assertHermesProfileTurnLeaseFree, inspectHermesProfileTurnLeases } from
 import type { LocalAgentId, WorldAdminConsent } from '../common/world-admin-protocol';
 import { LOCAL_AGENT_IDS, LOCAL_AGENT_TITLE } from '../common/world-admin-protocol';
 import type { Layout, LayoutPlan, ProjectFacts } from '../common/project-arrange';
-import { buildLayoutPrompt, checkLayout, closerRequest, isSmartArrangeRequest, isUndoRequest, layoutFromFacts, planCloser, planLayout } from '../common/project-arrange'; // smart-arrange
+import { buildLayoutPrompt, checkLayout, closerRequest, isSmartArrangeRequest, isUndoRequest, layoutFromFacts, planCloser, planLayout, scrubText, scrubWorld } from '../common/project-arrange'; // smart-arrange
 import { readProjectFacts } from './project-facts'; // smart-arrange
-import { AGENT_PLAN_TIMEOUT_MS, agentArgv, agentFailure, findLocalAgent, installedAgents, spawnAgent, tempCwd } from './local-agents'; // smart-arrange
-import type { AgentRunner } from './local-agents';
+import { AGENT_PLAN_TIMEOUT_MS, agentArgv, agentFailure, findLocalAgent, installedAgents, spawnAgent, tempCwd, unknownCodexFeature } from './local-agents'; // smart-arrange
+import type { AgentRunner, AgentRunResult } from './local-agents';
 import { isExecutable, sanitizedEnv, which } from './runtime-discovery';
 
 export const HERMES_PLAN_TIMEOUT_MS = 90_000;
@@ -415,18 +415,21 @@ export class WorldAdminBackend implements WorldAdminService {
         return answer(plan, 'rules', notes);
     }
 
-    /** A request the rules do not understand: the consented agent plans WorldOps (same checks as the Hermes planner). */
+    /**
+     * A request the rules do not understand. The user's agent plans WorldOps (same checks as the Hermes planner), but only
+     * when the user said yes FOR THIS request (`agentForThis`); a saved agent choice alone never sends other text to it.
+     */
     private async freeFormPlan(world: WorldSpec, prompt: string, input: WorldAdminRequest): Promise<WorldAdminPlan | undefined> {
         const consent = this.consent();
         if (!consent.agents.length || input.agent === 'none') return undefined;
-        if (input.agent === undefined) {
-            return { proposal: null, consent, planner: 'rules', steps: [], notes: [],
-                explanation: `The built-in planner only knows fixed phrases, and this is not one of them. Your own agent can plan it instead: ${consent.agents.map(a => a.title).join(', ')}. It gets the world and your words, with no tools. You are asked once.` };
+        if (input.agentForThis !== true) {
+            return { proposal: null, consent: { ...consent, freeForm: true }, planner: 'rules', steps: [], notes: [],
+                explanation: `The built-in planner only knows fixed phrases, and this is not one of them. Your own agent can plan it instead (${consent.agents.map(a => a.title).join(', ')}): it gets the world and these words only, with no tools, and you still press Apply.` };
         }
-        if (input.confirmedAgent !== true || !LOCAL_AGENT_IDS.includes(input.agent)) return undefined;
+        if (input.confirmedAgent !== true || !input.agent || !LOCAL_AGENT_IDS.includes(input.agent)) return undefined;
         const id = input.agent;
         const t0 = Date.now();
-        const run = await this.runAgent(id, buildHermesPrompt(world, prompt), input);
+        const run = await this.runAgent(id, buildHermesPrompt(scrubWorld(world), scrubText(prompt)), input);
         if ('error' in run) return { proposal: null, explanation: `${run.error}. Try one of the example requests, or say “arrange it based on the code base”.`, planner: 'agent', agent: id, steps: [], notes: [] };
         let checked: CheckedHermesAnswer;
         try { checked = checkHermesAnswer(world, extractJsonObject(run.text)); }
@@ -460,8 +463,16 @@ export class WorldAdminBackend implements WorldAdminService {
         try {
             cwd = tempCwd();
             const env: NodeJS.ProcessEnv = { ...sanitizedEnv(this.env), NO_COLOR: '1', ...(id === 'hermes' ? { HERMES_HOME: hermesRoot(this.leaseEnv()) } : {}) };
-            const call = agentArgv(id, prompt, { profile, outFile: path.join(cwd, 'answer.txt') });
-            const run = await this.agentRunner(executable, call.argv, { env, cwd, timeoutMs: this.agentTimeoutMs, input: call.input, outputFile: call.outputFile });
+            const skip: string[] = [];
+            let run: AgentRunResult | undefined;
+            for (let attempt = 0; attempt < 6; attempt++) {
+                const call = agentArgv(id, prompt, { profile, outFile: path.join(cwd, 'answer.txt'), skip });
+                run = await this.agentRunner(executable, call.argv, { env, cwd, timeoutMs: this.agentTimeoutMs, input: call.input, outputFile: call.outputFile });
+                const unknown = id === 'codex' && run.code !== 0 ? unknownCodexFeature(run) : undefined;
+                if (!unknown || skip.includes(unknown)) break;
+                skip.push(unknown); // that Codex version has no such feature, so there is nothing to turn off
+            }
+            if (!run) return { error: `${title} could not be run` };
             if (run.timedOut || run.code !== 0 || !run.text.trim()) return { error: agentFailure(title, run.timedOut || run.code !== 0 ? run : { ...run, code: run.code ?? 1 }, this.agentTimeoutMs) };
             return { text: run.text };
         } catch (error) {

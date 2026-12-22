@@ -326,18 +326,36 @@ export function planCloser(world: WorldSpec, req: { what: string; to?: string },
 
 // ------------------------------------------------------------------------------------------------ agent prompt
 
+/** Replace anything that looks like a path, key or token with a placeholder (labels and requests are free text). */
+export function scrubText(text: string): string {
+    if (!looksSecret(text)) return text;
+    return text.split(/(\s+)/).map(w => looksSecret(` ${w}`) || looksSecret(w) ? '[hidden]' : w).join('').replace(/\S*\[hidden\]\S*/g, '[hidden]');
+}
+/** A copy of the world with every free-text field scrubbed (names, labels, tab names, web wall pages, the plan text). */
+export function scrubWorld(world: WorldSpec): WorldSpec {
+    const w = JSON.parse(JSON.stringify(world)) as WorldSpec & { plan?: string };
+    w.name = scrubText(w.name);
+    if (typeof w.plan === 'string') w.plan = scrubText(w.plan);
+    for (const e of w.entities as Array<WorldEntity & { home?: string }>) {
+        if (e.label) e.label = scrubText(e.label);
+        if (e.kind === 'station') { e.station.name = scrubText(e.station.name); for (const t of e.station.tabs) t.name = scrubText(t.name); }
+        if (typeof e.home === 'string' && looksSecret(e.home)) delete e.home;
+    }
+    return w;
+}
+
 /** A compact world summary for the agent: ids, names, rooms, what is locked. No positions it does not need. */
 export function worldBrief(world: WorldSpec): unknown {
     return {
-        rooms: rooms(world).map(r => ({ id: r.id, name: r.label ?? r.id })),
-        desks: stations(world).map((s: StationEntity) => ({ id: s.id, name: s.station.name, tabs: s.station.tabs.map(t => t.kind), locked: s.station.locked, room: rooms(world).find(r => inside(r, s.transform))?.label })),
+        rooms: rooms(world).map(r => ({ id: r.id, name: scrubText(r.label ?? r.id) })),
+        desks: stations(world).map((s: StationEntity) => ({ id: s.id, name: scrubText(s.station.name), tabs: s.station.tabs.map(t => t.kind), locked: s.station.locked, room: scrubText(rooms(world).find(r => inside(r, s.transform))?.label ?? '') || undefined })),
         reviewScreen: world.entities.some(e => e.kind === 'review-screen')
     };
 }
 
 export function buildLayoutPrompt(facts: ProjectFacts, world: WorldSpec, request: string): string {
     return `You are the Omo world planner. Omo is a 3D workspace where each area (a room) holds desks; a desk is a terminal with tabs.
-The user asked: ${JSON.stringify(request.slice(0, 400))}
+The user asked: ${JSON.stringify(scrubText(request.slice(0, 400)))}
 Lay out their world around THEIR PROJECT, using only the facts below (Omo already read the project read-only for you).
 Answer with ONE JSON object and NOTHING else (no prose, no markdown, no code fences). You have no tools. Do not ask questions.
 

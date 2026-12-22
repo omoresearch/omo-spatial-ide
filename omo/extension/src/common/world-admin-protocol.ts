@@ -33,6 +33,8 @@ export interface WorldAdminConsent {
     agents: Array<{ id: LocalAgentId; title: string }>;
     /** What the agent gets and what it can never see. */
     reads: string;
+    /** A free-form request (not a code-base arrange): the yes covers this one request only. */
+    freeForm?: boolean;
 }
 
 export interface WorldAdminRequest {
@@ -53,6 +55,8 @@ export interface WorldAdminRequest {
     agent?: LocalAgentId | 'none';
     /** smart-arrange — must be true for the agent to run: the user said yes to reading the project with it. */
     confirmedAgent?: boolean;
+    /** smart-arrange — the user said yes to sending THIS free-form request to their agent (never implied by a saved choice). */
+    agentForThis?: boolean;
     /** smart-arrange — ids pinned on this device (never moved). */
     pinned?: string[];
 }
