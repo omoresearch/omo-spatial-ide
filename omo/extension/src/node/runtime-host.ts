@@ -1,5 +1,6 @@
 import * as cp from 'child_process';
 import * as fs from 'fs';
+import * as path from 'path';
 import * as readline from 'readline';
 import { RuntimeLocations, sanitizedEnv } from './runtime-discovery';
 
@@ -10,6 +11,17 @@ interface Pending {
 }
 
 export class RuntimeHostError extends Error { }
+
+/**
+ * host-lock: the data folder is locked by another runtime host. `verdict` says what Omo found out about it:
+ * 'busy' = another Omo that is really in use (never stopped), 'unknown' = not provable (never stopped),
+ * 'leftover' = a host nobody can use any more, which could not be stopped in time.
+ */
+export class HostLockError extends RuntimeHostError {
+    constructor(message: string, readonly verdict: 'busy' | 'unknown' | 'leftover' = 'unknown') { super(message); }
+}
+export const HOST_LOCK_RE = /another Omo spatial runtime host/;
+export interface TakeoverResult { result: 'free' | 'stopped' | 'leftover' | 'busy' | 'unknown'; what?: string; why?: string }
 
 /**
  * Supervises the Python runtime host (omo/runtime/omo_spatial_host.py) over a
@@ -86,7 +98,45 @@ export class RuntimeHost {
         this.beforeLaunch();
         const child = this.launchChild();
         this.child = child;
-        await this.awaitReady(child);
+        try {
+            await this.awaitReady(child);
+        } catch (err) {
+            if (!(err instanceof HostLockError)) throw err;
+            // host-lock: another host holds this data folder. A leftover (its Omo is gone) is stopped cleanly and this
+            // start is tried once more; one that another Omo really uses is never touched. Desks keep running either way.
+            const t = await this.takeover();
+            if (t.result !== 'stopped' && t.result !== 'free') throw new HostLockError(err.message, t.result === 'busy' ? 'busy' : t.result === 'leftover' ? 'leftover' : 'unknown');
+            this.lastStart = Date.now();
+            const again = this.launchChild();
+            this.child = again;
+            try { await this.awaitReady(again); } catch (e2) {
+                throw e2 instanceof HostLockError ? new HostLockError(e2.message, 'unknown') : e2;
+            }
+            // The refused first child's exit cleared `ready`; this start succeeded, so later requests must reuse it.
+            if (this.child === again && !this.ready) this.ready = Promise.resolve();
+        }
+    }
+
+    /**
+     * host-lock: find out who holds the data folder and stop it only when it is a leftover (runtime/host_takeover.py).
+     * check=true only looks. Local hosts only; a remote host has no local data folder.
+     */
+    async takeover(check = false): Promise<TakeoverResult> {
+        const { python, hostScript, dataDir } = this.locations;
+        if (!python || !hostScript || !dataDir) return { result: 'unknown', why: 'no local runtime' };
+        const script = path.join(path.dirname(hostScript), 'host_takeover.py');
+        if (!fs.existsSync(script)) return { result: 'unknown', why: 'host_takeover.py is missing' };
+        return new Promise<TakeoverResult>(resolve => {
+            cp.execFile(python, ['-I', '-B', script, dataDir, ...(check ? ['check'] : [])],
+                { env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LC_ALL: 'C' }, timeout: 20000, maxBuffer: 64 * 1024 },
+                (error, stdout) => {
+                    try {
+                        const out = JSON.parse(String(stdout).trim().split('\n').pop() || '');
+                        if (out && typeof out.result === 'string') { resolve(out as TakeoverResult); return; }
+                    } catch { /* below */ }
+                    resolve({ result: 'unknown', why: error ? error.message.slice(0, 120) : 'no answer' });
+                });
+        });
     }
 
     /** Last check before a process starts (a remote host refuses here when it was stopped or retired meanwhile). */
@@ -216,7 +266,8 @@ export class RuntimeHost {
     protected readyTimeoutError(): RuntimeHostError { return new RuntimeHostError(`runtime host did not start within ${Math.round(this.readyTimeoutMs / 1000)} s`); }
     protected startFailure(code: number | null, stderr: string): RuntimeHostError {
         const tail = stderr.trim().split('\n').slice(-3).join(' ');
-        return new RuntimeHostError(`runtime host exited (${code}) during start: ${tail}`);
+        const message = `runtime host exited (${code}) during start: ${tail}`;
+        return HOST_LOCK_RE.test(tail) ? new HostLockError(message) : new RuntimeHostError(message);
     }
 
     /** Stop the host process. Views close; the tmux server and every tab keep running. */

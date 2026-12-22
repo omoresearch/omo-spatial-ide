@@ -34,7 +34,8 @@ import { KeybindingContribution } from '@theia/core/lib/browser/keybinding';
 import '../../src/browser/claude-panel.css';
 import '../../src/browser/glass-ui.css'; // glass (Kaviru option 3): last, so it wins over the overlay styles
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service'; // r6 desktop
-import { NativeFileDialogService, OmoDesktopContribution, desktopBridge } from './desktop-shell'; // r6 desktop
+import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
+import { NativeFileDialogService, OmoDesktopContribution, OmoWorkspaceService, desktopBridge } from './desktop-shell'; // r6 desktop
 import { OmoVscodeFeelContribution } from './vscode-feel'; // r6 M3
 import { OmoRoomsPersistService, OMO_ROOMS_PERSIST_PATH } from '../common/rooms-persist-protocol'; // rooms-persist
 import { OmoRoomsPersistContribution } from './rooms-persist'; // rooms-persist
@@ -80,4 +81,5 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(OmoVscodeFeelContribution).toSelf().inSingletonScope(); // r6 M3: VS Code keys at the desk
     for (const id of [CommandContribution, KeybindingContribution]) bind(id).toService(OmoVscodeFeelContribution);
     if (desktopBridge()) { bind(NativeFileDialogService).toSelf().inSingletonScope(); rebind(FileDialogService).toService(NativeFileDialogService); }
+    rebind(WorkspaceService).to(OmoWorkspaceService).inSingletonScope(); // host-lock: no false "unsaved changes" veto on Quit
 });

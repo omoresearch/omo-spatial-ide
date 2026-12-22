@@ -291,6 +291,8 @@ export function RuntimeConsoleStrip(props: { state: RuntimeConsoleState; control
         <div className="omo-console-row">
             <span className={`omo-console-dot is-${state.phase}`} aria-hidden="true" />
             <span className="omo-console-status" role="status" data-testid="runtime-status">{state.statusText}</span>
+            {state.phase === 'unavailable' && state.host?.blocked && <button type="button" className="omo-console-fix" data-testid="runtime-fix" disabled={state.acting}
+                onClick={() => void controller?.fixHost()} title={state.host.blocked === 'stuck' ? 'Stop the earlier Omo that holds your desks. Your desks keep running.' : 'Open this desk again'}>{state.host.blocked === 'stuck' ? 'Fix' : 'Try again'}</button>}
             {ws && <span className="omo-console-ws" title={ws.projectUri}>{ws.name}</span>}
             {state.pendingClipboard && <button type="button" data-testid="runtime-copy-osc52" onClick={() => void copyPending()} title="Write the pending terminal copy to this browser clipboard">Copy pending terminal text ({state.pendingClipboard.chars})</button>}
             {state.unreadBells > 0 && <button data-testid="runtime-bell-ack" className="omo-bell-alert" onClick={() => controller?.acknowledgeBells()} title="Clear this desk's visual bell signal only; no command is sent">Acknowledge bell ({state.unreadBells})</button>}

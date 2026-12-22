@@ -6,7 +6,7 @@ import {
     RuntimePoll, SessionWorkspace, ViewModes, WorkspaceSummary
 } from '../common/runtime-protocol';
 import { RuntimeLocations } from './runtime-discovery';
-import { RuntimeHost } from './runtime-host';
+import { HostLockError, RuntimeHost } from './runtime-host';
 import { assertHermesProfileTurnLeaseFree } from './hermes-profile-lease';
 import { DeskMachine, DeskRouter, MachineDesks, probeMachine, ProbeResult, RemoteDeskError, runtimeHash, setAutostart } from './remote-desk';
 
@@ -49,6 +49,14 @@ export function projectDirectory(projectUri: string): string {
         throw new Error('the project directory is not a directory');
     }
     return real;
+}
+
+/** host-lock: one plain sentence for a blocked desk folder. Never a pid, path or stack on the main surface. */
+export const HOST_BUSY_LINE = 'Another Omo window is using your desks. Close it, then press Try again.';
+export const HOST_STUCK_LINE = 'Another Omo is still holding your desks. Press Fix to free them. Your desks keep running.';
+export function blockedStatus(err: HostLockError): HostStatus {
+    const busy = err.verdict === 'busy';
+    return { available: false, tmux: true, python: true, profiles: [], agents: [], blocked: busy ? 'busy' : 'stuck', detail: busy ? HOST_BUSY_LINE : HOST_STUCK_LINE };
 }
 
 /**
@@ -95,11 +103,23 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         try {
             return await this.host.request<HostStatus>('status');
         } catch (err) {
+            if (err instanceof HostLockError) return blockedStatus(err);
             return {
                 available: false, tmux: true, python: true, profiles: [], agents: [],
                 detail: `runtime host unavailable: ${(err as Error).message}`
             };
         }
+    }
+
+    /**
+     * host-lock: the Fix / Try again button. Every start already replaces a leftover; this runs that check again (the
+     * other Omo may have been closed meanwhile, or a window was only reloading) and starts ours. Never stops a host
+     * that a window uses.
+     */
+    async fixHost(): Promise<HostStatus> {
+        if (!this.locations.tmux || !this.locations.python) return this.status();
+        await this.host.takeover();
+        return this.status();
     }
 
     async setIdleSleep(input: { authorized: boolean; afterSeconds?: number }): Promise<IdleSleepSettings> {

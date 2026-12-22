@@ -456,6 +456,26 @@ export class RuntimeConsoleController {
         return !!this.binding && this.binding.projectUri === binding.projectUri && this.binding.stationId === binding.stationId;
     }
 
+    /**
+     * host-lock: the Fix / Try again button under a blocked desk. Fix stops only an Omo runtime that no window uses
+     * (the backend never stops one in use); then this desk opens again. Desks keep running in tmux throughout.
+     */
+    async fixHost(): Promise<void> {
+        if (this.disposed || this.current.acting) return;
+        const binding = this.binding;
+        const stuck = this.current.host?.blocked === 'stuck';
+        this.set({ acting: true, statusText: stuck ? 'Stopping the earlier Omo…' : 'Trying again…' });
+        try {
+            const host = stuck && this.service.fixHost ? await this.service.fixHost() : await this.service.status();
+            if (!host.available) { this.set({ acting: false, host, phase: 'unavailable', statusText: host.detail || 'The local runtime is not available on this computer.' }); return; }
+        } catch (error) {
+            this.set({ acting: false, phase: 'error', error: message(error), statusText: 'Could not fix it. Quit Omo and open it again.' });
+            return;
+        }
+        this.set({ acting: false });
+        if (binding) await this.open(binding, this.readStored(binding)?.tabId);
+    }
+
     /** Explicit user connect (click on the monitor). Idempotent while connected. */
     async bind(binding: StationBinding): Promise<void> {
         if (this.disposed) return;
