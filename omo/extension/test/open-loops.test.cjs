@@ -219,3 +219,22 @@ test('v1 kanban source: overlapping polls share one read (cache)', async () => {
     const c = await R.loopSource(opts, undefined, cache);
     assert.equal(a, b); assert.notEqual(b, c);
 });
+
+test('look5: Ctrl+K in a shared room shows the state word only, never a title, card id or why', () => {
+    const loops = L.toLoops([
+        card('n2', 'blocked', '/goal refund Mrs Smith $49 for PhonicsMaker', { blockKind: 'needs_input', blockedAt: S - 86400 }),
+        card('w', 'running', '/goal Kaviru: explore open loops in the world', { startedAt: S - 60 }),
+        card('p', 'done', 'PhonicsMaker F2 older books list', { completedAt: S - 600 })
+    ], L.DEMO_AREAS, NOW);
+    const areas = ['Omo IDE', 'PhonicsMaker'];
+    const priv = L.paletteLoopRows(loops, L.areaViews(areas, loops, NOW), false, NOW);
+    assert.ok(priv.some(r => /Mrs Smith/.test(r.label)), 'a private room still shows the title');
+    const shared = L.paletteLoopRows(loops, L.areaViews(areas, loops, NOW, { shared: true }), true, NOW);
+    assert.ok(shared.length >= 1);
+    for (const r of shared) {
+        const text = `${r.id} ${r.label} ${r.hint}`;
+        assert.doesNotMatch(text, /Mrs Smith|\$49|refund|explore|older books|\bn2\b|\bp\b ·|waiting on/i, text);
+        assert.match(r.label, / · (Needs you|Blocked|Done · check me|Working)$/);
+    }
+    assert.equal(shared.filter(r => r.group === 'Needs you').length, 1, 'one area row, not one row per loop');
+});

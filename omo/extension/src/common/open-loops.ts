@@ -234,5 +234,26 @@ export function needsYouList(loops: readonly Loop[]): Loop[] {
     return loops.filter(l => l.state === 'needs-you').sort(compareLoops);
 }
 
+/** One Ctrl+K row for an open loop (look5: built here so the shared-room privacy rule is tested). */
+export interface PaletteLoopRow { id: string; group: 'Needs you' | 'Open loops'; label: string; hint: string; loop: Loop }
+
+/**
+ * The Ctrl+K loop rows. Private room: every needs-you loop (oldest first, title + id + why + age), then each
+ * other area's one loop. Shared room: one row per non-quiet area with the state word only, never a title,
+ * card id or why (titles can name customers or money; same rule as the door signs).
+ */
+export function paletteLoopRows(loops: readonly Loop[], views: readonly AreaView[], shared: boolean, now: number): PaletteLoopRow[] {
+    const out: PaletteLoopRow[] = [];
+    if (shared) {
+        for (const v of paletteOrder(views)) { if (!v.top || v.state === 'quiet') continue;
+            out.push({ id: `loop-${v.area}`, group: v.state === 'needs-you' ? 'Needs you' : 'Open loops', label: `${v.area} · ${STATE_WORD[v.state]}`, hint: 'Shared room: titles hidden', loop: v.top }); }
+        return out;
+    }
+    for (const l of needsYouList(loops)) out.push({ id: `needs-${l.id}`, group: 'Needs you', label: `${l.area} · ${shortTitle(l.title, 48)}`, hint: `${l.id} · ${l.why} · since ${ago(now - l.since)}`, loop: l });
+    for (const v of paletteOrder(views)) { if (!v.top || v.state === 'needs-you') continue; const top = v.top;
+        out.push({ id: `loop-${v.area}`, group: 'Open loops', label: `${v.area} · ${shortTitle(top.title, 48)}`, hint: `${top.id} · ${STATE_WORD[v.state].toLowerCase()}${top.stale ? ' (no heartbeat)' : ''} ${v.since}${v.others ? ` · +${v.others} more` : ''}`, loop: top }); }
+    return out;
+}
+
 /** Stable fingerprint, so the renderer only repaints a sign when its words, state or greying changed. */
 export function viewKey(v: AreaView): string { return `${v.state}|${v.grey ? 'g' : ''}|${v.sign}`; }

@@ -124,7 +124,7 @@ import { RuntimeSnapshot, ReturnRecord, returnRecord, sinceYouLeft } from '../co
 import { mergeStatus } from '../common/agent-status-signals'; // promise-agent
 import { worldFromPack, worldPackId } from '../common/world-pack'; // World Director
 import type { WorldPack } from '../common/world-pack'; // World Director
-import { addAcks, applyAcks, areaViews, deskLoopCards, doneCheckIds, needsYouList, paletteOrder, parseLoopSource, readAcks, shortTitle, toLoops, ago, DEMO_AREAS, LOOPS_ACK_KEY, PROJECT_SOURCE_STALE_MS, STATE_WORD, type AreaView, type DeskAgentInput, type Loop, type LoopAcks, type LoopSourceDoc } from '../common/open-loops'; // open loops v1
+import { addAcks, applyAcks, areaViews, deskLoopCards, doneCheckIds, needsYouList, paletteLoopRows, parseLoopSource, readAcks, toLoops, DEMO_AREAS, LOOPS_ACK_KEY, PROJECT_SOURCE_STALE_MS, type AreaView, type DeskAgentInput, type Loop, type LoopAcks, type LoopSourceDoc } from '../common/open-loops'; // open loops v1
 import { roomRect } from '../common/world-model'; // open loops v1
 // --- end w2:onboard ---
 
@@ -924,11 +924,8 @@ export class OmoWorldWidget extends ReactWidget {
             for (const s of starterWorldEntries()) out.push({ id: s.id, group: 'World', label: s.label, hint: why ?? `${s.hint} (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => this.openStarterWorld(s.templateId) }); /* r4: starter worlds in Ctrl+K */
             for (const p of this.worldPacks) out.push({ id: `world-pack-${p.id}`, group: 'World', label: `Open generated world: ${p.prompt.slice(0, 48)}`, hint: why ?? `${p.walkable ? `${Math.round(p.walkable)} m² walkable, ` : ''}baked on this PC (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => { void this.openWorldPack(p.id); } }); /* World Director */ }
         /* open loops v1: every loop that needs you, oldest first (loop + age + one-line why); then each area's one loop */
-        { const now = Date.now();
-            for (const l of needsYouList(this.loopList)) { const room = this.loopRoomId(l.area);
-                out.push({ id: `needs-${l.id}`, group: 'Needs you', label: `${l.area} · ${shortTitle(l.title, 48)}`, hint: `${l.id} · ${l.why} · since ${ago(now - l.since)}`, keepHint: true, icon: room ? 'walk' : 'window', disabled: !room, run: () => this.goToLoop(l) }); }
-            for (const v of paletteOrder(this.loopViews)) { if (!v.top || v.state === 'needs-you') continue; const top = v.top, room = this.loopRoomId(v.area);
-                out.push({ id: `loop-${v.area}`, group: 'Open loops', label: `${v.area} · ${shortTitle(top.title, 48)}`, hint: `${top.id} · ${STATE_WORD[v.state].toLowerCase()}${top.stale ? ' (no heartbeat)' : ''} ${v.since}${v.others ? ` · +${v.others} more` : ''}`, keepHint: true, icon: room ? 'walk' : 'window', disabled: !room, run: () => this.goToLoop(top) }); } }
+        for (const r of paletteLoopRows(this.loopList, this.loopViews, this.loopsShared(), Date.now())) { const room = this.loopRoomId(r.loop.area); // look5: shared rooms get the state word only
+            out.push({ id: r.id, group: r.group, label: r.label, hint: r.hint, keepHint: true, icon: room ? 'walk' : 'window', disabled: !room, run: () => this.goToLoop(r.loop) }); }
         /* rooms spike: one room per project — every room this device visited, with what is still running there */
         for (const r of roomEntries(readRooms(safeStorage()), this.project?.path.fsPath(), this.roomActivity, Date.now())) out.push({ id: `project-room-${r.path}`, group: 'Rooms', label: r.label, hint: r.hint, icon: r.running ? 'terminal' : 'walk', disabled: r.current, run: () => this.goToRoom(r.path) });
         if (this.homeService) out.push({ id: 'new-project-room', group: 'Rooms', label: 'New project room…', hint: 'A new project folder with its room ready: desks, a live shell, agents one click away', icon: 'plus', run: this.newProjectRoom });
