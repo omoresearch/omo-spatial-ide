@@ -36,8 +36,14 @@ import '../../src/browser/glass-ui.css'; // glass (Kaviru option 3): last, so it
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service'; // r6 desktop
 import { NativeFileDialogService, OmoDesktopContribution, desktopBridge } from './desktop-shell'; // r6 desktop
 import { OmoVscodeFeelContribution } from './vscode-feel'; // r6 M3
+import { OmoRoomsPersistService, OMO_ROOMS_PERSIST_PATH } from '../common/rooms-persist-protocol'; // rooms-persist
+import { OmoRoomsPersistContribution } from './rooms-persist'; // rooms-persist
 
 export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
+    // rooms-persist: bound FIRST so its initialize() (restore rooms from disk) runs before any other contribution reads storage.
+    bind(OmoRoomsPersistService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoRoomsPersistService>(ctx.container, OMO_ROOMS_PERSIST_PATH)).inSingletonScope();
+    bind(OmoRoomsPersistContribution).toSelf().inSingletonScope();
+    bind(FrontendApplicationContribution).toService(OmoRoomsPersistContribution);
     bind(OmoRuntimeService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoRuntimeService>(ctx.container, OMO_RUNTIME_PATH)).inSingletonScope();
     bind(OmoWebService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoWebService>(ctx.container, OMO_WEB_PATH)).inSingletonScope();
     // w2:mp-client: OmoPresenceService is now the ROUTED service (local room-presence or remote room), so

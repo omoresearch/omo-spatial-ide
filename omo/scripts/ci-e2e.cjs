@@ -37,6 +37,12 @@ const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
             const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', value => resolve(value)); });
             if (code !== 0) throw new Error(`Real app ${name} failed with exit ${code}`);
         }
+        // rooms-persist: quits, wipes the window profile and relaunches, so it starts its own app on a free port.
+        {
+            const child = spawn(process.execPath, [path.join(ROOT, 'scripts/rooms-persist-real.cjs'), path.join(evidence, 'rooms-persist')], { cwd: ROOT, env: { ...process.env, OMO_CI_PORT: '' }, shell: false, stdio: 'inherit' });
+            const code = await new Promise((resolve, reject) => { child.once('error', reject); child.once('exit', value => resolve(value)); });
+            if (code !== 0) throw new Error(`Real app rooms-persist-real.cjs failed with exit ${code}`);
+        }
         // ssh-desks: needs a fixture `ssh` on its own app's PATH, so it starts its own app on a free port.
         {
             const child = spawn(process.execPath, [path.join(ROOT, 'scripts/ssh-desk-real.cjs')], { cwd: ROOT, env: { ...process.env, OMO_CI_PORT: '' }, shell: false, stdio: 'inherit' });
