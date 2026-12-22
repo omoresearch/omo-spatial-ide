@@ -591,3 +591,25 @@ select.omo-machine-field { min-width: 220px; }
 .omo-machine-result b { font-weight: 650; display: block; }
 .omo-machine-result small { display: block; color: var(--omo-text-2, #b9c6c3); font-size: var(--omo-fs-2xs); }
 .omo-machine-note { font-size: var(--omo-fs-xs); color: var(--omo-text-2, #b9c6c3); }
+
+/* follow-you desks: Your machines */
+.omo-machine-wide { grid-column: 1 / -1; }
+.omo-machines { display: flex; flex-direction: column; gap: 8px; max-width: 760px; }
+.omo-machines-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.omo-machines-list, .omo-machines-desks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.omo-machines-item { border: 1px solid var(--omo-line, #ffffff14); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.omo-machines-row { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.omo-machines-row b { font-size: var(--omo-fs-xs); font-weight: 650; }
+.omo-machines-row small, .omo-machines-desks small { color: var(--omo-text-3); font-size: var(--omo-fs-2xs); }
+.omo-machines-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: center; background: var(--omo-text-3); }
+.omo-machines-dot.is-awake { background: var(--omo-ok); }
+.omo-machines-dot.is-asleep { background: var(--omo-warn, #d9a441); }
+.omo-machines-dot.is-error { background: var(--omo-danger); }
+.omo-machines-desks li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 16px; }
+.omo-machines-desks li span { display: flex; flex-direction: column; min-width: 0; }
+.omo-machines-desks em { color: var(--omo-text-3); font-size: var(--omo-fs-2xs); font-style: normal; }
+.omo-machines-msg { margin: 0; padding-left: 16px; color: var(--omo-text-2, #b9c6c3); font-size: var(--omo-fs-2xs); line-height: 1.45; max-width: 70ch; }
+.omo-machines-msg.is-bad { color: var(--omo-danger); }
+.omo-machines-auto { display: flex; align-items: center; gap: 6px; padding-left: 16px; font-size: var(--omo-fs-2xs); color: var(--omo-text-2, #b9c6c3); }
+.omo-station-where { opacity: 0.7; font-weight: 400; }
+.omo-machines-panel { max-height: 360px; overflow-y: auto; }

@@ -194,7 +194,7 @@ const PAYLOAD_REQUIRED = [
     ...LICENCE_FILES, 'desktop/main.cjs', 'desktop/preload.cjs', 'desktop/menu.cjs', 'desktop/main-logic.cjs', 'desktop/channels.cjs', // r6
     'omo', 'omo-app', 'omo-room-server', 'scripts/start.cjs', 'scripts/desktop-launch.cjs', 'scripts/runtime-ide-plugins.cjs', 'ide-extensions.lock.json',
     'browser-app/lib/backend/main.js', 'browser-app/lib/frontend/index.html', 'browser-app/lib/frontend/omo-exr-worker.js' /* r6 */, 'browser-app/src-gen/backend/main.js',
-    'runtime/omo_spatial_host.py', 'runtime/prompt_env.py', 'runtime/desk_commands.py', 'runtime/claude_status_hook.py', 'runtime/claude_with_status.sh', 'runtime/claude_session.sh', 'runtime/dsh_web_launch.py',
+    'runtime/omo_spatial_host.py', 'runtime/omo_helper.py' /* follow-you */, 'runtime/prompt_env.py', 'runtime/desk_commands.py', 'runtime/claude_status_hook.py', 'runtime/claude_with_status.sh', 'runtime/claude_session.sh', 'runtime/dsh_web_launch.py',
     'runtime/guarded_hermes_exec.py', 'runtime/owned_agent_exec.py', 'runtime/owned_agent_launch.py', 'runtime/owned_pty_process.py', 'runtime/process_identity.py',
     'runtime/bridge/omobridge.py', 'runtime/bridge/tmux.conf',
     'server/omo-room-server.cjs', 'server/src/server.cjs', 'server/src/hub.cjs', 'server/vendor/world-model.cjs', 'server/vendor/presence-protocol.cjs',

@@ -45,7 +45,17 @@ export interface SessionWorkspace {
 /** ssh-desks: a machine a desk can run its terminal on, over SSH (keys stay in ssh-agent / the macOS Keychain). */
 export interface DeskMachine { id: string; label: string; target: string }
 export interface DeskMachineState { id: string; label: string; remote: boolean; fallback?: boolean; notice?: string }
-export type MachineProbeKind = 'ok' | 'unreachable' | 'unknown-host' | 'auth' | 'host-key' | 'no-tmux' | 'no-python' | 'no-bash' | 'error';
+export type MachineProbeKind = 'ok' | 'unreachable' | 'unknown-host' | 'auth' | 'host-key' | 'no-tmux' | 'no-python' | 'no-bash' | 'version' | 'error';
+/** follow-you desks: one machine in "Your machines" (this computer is not listed: its desks are the local ones). */
+export interface MachineDesksInfo {
+    machineId: string; label: string; target: string;
+    /** awake = answered now; asleep = answered before but not now (lid closed, sleeping, offline); offline = never answered. */
+    state: 'awake' | 'asleep' | 'offline' | 'error';
+    message: string; ms: number; os?: string;
+    helper: boolean; helperKit?: string; versionOk: boolean; upSeconds?: number; clients?: number;
+    autostart: boolean; linger?: boolean; lastSeen?: number; oldDesks?: number;
+    desks: { workspaceId: string; name: string; state: string; stations: string[]; tabs: { id: string; name: string; kind: string; state: string; busy: boolean }[] }[];
+}
 export interface MachineProbe { ok: boolean; kind: MachineProbeKind; message: string; ms: number; os?: string; arch?: string; tmux?: string; python?: string; agents?: string[] }
 /** One row of the workspace board: live metadata plus the stations bound to it. */
 export interface WorkspaceSummary extends SessionWorkspace {
@@ -157,5 +167,12 @@ export interface OmoRuntimeService {
     testMachine?(input: { label?: string; target: string }): Promise<MachineProbe>;
     /** machineId '' = this computer (the default). */
     setDeskMachine?(input: { stationId: string; machineId: string }): Promise<void>;
+    // --- follow-you desks (additive) ---
+    /** Every saved machine: awake/asleep, helper version, autostart, and the desks it shares with every Omo window. */
+    listMachineDesks?(): Promise<MachineDesksInfo[]>;
+    /** Point a desk at a desk that already runs on that machine (made by any Omo window). */
+    useSharedDesk?(input: { stationId: string; projectUri: string; machineId: string; workspaceId: string }): Promise<void>;
+    /** Opt-in: keep that machine's desk helper running after a restart (launchd / systemd user unit). Never sudo. */
+    setMachineAutostart?(input: { machineId: string; on: boolean }): Promise<{ ok: boolean; on: boolean; message: string }>;
 }
 export const OmoRuntimeService = Symbol('OmoRuntimeService');

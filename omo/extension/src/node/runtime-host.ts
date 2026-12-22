@@ -165,6 +165,7 @@ export class RuntimeHost {
                 if (!started && msg.id === 0) {
                     started = true;
                     if (readyTimer) clearTimeout(readyTimer);
+                    this.onReady(msg as { result?: { helper?: unknown } });
                     resolve();
                     return;
                 }
@@ -204,6 +205,9 @@ export class RuntimeHost {
             });
         });
     }
+
+    /** The host said ready (follow-you: a remote helper adds who it is and its version). */
+    protected onReady(_ready: { result?: { helper?: unknown } }): void { /* local: nothing */ }
 
     /** Longest pipe line accepted from the host. Local: unbounded (unchanged); a remote host sets a bound. */
     protected get maxLineBytes(): number { return Infinity; }

@@ -1,4 +1,4 @@
-import type { AgentKind, DeskMachine, FindResult, HostStatus, MachineProbe, OmoRuntimeService, RuntimeFrame, RuntimePoll, SessionTab, SessionWorkspace, ViewModes, WorkspaceSummary } from '../common/runtime-protocol';
+import type { AgentKind, DeskMachine, FindResult, HostStatus, MachineDesksInfo, MachineProbe, OmoRuntimeService, RuntimeFrame, RuntimePoll, SessionTab, SessionWorkspace, ViewModes, WorkspaceSummary } from '../common/runtime-protocol';
 import type { AgentTaskTarget } from './agent-task-draft';
 import type { StationRecipe } from './station-recipe';
 export type { AgentTaskTarget } from './agent-task-draft';
@@ -81,6 +81,10 @@ export interface RuntimeConsoleState {
     machines?: DeskMachine[];
     deskMachine?: string;
     machineTest?: { target: string; testing: boolean; result?: MachineProbe };
+    /** follow-you: "Your machines" (each saved machine, awake/asleep, its shared desks), and per-machine action notes. */
+    machineDesks?: MachineDesksInfo[];
+    machineDesksLoading?: boolean;
+    machineNote?: { machineId: string; ok: boolean; message: string };
 }
 export interface LauncherOption { kind: AgentKind; label: string; available: boolean; reason: string; installHint?: string }
 export interface StorageLike { getItem(key: string): string | null; setItem(key: string, value: string): void }
@@ -566,7 +570,9 @@ export class RuntimeConsoleController {
         try { result = await this.service.poll({ viewId, afterSequence: this.current.sequence }); } catch (error) {
             if (this.pollInFlight === gen) this.pollInFlight = -1;
             if (epoch !== this.epoch || gen !== this.viewGen) return;
-            this.set({ phase: 'reconnecting', error: `Connection lost: ${message(error)}`, statusText: 'Connection lost. Reconnecting…' });
+            // follow-you: a desk on another machine says where it runs and that the machine may be asleep.
+            const away = this.current.workspace?.machine?.remote ? this.current.workspace.machine.label : '';
+            this.set({ phase: 'reconnecting', error: `Connection lost: ${message(error)}`, statusText: away ? `Not reaching ${away}: asleep, lid closed or offline. Reconnecting…` : 'Connection lost. Reconnecting…' });
             this.later(() => void this.pollOnce(epoch, gen), this.options.retryMs ?? RETRY_MS);
             return;
         }
@@ -722,6 +728,42 @@ export class RuntimeConsoleController {
         if (typeof this.service.removeMachine !== 'function') return;
         try { await this.service.removeMachine(id); } catch (error) { this.set({ error: `Could not remove the machine: ${message(error)}` }); }
         await this.loadMachines();
+    }
+    // --- follow-you desks ---
+    /** Ask every saved machine what it runs (bounded ~10 s; a sleeping machine says so). Never throws. */
+    async loadMachineDesks(): Promise<MachineDesksInfo[] | undefined> {
+        if (typeof this.service.listMachineDesks !== 'function' || this.disposed) return undefined;
+        this.set({ machineDesksLoading: true });
+        try {
+            const list = await this.service.listMachineDesks();
+            if (!this.disposed) this.set({ machineDesks: list, machineDesksLoading: false });
+            return list;
+        } catch (error) {
+            if (!this.disposed) this.set({ machineDesksLoading: false, error: `Could not list your machines: ${message(error)}` });
+            return undefined;
+        }
+    }
+    /** Use a desk that already runs on that machine (made by any Omo window) for THIS desk, then open it. */
+    async useSharedDesk(machineId: string, workspaceId: string): Promise<void> {
+        const binding = this.binding;
+        if (!binding || typeof this.service.useSharedDesk !== 'function' || this.current.acting) return;
+        const label = this.current.machineDesks?.find(m => m.machineId === machineId)?.label ?? 'that machine';
+        this.set({ statusText: `Connecting to ${label} over SSH…`, error: '' });
+        try { await this.service.useSharedDesk({ stationId: binding.stationId, projectUri: binding.projectUri, machineId, workspaceId }); } catch (error) {
+            this.set({ error: `Could not use that desk: ${message(error)}` }); return;
+        }
+        this.set({ deskMachine: machineId, notice: '' });
+        await this.open(binding, undefined);
+    }
+    /** Opt-in autostart of a machine's desk helper. Plain result line under that machine. */
+    async setMachineAutostart(machineId: string, on: boolean): Promise<void> {
+        if (typeof this.service.setMachineAutostart !== 'function') return;
+        this.set({ machineNote: { machineId, ok: true, message: on ? 'Turning autostart on…' : 'Turning autostart off…' } });
+        let r: { ok: boolean; on: boolean; message: string };
+        try { r = await this.service.setMachineAutostart({ machineId, on }); } catch (error) { r = { ok: false, on: !on, message: message(error) }; }
+        if (this.disposed) return;
+        const list = this.current.machineDesks?.map(m => m.machineId === machineId && r.ok ? { ...m, autostart: r.on } : m);
+        this.set({ machineNote: { machineId, ok: r.ok, message: r.message }, machineDesks: list });
     }
     /** Point this desk at a machine ('' = this computer) and reopen it there. Tabs on the old machine keep running. */
     async setDeskMachine(machineId: string): Promise<void> {

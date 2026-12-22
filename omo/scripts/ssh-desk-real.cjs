@@ -27,7 +27,9 @@ async function freePort() {
         && spawnSync(p, ['-c', 'import sys;sys.exit(0 if sys.version_info>=(3,11) else 1)']).status === 0);
     if (!LIVE && !python) { console.log('SKIP ssh-desk-real: no Python 3.11+ for the fixture machine'); return; }
     const env = { ...process.env, THEIA_CONFIG_DIR: path.join(S, 'theia'), OMO_SPATIAL_DATA: path.join(S, 'data'), OMO_SPATIAL_TMUX: tmux,
-        OMO_SPATIAL_TMUX_SOCKET: socket, OMO_URL: `http://127.0.0.1:${port}` };
+        OMO_SPATIAL_TMUX_SOCKET: socket, OMO_URL: `http://127.0.0.1:${port}`,
+        // follow-you: this run's own desk share (tmux socket omo-desk-<share>), never a real machine's shared desks.
+        OMO_SPATIAL_DESK_SHARE: `ci${run}` };
     if (!LIVE) {
         const bin = path.join(S, 'sshbin'), home = path.join(S, 'remote home'), tools = path.join(S, 'remote-tools');
         for (const d of [bin, home, tools]) fs.mkdirSync(d, { recursive: true });
@@ -58,13 +60,16 @@ exec env -i HOME='${home}' USER=remote SHELL=/bin/bash PATH='${tools}:/usr/bin:/
         try { process.kill(-server.pid, 'SIGKILL'); } catch { /* gone */ }
         spawnSync(tmux, ['-L', socket, 'kill-server'], { stdio: 'ignore' });
         // The "remote" tmux server this IDE started (socket omo-desk-<ide id>): fixture = on this computer.
-        const ide = (() => { try { return fs.readFileSync(path.join(env.OMO_SPATIAL_DATA, 'desk-machine-id'), 'utf8').trim(); } catch { return ''; } })();
-        if (!/^[0-9a-f]{10}$/.test(ide)) { /* no remote desk was started */ }
-        else if (!LIVE) {
-            spawnSync(tmux, ['-L', `omo-desk-${ide}`, 'kill-server'], { stdio: 'ignore' });
-            try { fs.rmSync(path.join(os.tmpdir(), `tmux-${process.getuid()}`, `omo-desk-${ide}`), { force: true }); } catch { /* gone */ }
+        // follow-you: the remote desks of this run live under share ci<run> (helper + tmux socket omo-desk-ci<run>).
+        const share = env.OMO_SPATIAL_DESK_SHARE;
+        if (!LIVE) {
+            const data = path.join(S, 'remote home', '.omo-desk', `data-${share}`);
+            const helper = fs.existsSync(path.join(S, 'remote home', '.omo-desk')) ? fs.readdirSync(path.join(S, 'remote home', '.omo-desk')).filter(n => n.startsWith('runtime-')).map(n => path.join(S, 'remote home', '.omo-desk', n, 'omo_helper.py')).find(f => fs.existsSync(f)) : undefined;
+            if (helper) spawnSync(python, ['-I', '-B', helper, 'stop'], { env: { OMO_DATA: data, PATH: '/usr/bin:/bin' }, stdio: 'ignore', timeout: 15000 });
+            spawnSync(tmux, ['-L', `omo-desk-${share}`, 'kill-server'], { stdio: 'ignore' });
+            try { fs.rmSync(path.join(os.tmpdir(), `tmux-${process.getuid()}`, `omo-desk-${share}`), { force: true }); } catch { /* gone */ }
         } else {
-            spawnSync('ssh', ['-T', '-o', 'BatchMode=yes', '--', LIVE, `sh -lc '~/.omo-desk/bin/tmux -L omo-desk-${ide} kill-server 2>/dev/null; tmux -L omo-desk-${ide} kill-server 2>/dev/null; rm -rf ~/.omo-desk/data-${ide}'`], { stdio: 'ignore', timeout: 20000 });
+            spawnSync('ssh', ['-T', '-o', 'BatchMode=yes', '--', LIVE, `sh -lc 'D=~/.omo-desk; P=$D/python/bin/python3; [ -x $P ] || P=python3; for h in $D/runtime-*/omo_helper.py; do OMO_DATA=$D/data-${share} $P -I -B $h stop 2>/dev/null; break; done; $D/bin/tmux -L omo-desk-${share} kill-server 2>/dev/null; tmux -L omo-desk-${share} kill-server 2>/dev/null; rm -rf $D/data-${share}'`], { stdio: 'ignore', timeout: 20000 });
         }
         fs.rmSync(S, { recursive: true, force: true });
     }
