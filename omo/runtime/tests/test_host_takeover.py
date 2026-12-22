@@ -159,7 +159,8 @@ class RealLock(unittest.TestCase):
             if p.poll() is None:
                 p.kill()
             p.wait()
-            p.stdout.close()
+            if p.stdout:
+                p.stdout.close()
 
     def fake_for(self, pid, **over):
         """The real holder pid dressed as an orphaned host (or as told), real signal and liveness."""
@@ -205,6 +206,28 @@ class RealLock(unittest.TestCase):
         out = ht.take_over(self.data, procs=fake, settle=0, wait=1)
         self.assertNotEqual(out["result"], "stopped")
         self.assertIsNone(p.poll())
+
+    def test_reap_kills_only_a_still_orphaned_windowless_backend(self):
+        p = subprocess.Popen([sys.executable, "-c", "import signal,time\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\nwhile True: time.sleep(1)"])
+        self.procs.append(p)
+        real = ht.Procs(); tok = real.token(p.pid)
+        fake = FakeProcs({str(p.pid): (BACKEND, "1"), "1": (LAUNCHD, "0")}, conns={str(p.pid): 0})
+        fake.alive, fake.kill, fake.token = real.alive, real.kill, real.token
+        # a window connected again meanwhile: left alone
+        fake.conns = {str(p.pid): 1}
+        self.assertEqual(ht.reap(str(p.pid), tok, procs=fake, grace=0.3), "left")
+        self.assertIsNone(p.poll())
+        # not re-parented (its app came back?): left alone
+        fake.conns = {str(p.pid): 0}; fake.table[str(p.pid)] = (BACKEND, "999"); fake.table["999"] = (START, "1")
+        self.assertEqual(ht.reap(str(p.pid), tok, procs=fake, grace=0.3), "left")
+        self.assertIsNone(p.poll())
+        # a recycled pid (other start time): left alone
+        self.assertEqual(ht.reap(str(p.pid), "another-process", procs=fake, grace=0.3), "gone")
+        self.assertIsNone(p.poll())
+        # still the same orphaned backend with no window after the grace: SIGKILL
+        fake.table[str(p.pid)] = (BACKEND, "1")
+        self.assertEqual(ht.reap(str(p.pid), tok, procs=fake, grace=0.3), "killed")
+        self.assertEqual(p.wait(5), -signal.SIGKILL)
 
     def test_cli_prints_one_json_line(self):
         r = subprocess.run([sys.executable, "-I", "-B", os.path.join(RUNTIME, "host_takeover.py"), self.data, "check"],

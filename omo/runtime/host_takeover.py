@@ -24,8 +24,10 @@ Anything else is "busy" (another Omo window really uses it: a running app, a dev
 or "unknown" (cannot be proven). Both are left alone. Fail closed: every unreadable fact is "unknown".
 
 A leftover backend gets SIGTERM: Theia's own graceful shutdown stops the host through its pipe (views close, lock
-released). A leftover host without a backend gets SIGTERM directly (its handler closes views and exits). Never
-SIGKILL, never the tmux server. Before each signal the pid + start time is checked again (a recycled pid is never hit).
+released). A leftover host without a backend gets SIGTERM directly (its handler closes views and exits). The host is
+never SIGKILLed and the tmux server is never touched. Only a leftover BACKEND that is still running 5 s after its host
+has exited (macOS: it spins on a dead stdout pipe) gets SIGKILL, after the same checks again (reap). Before each
+signal the pid + start time is checked again (a recycled pid is never hit).
 """
 import fcntl
 import importlib.util
@@ -41,6 +43,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 LOCK_NAME = "spatial-host.lock"
 REPARENT_NAMES = {"launchd", "init", "systemd"}
 WAIT_SECONDS = 12.0
+REAP_GRACE = 5.0
 
 
 def _identity():
@@ -85,6 +88,24 @@ class Procs:
         if r.returncode != 0:
             return None          # lsof exits 1 on errors and for a gone pid too: never read that as "no windows"
         return count_inbound(r.stdout)
+
+    def kill(self, pid, token):
+        if not self.alive(pid, token):
+            return False
+        try:
+            os.kill(int(pid), signal.SIGKILL)
+            return True
+        except OSError:
+            return False
+
+    def reap_later(self, pid, token):
+        """Run reap() in a detached process, so the new Omo does not wait for it."""
+        try:
+            subprocess.Popen([sys.executable, "-I", "-B", os.path.abspath(__file__), "/", "reap", str(int(pid)), token],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True, close_fds=True)
+        except (OSError, ValueError):
+            pass
 
     def signal(self, pid, token):
         if not self.alive(pid, token):
@@ -223,12 +244,36 @@ def take_over(data, procs=None, check_only=False, settle=1.5, wait=WAIT_SECONDS)
         time.sleep(0.1)
     for _ in range(20):
         if lock_state(data)[0] == "free":
+            if decision["what"] == "backend" and procs.alive(decision["stop"], decision["token"]):
+                procs.reap_later(decision["stop"], decision["token"])
             return {"result": "stopped", "what": decision["what"]}
         time.sleep(0.1)
     return {"result": "unknown", "why": "the leftover did not stop in time"}
 
 
+def reap(pid, token, procs=None, grace=REAP_GRACE):
+    """A leftover backend whose host is already gone but which does not finish exiting (seen on macOS: its stdout is a
+    pipe to a dead launcher, so it spins at 100% CPU and its graceful stop never completes). After `grace` seconds,
+    if it is STILL the same process, still re-parented and still has no window, end it with SIGKILL. It owns no desk
+    state any more: its host has exited and released the data folder; tmux keeps every desk."""
+    procs = procs or Procs()
+    end = time.time() + grace
+    while time.time() < end:
+        if not procs.alive(pid, token):
+            return "gone"
+        time.sleep(0.25)
+    argv = procs.argv(pid)
+    if not procs.alive(pid, token) or not _has(argv, "backend/main.js") or _reparented(procs, pid) is not True:
+        return "left"
+    if procs.connections(pid) != 0:
+        return "left"
+    return "killed" if procs.kill(pid, token) else "left"
+
+
 def main(argv):
+    if len(argv) == 5 and argv[2] == "reap" and argv[3].isdigit():
+        print(json.dumps({"reap": reap(argv[3], argv[4])}))
+        return 0
     if len(argv) < 2 or not os.path.isabs(argv[1]) or (len(argv) > 2 and argv[2] != "check"):
         print(json.dumps({"result": "unknown", "why": "usage: host_takeover.py <absolute data dir> [check]"}))
         return 2
