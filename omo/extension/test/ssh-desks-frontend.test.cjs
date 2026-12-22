@@ -86,3 +86,52 @@ test('an older backend without machines: the console keeps working and shows no 
     assert.equal(env.controller.state.machines, undefined);
     assert.equal(service.named('openWorkspace').length, 1);
 });
+
+// follow-you desks: Your machines, Use here, autostart and the asleep status line (controller level).
+class FollowRuntime extends MachineRuntime {
+    constructor() { super(); this.listed = [{ machineId: 'intel-mac', label: 'Intel Mac', target: 'intelmac', state: 'awake', message: 'Connected', ms: 300, helper: true, helperKit: 'k', versionOk: true, upSeconds: 600, clients: 1, autostart: false,
+        desks: [{ workspaceId: 'ws-9', name: 'Build desk', state: 'running', stations: ['terminal-2'], tabs: [{ id: 't1', name: 'Shell 1', kind: 'shell', state: 'running', busy: true }] }] }]; }
+    async listMachineDesks() { this.record('listMachineDesks'); return this.listed; }
+    async useSharedDesk(input) { this.record('useSharedDesk', input); this.desks[input.stationId] = input.machineId; }
+    async setMachineAutostart(input) { this.record('setMachineAutostart', input); return { ok: true, on: input.on, message: input.on ? 'Autostart is on: Intel Mac starts its desk helper when you log in, and restarts it if it stops.' : 'Autostart is off on Intel Mac.' }; }
+}
+
+test('follow-you: Your machines lists shared desks; Use here binds this desk to one and re-opens it on that machine', async () => {
+    const service = new FollowRuntime();
+    service.pollQueue.push({ state: 'live', frame: { sequence: 1, cols: 80, rows: 22, lines: ['$'] } });
+    const env = H.make({ service });
+    await env.controller.bind(DESK); await H.settle();
+    const list = await env.controller.loadMachineDesks();
+    assert.equal(list[0].desks[0].name, 'Build desk');
+    assert.equal(env.controller.state.machineDesks.length, 1);
+    await env.controller.useSharedDesk('intel-mac', 'ws-9'); await H.settle();
+    assert.deepEqual(service.named('useSharedDesk').map(c => c.arg), [{ stationId: 'terminal-1', projectUri: 'file:///p/a', machineId: 'intel-mac', workspaceId: 'ws-9' }]);
+    assert.equal(service.named('openWorkspace').length, 2, 're-opened');
+    assert.equal(env.controller.state.deskMachine, 'intel-mac');
+    assert.match(env.controller.state.statusText, /on Intel Mac/);
+});
+
+test('follow-you: autostart is opt-in per machine and shows the plain result; an older backend shows no list', async () => {
+    const service = new FollowRuntime();
+    const env = H.make({ service });
+    await env.controller.loadMachineDesks();
+    await env.controller.setMachineAutostart('intel-mac', true);
+    assert.deepEqual(service.named('setMachineAutostart').map(c => c.arg), [{ machineId: 'intel-mac', on: true }]);
+    assert.equal(env.controller.state.machineDesks[0].autostart, true);
+    assert.match(env.controller.state.machineNote.message, /^Autostart is on/);
+    const old = H.make({ service: new H.FakeRuntime() });
+    assert.equal(await old.controller.loadMachineDesks(), undefined);
+});
+
+test('follow-you: a remote desk whose machine stops answering says it may be asleep, then reconnects', async () => {
+    const service = new FollowRuntime();
+    service.desks['terminal-1'] = 'intel-mac';
+    service.pollQueue.push({ state: 'live', frame: { sequence: 1, cols: 80, rows: 22, lines: ['$'] } });
+    const env = H.make({ service });
+    await env.controller.bind(DESK); await H.settle();
+    assert.equal(env.controller.state.phase, 'live');
+    service.pollQueue.push(() => { throw new Error('runtime host stopped'); });
+    for (let i = 0; i < 4 && env.controller.state.phase !== 'reconnecting'; i++) await env.timers.tick();
+    assert.equal(env.controller.state.phase, 'reconnecting');
+    assert.match(env.controller.state.statusText, /^Not reaching Intel Mac: asleep, lid closed or offline\. Reconnecting…$/);
+});
