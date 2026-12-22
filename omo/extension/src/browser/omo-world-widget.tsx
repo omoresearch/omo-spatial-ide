@@ -271,7 +271,6 @@ export class OmoWorldWidget extends ReactWidget {
     private loopList: Loop[] = [];
     private loopDoc?: LoopSourceDoc;
     private loopDocOkAt = 0;
-    private loopRoomHere?: string;
     private loopsShared(): boolean { return this.presenceState.phase === 'joined' || !!this.worldStore?.remoteActive; }
     private loopWorld(): WorldSpec | undefined { return this.currentWorldStore()?.world ?? this.worldScene?.currentWorld(); }
     /** The room (label) a floor point is in, or undefined outside every room. */
@@ -308,7 +307,9 @@ export class OmoWorldWidget extends ReactWidget {
         const loops = applyAcks(toLoops([...(this.loopDoc?.cards ?? []), ...desks], DEMO_AREAS, now), this.readLoopAcks());
         const rooms = (this.loopWorld()?.entities ?? []).filter(e => e.kind === 'room').map(e => (e.label ?? e.id));
         const areas = [...new Set([...rooms, ...(this.loopDoc?.source === 'kanban' ? DEMO_AREAS.map(r => r.area) : []), ...loops.map(l => l.area)])];
-        let views = areaViews(areas, loops, now, { shared: this.loopsShared(), sourceAgeMs: this.loopDoc ? now - this.loopDocOkAt : 0 });
+        // a project's own file: its age is the file's (an abandoned loops.json greys); a live board: the last good answer
+        const sourceAt = this.loopDoc ? (this.loopDoc.source.startsWith('project:') ? Math.min(this.loopDocOkAt, this.loopDoc.at) : this.loopDocOkAt) : now;
+        let views = areaViews(areas, loops, now, { shared: this.loopsShared(), sourceAgeMs: now - sourceAt });
         if (!this.loopDoc) views = views.filter(v => v.top); // desk agents only: rooms with nothing open keep their plain sign
         this.loopList = loops; this.loopViews = views;
         // test hooks (ids only, never titles): the needs-you order and the agent tabs that feed desk loops
@@ -323,7 +324,8 @@ export class OmoWorldWidget extends ReactWidget {
         if (!this.room || document.visibilityState === 'hidden' || this.loopBusy) return;
         this.loopBusy = true;
         try {
-            const res = await fetch('/omo-loops.json', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+            const root = this.project ? `?root=${encodeURIComponent(this.project.toString())}` : '';
+            const res = await fetch(`/omo-loops.json${root}`, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
             this.node.dataset.loopFetch = `${++this.loopTicks}:${res.status}`;
             if (res.status === 404) { this.loopDoc = undefined; }
             else if (res.ok) { const doc = parseLoopSource(await res.json(), Date.now()); if (doc) { this.loopDoc = doc; this.loopDocOkAt = Date.now(); } }
@@ -332,12 +334,18 @@ export class OmoWorldWidget extends ReactWidget {
         finally { this.loopBusy = false; }
         this.recomputeLoops();
     }
-    /** Walking into a room acknowledges its done-check loops (only when the room changes, not every step). */
+    /**
+     * Walking into a room acknowledges its done-check loops. Only a real change of room while walking counts: the first
+     * pose after the world (re)loads only records where you are (opening the app inside a room acknowledges nothing),
+     * and the record is reset when the world or project changes.
+     */
+    private loopSeat?: { world: string; room?: string };
     private loopPose(pose: PlayerPose): void {
-        const here = this.loopRoomAt(pose.x, pose.z);
-        if (here === this.loopRoomHere) return;
-        this.loopRoomHere = here;
-        if (here) this.acknowledgeLoops(doneCheckIds(this.loopList, here));
+        const world = `${this.project?.toString() ?? ''}|${this.loopWorld()?.name ?? ''}`, here = this.loopRoomAt(pose.x, pose.z);
+        const prev = this.loopSeat; this.loopSeat = { world, room: here };
+        if (!prev || prev.world !== world || prev.room === here || !here) return;
+        if (this.node.querySelector('.omo-scene-wrap')?.getAttribute('data-navigation') === 'overview') return;
+        this.acknowledgeLoops(doneCheckIds(this.loopList, here));
     }
     private loopRoomId(area: string): string | undefined {
         return this.loopWorld()?.entities.find(e => e.kind === 'room' && (e.label ?? e.id).toLowerCase() === area.toLowerCase())?.id;

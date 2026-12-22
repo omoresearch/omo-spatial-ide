@@ -29,7 +29,8 @@ export function readKanbanLoops(file: string, nowSec: number): LoopCard[] {
         const rows = db.prepare(`SELECT t.id, t.title, t.status, t.block_kind, t.assignee, t.created_at, t.started_at, t.completed_at, t.last_heartbeat_at,
                 (SELECT MAX(e.created_at) FROM task_events e WHERE e.task_id = t.id AND e.kind = 'blocked') AS blocked_at
             FROM tasks t WHERE t.status NOT IN ('archived', 'done') OR (t.status = 'done' AND t.completed_at > ?)
-            ORDER BY t.created_at DESC LIMIT 200`).all(nowSec - 86400);
+            ORDER BY CASE WHEN t.status IN ('blocked', 'triage', 'review') THEN 0 WHEN t.status = 'running' THEN 1 WHEN t.status = 'done' THEN 2 ELSE 3 END, t.created_at ASC
+            LIMIT 500`).all(nowSec - 86400); // a person waiting is never cut: needs-you first, oldest first (500 = the frontend parse cap)
         return rows.filter(r => typeof r.id === 'string' && typeof r.status === 'string').map(r => ({
             id: r.id as string, kind: 'card' as const, title: String(r.title ?? '').slice(0, 300), status: r.status as string,
             blockKind: typeof r.block_kind === 'string' ? r.block_kind : undefined, assignee: typeof r.assignee === 'string' ? r.assignee : undefined,
@@ -49,21 +50,34 @@ export function readProjectLoops(root: string | undefined, now: number): LoopSou
     } catch { return undefined; }
 }
 
-export interface OpenLoopsOptions { workspaceRoot(): Promise<string | undefined>; env?: NodeJS.ProcessEnv; now?: () => number }
+export interface OpenLoopsOptions {
+    /** The project folder the ASKING window has open (its `?root=` query), only if this backend knows it as a workspace. */
+    projectRoot(requested: string | undefined): Promise<string | undefined>;
+    env?: NodeJS.ProcessEnv; now?: () => number;
+}
+/** Polls from several windows share one board read for this long (the kanban read is synchronous). */
+export const KANBAN_CACHE_MS = 1500;
 
 /** One answer of the source (also the unit-test entry): the doc, or undefined when no source is set up. */
-export async function loopSource(opts: OpenLoopsOptions): Promise<LoopSourceDoc | undefined> {
+export async function loopSource(opts: OpenLoopsOptions, requested?: string, cache?: { at: number; doc?: LoopSourceDoc }): Promise<LoopSourceDoc | undefined> {
     const env = opts.env ?? process.env, now = (opts.now ?? Date.now)();
     if (env.OMO_SPATIAL_TEAM_MODE === '1' || env.OMO_SPATIAL_MODE === 'team') return undefined;
-    if (env.OMO_LOOPS_KANBAN) return { format: LOOP_SOURCE_FORMAT, version: 1, at: now, source: 'kanban', cards: readKanbanLoops(env.OMO_LOOPS_KANBAN, now / 1000) };
-    return readProjectLoops(await opts.workspaceRoot().catch(() => undefined), now);
+    if (env.OMO_LOOPS_KANBAN) {
+        if (cache?.doc && now - cache.at < KANBAN_CACHE_MS) return cache.doc;
+        const doc: LoopSourceDoc = { format: LOOP_SOURCE_FORMAT, version: 1, at: now, source: 'kanban', cards: readKanbanLoops(env.OMO_LOOPS_KANBAN, now / 1000) };
+        if (cache) { cache.at = now; cache.doc = doc; }
+        return doc;
+    }
+    return readProjectLoops(await opts.projectRoot(requested).catch(() => undefined), now);
 }
 
 export class OpenLoopsRoute implements BackendApplicationContribution {
+    private cache: { at: number; doc?: LoopSourceDoc } = { at: 0 };
     constructor(private readonly opts: OpenLoopsOptions) {}
     configure(app: Application): void {
-        app.get('/omo-loops.json', (_q: Request, res: Response) => {
-            void loopSource(this.opts).then(doc => {
+        app.get('/omo-loops.json', (q: Request, res: Response) => {
+            const root = typeof q.query.root === 'string' && q.query.root.length <= 4096 ? q.query.root : undefined;
+            void loopSource(this.opts, root, this.cache).then(doc => {
                 if (!doc) { res.status(404).set('Cache-Control', 'no-store').type('text/plain').send('no loop source'); return; }
                 res.set('Cache-Control', 'no-store').type('application/json').send(JSON.stringify(doc));
             }, e => { res.status(503).type('application/json').send(JSON.stringify({ error: String(e instanceof Error ? e.message : e).slice(0, 200) })); });

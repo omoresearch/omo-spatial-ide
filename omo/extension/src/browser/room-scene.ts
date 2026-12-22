@@ -806,7 +806,7 @@ export class RoomScene {
     private loopRepaints = 0; // test hook: a sign repaints only when its words change
     setRoomLoops(views: ReadonlyMap<string, AreaView>): void {
         if (this.disposed) return;
-        const shown: Record<string, { state: string; sign: string; grey: boolean }> = {};
+        const shown: Record<string, { state: string; sign: string; grey: boolean }> = {}; // test hook; titles only when the sign itself shows them
         for (const [id, item] of this.entities) {
             if (item.entity.kind !== 'room') continue;
             const sign = item.built.root.userData.roomSign as THREE.Mesh | undefined; if (!sign) continue;

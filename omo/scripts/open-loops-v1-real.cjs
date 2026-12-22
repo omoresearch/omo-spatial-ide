@@ -236,6 +236,9 @@ function demoWorld() {
             const rf = roomsFile(), ack = rf && JSON.parse(rf.entries?.['omo.loops.ack.v1'] || '{}');
             check('E the acknowledge is saved in omo-rooms.json', !!ack && typeof ack[doneId] === 'number', ack && Object.keys(ack));
             await shot('E2-after-ack');
+            // a second card finishes while the app is closed; the relaunch puts you back INSIDE the room (return record):
+            // opening the app inside a room must not acknowledge anything (only walking in does)
+            sql(`INSERT INTO tasks (id, title, status, assignee, created_at, completed_at) VALUES ('t_done0002', '/goal omo ide: finished while away', 'done', 'default', ${Math.floor(Date.now() / 1000) - 600}, ${Math.floor(Date.now() / 1000)})`);
             // quit + wipe the window profile + relaunch (server restart too)
             await browser.close(); browser = undefined;
             try { process.kill(-server.pid, 'SIGTERM'); } catch {} for (let i = 0; i < 40 && server.exitCode === null; i++) await pause(250); try { process.kill(-server.pid, 'SIGKILL'); } catch {}
@@ -246,7 +249,12 @@ function demoWorld() {
             await page.waitForFunction((c, n) => document.querySelector(c)?.dataset.worldName === n, { timeout: 120000 }, CANVAS, world.name).catch(() => undefined);
             await page.waitForFunction(c => Object.keys(JSON.parse(document.querySelector(c)?.dataset.roomLoops || '{}')).length >= 5, { timeout: 30000 }, CANVAS).catch(() => undefined);
             const v = await signOf('Omo IDE'), wsAck = await page.evaluate(() => localStorage.getItem('omo.loops.ack.v1'));
-            check('E after quit + profile wipe + relaunch: the room is back and the done card stays acknowledged', !!v && v.state !== 'done-check' && (wsAck || '').includes(doneId), { v, restored: !!wsAck });
+            await pause(4000);
+            const v2 = await signOf('Omo IDE'), pose2 = await page.$eval(CANVAS, c => c.dataset.playerPose);
+            check('E after quit + profile wipe + relaunch: the room is back and the acknowledged card stays closed', !!wsAck && wsAck.includes(doneId) && !(wsAck || '').includes('t_done0002'), { restored: !!wsAck });
+            check('E opening the app inside the room does not acknowledge the card that finished while away', v2?.state === 'done-check' && /finished while away/.test(v2.sign), { v2, pose2 });
+            await shot('E3-relaunch-new-done');
+            sql(`UPDATE tasks SET status='archived' WHERE id='t_done0002'`);
         }
 
         // F. heartbeat loss: a running Omo card whose heartbeat is 1 h old greys the sign

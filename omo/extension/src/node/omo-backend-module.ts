@@ -167,9 +167,12 @@ export default new ContainerModule(bind => {
     bind(StyleKitAssets).toSelf().inSingletonScope(); // sky:merge — /omo-kits static assets
     bind(BackendApplicationContribution).toService(StyleKitAssets);
     // open loops v1 — GET /omo-loops.json: OMO_LOOPS_KANBAN (read-only demo board) or <project>/.omo/loops.json; off in team mode
-    bind(OpenLoopsRoute).toDynamicValue(ctx => new OpenLoopsRoute({ workspaceRoot: async () => {
-        const uri = await ctx.container.get<WorkspaceServer>(WorkspaceServer).getMostRecentlyUsedWorkspace();
-        return uri ? FileUri.fsPath(uri) : undefined;
+    bind(OpenLoopsRoute).toDynamicValue(ctx => new OpenLoopsRoute({ projectRoot: async requested => {
+        // each window asks for its OWN project (never another window's); only a workspace this backend knows is read
+        if (!requested) return undefined;
+        const server = ctx.container.get<WorkspaceServer>(WorkspaceServer);
+        const known = new Set([await server.getMostRecentlyUsedWorkspace(), ...await server.getRecentWorkspaces()].filter((u): u is string => !!u));
+        return known.has(requested) ? FileUri.fsPath(requested) : undefined;
     } })).inSingletonScope();
     bind(BackendApplicationContribution).toService(OpenLoopsRoute);
     bind(OmoRuntimeLifecycle).toSelf().inSingletonScope();

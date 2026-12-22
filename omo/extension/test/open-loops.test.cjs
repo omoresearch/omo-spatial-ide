@@ -170,16 +170,18 @@ test('v1 calm palette: no red-ish ink, a distinct stale grey', () => {
 test('v1 project source: .omo/loops.json is read (team mode off), kanban env wins, missing/bad file = no source', async () => {
     const R = require('../lib/node/open-loops-route.js');
     const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'loops-p-'));
-    const root = async () => dir;
-    assert.equal(await R.loopSource({ workspaceRoot: root, env: {}, now: () => NOW }), undefined);
+    const root = async req => req === 'file:///p' ? dir : undefined; // only the asking window's own, known project
+    assert.equal(await R.loopSource({ projectRoot: root, env: {}, now: () => NOW }, 'file:///p'), undefined);
     fs.mkdirSync(path.join(dir, '.omo'));
     fs.writeFileSync(path.join(dir, '.omo', 'loops.json'), '{broken');
-    assert.equal(await R.loopSource({ workspaceRoot: root, env: {}, now: () => NOW }), undefined);
+    assert.equal(await R.loopSource({ projectRoot: root, env: {}, now: () => NOW }, 'file:///p'), undefined);
     fs.writeFileSync(path.join(dir, '.omo', 'loops.json'), JSON.stringify({ format: 'omo-loops', version: 1, at: NOW, source: 'ci', cards: [{ id: 'c1', status: 'review', title: 'PR ready', area: 'Repo', createdAt: S }] }));
-    const doc = await R.loopSource({ workspaceRoot: root, env: {}, now: () => NOW });
+    const doc = await R.loopSource({ projectRoot: root, env: {}, now: () => NOW }, 'file:///p');
     assert.equal(doc.source, 'project:ci'); assert.equal(doc.cards[0].id, 'c1');
-    assert.equal(await R.loopSource({ workspaceRoot: root, env: { OMO_SPATIAL_TEAM_MODE: '1' }, now: () => NOW }), undefined);
-    const k = await R.loopSource({ workspaceRoot: root, env: { OMO_LOOPS_KANBAN: path.join(dir, 'none.db') }, now: () => NOW });
+    assert.equal(await R.loopSource({ projectRoot: root, env: {}, now: () => NOW }, 'file:///other'), undefined, 'another window\'s project is never read');
+    assert.equal(await R.loopSource({ projectRoot: root, env: {}, now: () => NOW }), undefined);
+    assert.equal(await R.loopSource({ projectRoot: root, env: { OMO_SPATIAL_TEAM_MODE: '1' }, now: () => NOW }, 'file:///p'), undefined);
+    const k = await R.loopSource({ projectRoot: root, env: { OMO_LOOPS_KANBAN: path.join(dir, 'none.db') }, now: () => NOW }, 'file:///p');
     assert.equal(k.source, 'kanban'); assert.deepEqual(k.cards, []);
     fs.rmSync(dir, { recursive: true, force: true });
 });
@@ -187,4 +189,30 @@ test('v1 project source: .omo/loops.json is read (team mode off), kanban env win
 test('v1 acknowledgements live in the rooms file (rooms-persist tracks the key)', () => {
     const P = require('../lib/common/rooms-persist-protocol.js');
     assert.ok(P.tracksKey(L.LOOPS_ACK_KEY));
+});
+
+test('v1 kanban reader: on a big board the longest-waiting needs-you cards are never cut', () => {
+    const { DatabaseSync } = require('node:sqlite');
+    const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'loops-big-')), file = path.join(dir, 'k.db');
+    const db = new DatabaseSync(file);
+    db.exec(`CREATE TABLE tasks (id TEXT, title TEXT, body TEXT, status TEXT, block_kind TEXT, assignee TEXT, created_at INT, started_at INT, completed_at INT, last_heartbeat_at INT);
+             CREATE TABLE task_events (task_id TEXT, kind TEXT, created_at INT);`);
+    const now = Math.floor(Date.now() / 1000), ins = db.prepare('INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)');
+    ins.run('old-wait', 'oldest blocked', '', 'blocked', 'needs_input', 'default', now - 86400 * 30, null, null, null);
+    for (let i = 0; i < 700; i++) ins.run(`q${i}`, 'queued', '', 'todo', null, 'default', now - i, null, null, null);
+    db.close();
+    const { readKanbanLoops } = require('../lib/node/open-loops-route.js');
+    const cards = readKanbanLoops(file, now);
+    assert.equal(cards.length, 500); assert.equal(cards[0].id, 'old-wait');
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('v1 kanban source: overlapping polls share one read (cache)', async () => {
+    const R = require('../lib/node/open-loops-route.js');
+    const cache = { at: 0 }; let t = NOW;
+    const opts = { projectRoot: async () => undefined, env: { OMO_LOOPS_KANBAN: '/nonexistent/k.db' }, now: () => t };
+    const a = await R.loopSource(opts, undefined, cache); t += 500;
+    const b = await R.loopSource(opts, undefined, cache); t += R.KANBAN_CACHE_MS + 1;
+    const c = await R.loopSource(opts, undefined, cache);
+    assert.equal(a, b); assert.notEqual(b, c);
 });
