@@ -1,5 +1,5 @@
 /**
- * open-loops spike — the door sign of a room shows that room's ONE most important open loop.
+ * open loops v1 — the door sign of a room shows that room's ONE most important open loop.
  *
  * The plaque above the main doorway (world-scene-rooms.ts) is repainted in place: the room name stays the headline, a
  * small dot and one calm line say the loop state and which card it is. No new HUD, no flashing, no red: the colours are
@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import { INK, LOOK_TYPE, LOOP_INK as INKS, plateCanvas } from './world-look';
-import { STATE_WORD, type AreaView, type LoopState } from '../common/open-loops';
+import type { AreaView, LoopState } from '../common/open-loops';
 
 /** Calm state accents (the plate's own brass for "needs you"; nothing alarm-red). */
 export const LOOP_INK: Record<LoopState, string> = { 'needs-you': INKS.needsYou, blocked: INKS.blocked, 'done-check': INKS.doneCheck, working: INKS.working, quiet: INKS.quiet };
@@ -26,13 +26,15 @@ export function paintLoopSign(name: string, view: AreaView | undefined, width = 
     if (!view) { spacing(Math.round(height * 0.04)); c.font = `500 ${Math.round(height * 0.36)}px ${LOOK_TYPE.sans}`; c.fillText(name.toUpperCase(), width / 2, height / 2 + 4, width - 120); return texture; }
     spacing(Math.round(height * 0.03)); c.font = `500 ${Math.round(height * 0.22)}px ${LOOK_TYPE.sans}`; c.fillText(name.toUpperCase(), width / 2, height * 0.3, width - 120);
     // the band: inset inside the brass rule, bottom half
-    const bx = 34, by = height * 0.5, bw = width - 68, bh = height * 0.36, accent = LOOP_INK[view.state];
-    c.save(); c.globalAlpha = view.state === 'quiet' ? 0.35 : 0.92; c.fillStyle = accent; c.beginPath(); c.roundRect?.(bx, by, bw, bh, bh * 0.3); c.fill(); c.restore();
+    // a greyed sign (no heartbeat, or the source stopped answering) drops its colour: it must never look live
+    const bx = 34, by = height * 0.5, bw = width - 68, bh = height * 0.36, accent = view.grey ? INKS.stale : LOOP_INK[view.state];
+    c.save(); c.globalAlpha = view.state === 'quiet' ? 0.35 : view.grey ? 0.6 : 0.92; c.fillStyle = accent; c.beginPath(); c.roundRect?.(bx, by, bw, bh, bh * 0.3); c.fill(); c.restore();
     spacing(0); c.fillStyle = view.state === 'quiet' ? INK.plateSub : INK.plate;
-    const word = STATE_WORD[view.state].toUpperCase(), sep = '  ·  ';
+    // the state word (+ a stale note) and, unless the room is shared, the loop title
+    const word = view.word.toUpperCase(), sep = '  ·  ';
     c.font = `700 ${Math.round(height * 0.16)}px ${LOOK_TYPE.sans}`; const ww = c.measureText(word).width;
     c.font = `500 ${Math.round(height * 0.15)}px ${LOOK_TYPE.sans}`;
-    let t = view.top?.title ?? ''; while (t && ww + c.measureText(sep + t).width > bw - 60) t = t.length > 6 ? `${t.slice(0, -2).trimEnd()}…` : '';
+    let t = view.title; while (t && ww + c.measureText(sep + t).width > bw - 60) t = t.length > 6 ? `${t.slice(0, -2).trimEnd()}…` : '';
     const total = ww + (t ? c.measureText(sep + t).width : 0); let x = (width - total) / 2; const y = by + bh / 2 + 2;
     c.textAlign = 'left'; c.font = `700 ${Math.round(height * 0.16)}px ${LOOK_TYPE.sans}`; c.fillText(word, x, y); x += ww;
     if (t) { c.font = `500 ${Math.round(height * 0.15)}px ${LOOK_TYPE.sans}`; c.fillText(sep + t, x, y); }

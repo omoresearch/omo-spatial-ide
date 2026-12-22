@@ -59,8 +59,8 @@ import { LIGHT_RIG } from './world-look'; // beauty:foundation
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'; // beauty:foundation
 import type { StyleKit } from '../common/world-style-kits'; // sky:merge M1
 import { watchContextLoss } from './context-loss'; // agent-devs fix 1
-import { paintLoopSign, repaintSign } from './world-scene-loops'; // open-loops spike
-import { viewKey, type AreaView } from '../common/open-loops'; // open-loops spike
+import { paintLoopSign, repaintSign } from './world-scene-loops'; // open loops v1
+import { viewKey, type AreaView } from '../common/open-loops'; // open loops v1
 import { installGpuKeepAwake, keepAwakeEnabled } from './gpu-keep-awake'; // look2b
 export type { CodeReviewFrame } from '../common/code-review-preview';
 
@@ -801,23 +801,24 @@ export class RoomScene {
         }
         return { left: +left.toFixed(1), top: +top.toFixed(1), right: +right.toFixed(1), bottom: +bottom.toFixed(1) };
     }
-    // --- open-loops spike: each room's door sign shows its ONE most important open loop (views keyed by room label) ---
+    // --- open loops v1: each room's door sign shows its ONE most important open loop (views keyed by room label) ---
     private loopKeys = new Map<string, string>();
+    private loopRepaints = 0; // test hook: a sign repaints only when its words change
     setRoomLoops(views: ReadonlyMap<string, AreaView>): void {
         if (this.disposed) return;
-        const shown: Record<string, { state: string; sign: string }> = {};
+        const shown: Record<string, { state: string; sign: string; grey: boolean }> = {};
         for (const [id, item] of this.entities) {
             if (item.entity.kind !== 'room') continue;
             const sign = item.built.root.userData.roomSign as THREE.Mesh | undefined; if (!sign) continue;
             const name = String(sign.userData.roomName ?? item.entity.label ?? ''), view = views.get(name.toLowerCase());
             const key = view ? viewKey(view) : '';
-            if (view) shown[id] = { state: view.state, sign: view.sign };
+            if (view) shown[id] = { state: view.state, sign: view.sign, grey: view.grey };
             if (this.loopKeys.get(id) === key && sign.userData.loopKey === key) continue;
-            if (repaintSign(sign, paintLoopSign(name, view))) { this.loopKeys.set(id, key); sign.userData.loopKey = key; this.invalidate(); }
+            if (repaintSign(sign, paintLoopSign(name, view))) { this.loopKeys.set(id, key); sign.userData.loopKey = key; this.loopRepaints++; this.invalidate(); }
         }
-        this.setData('roomLoops', JSON.stringify(shown));
+        this.setData('roomLoops', JSON.stringify(shown)); this.setData('loopRepaints', String(this.loopRepaints));
     }
-    /** open-loops spike: glide to just outside a room's main door, facing its sign. */
+    /** open loops v1: glide to just outside a room's main door, facing its sign. */
     goToRoomDoor(id: string): void {
         const item = this.entities.get(id); if (!item || item.entity.kind !== 'room' || !this.walker) return;
         const sign = item.built.root.userData.roomSign as THREE.Object3D | undefined; if (!sign) return;

@@ -1,4 +1,4 @@
-// open-loops spike: areas, the one most important loop per area, Ctrl+K order, and the read-only kanban reader.
+// open loops v1: areas, the one most important loop per area, Ctrl+K order, and the read-only kanban reader.
 const test = require('node:test'), assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const L = require('../lib/common/open-loops.js');
@@ -24,7 +24,7 @@ test('each area shows ONE loop: needs-you beats working; the longest wait wins',
     ], L.DEMO_AREAS, NOW);
     const [ide, pm] = L.areaViews(['Omo IDE', 'PhonicsMaker'], loops, NOW);
     assert.equal(ide.state, 'needs-you'); assert.equal(ide.top.id, 'n2'); assert.equal(ide.others, 2);
-    assert.match(ide.sign, /^Needs you · room presence/); assert.match(ide.why, /^n2 · needs you since 24 h · \+2 more here$/);
+    assert.match(ide.sign, /^Needs you · room presence/); assert.match(ide.why, /^n2 · waiting on your answer · needs you since 24 h · \+2 more here$/);
     assert.equal(pm.state, 'done-check'); assert.match(pm.why, /10 min ago/);
 });
 
@@ -73,4 +73,118 @@ test('kanban reader: read-only, skips archived and old done, never reads bodies'
     assert.ok(before.equals(fs.readFileSync(file)), 'the board file is unchanged');
     assert.deepEqual(readKanbanLoops(path.join(dir, 'missing.db'), now), []);
     fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('v1 source shape: a project loops file is parsed, bad cards dropped, an area on a card is never guessed', () => {
+    const doc = L.parseLoopSource({ format: 'omo-loops', version: 1, at: NOW, source: 'ci', cards: [
+        { id: 'p1', status: 'blocked', blockKind: 'needs_input', title: 'approve the deploy', area: 'Website', createdAt: S - 600 },
+        { id: '', status: 'running', createdAt: S }, { status: 'running' }, null, { id: 'x', status: 'running' }
+    ] }, NOW);
+    assert.equal(doc.cards.length, 1); assert.equal(doc.cards[0].area, 'Website');
+    assert.equal(L.parseLoopSource({ format: 'other', version: 1, cards: [] }, NOW), undefined);
+    assert.equal(L.parseLoopSource({ format: 'omo-loops', version: 2, cards: [] }, NOW), undefined);
+    const [l] = L.toLoops(doc.cards, L.DEMO_AREAS, NOW);
+    assert.equal(l.area, 'Website'); assert.equal(l.state, 'needs-you'); assert.equal(l.why, 'waiting on your answer');
+});
+
+test('v1 desk agents: waiting for approval = needs you in the desk\'s room; working = working; idle/exited are not loops', () => {
+    const cards = L.deskLoopCards([
+        { desk: 'terminal', deskName: 'Desk one', tabId: 'a', agent: 'Claude', status: 'waiting-approval', at: NOW - 120000, area: 'Omo IDE' },
+        { desk: 'terminal-2', deskName: 'Desk two', tabId: 'b', agent: 'Codex', status: 'working', at: NOW - 3600_000, area: 'Omo IDE' },
+        { desk: 'terminal-3', deskName: 'Desk three', tabId: 'c', agent: 'Hermes', status: 'idle', at: NOW, area: 'Omo IDE' },
+        { desk: 'terminal-4', deskName: 'Desk four', tabId: 'd', agent: 'Hermes', status: 'exited', at: NOW, area: 'Omo IDE' }
+    ]);
+    assert.equal(cards.length, 2);
+    const loops = L.toLoops(cards, L.DEMO_AREAS, NOW);
+    assert.deepEqual(loops.map(l => [l.id, l.state, l.kind, l.stale]), [['desk:terminal:a', 'needs-you', 'desk', false], ['desk:terminal-2:b', 'working', 'desk', true]]);
+    assert.equal(loops[0].why, 'the agent asks you to approve');
+    const [v] = L.areaViews(['Omo IDE'], loops, NOW);
+    assert.equal(v.top.id, 'desk:terminal:a'); assert.match(v.sign, /^Needs you · Desk one · Claude$/);
+    assert.equal(L.deskLoopCards([{ desk: 'd', deskName: 'Claude', tabId: 't', agent: 'Claude', status: 'working', at: NOW, area: 'X' }])[0].title, 'Claude', 'no "Claude · Claude"');
+});
+
+test('v1 Ctrl+K needs-you list: every needs-you loop across areas, oldest wait first; nothing else', () => {
+    const loops = L.toLoops([
+        card('new', 'blocked', 'omo ide new', { blockKind: 'needs_input', blockedAt: S - 60 }),
+        card('old', 'blocked', 'phonics old', { blockKind: 'needs_input', blockedAt: S - 86400 * 3 }),
+        card('mid', 'review', 'unreal mid', { createdAt: S - 7200 }),
+        card('dep', 'blocked', 'omo dep', { blockKind: 'dependency', blockedAt: S - 86400 * 9 }),
+        card('run', 'running', 'omo run')
+    ], L.DEMO_AREAS, NOW);
+    assert.deepEqual(L.needsYouList(loops).map(l => l.id), ['old', 'mid', 'new']);
+    assert.equal(L.needsYouList(loops).find(l => l.id === 'mid').why, 'ready for your review');
+});
+
+test('v1 done-acknowledge: a done-check loop acknowledged after it finished closes; a later finish opens again', () => {
+    const cards = [card('d', 'done', 'omo ide finished', { completedAt: S - 600 }), card('r', 'running', 'omo ide running')];
+    let loops = L.toLoops(cards, L.DEMO_AREAS, NOW);
+    assert.deepEqual(L.doneCheckIds(loops, 'omo ide'), ['d']);
+    let acks = L.addAcks({}, L.doneCheckIds(loops, 'Omo IDE'), NOW);
+    assert.deepEqual(L.applyAcks(loops, acks).map(l => l.id), ['r']);
+    // round-trips through storage text, old acks are pruned
+    acks = L.readAcks(JSON.stringify({ ...acks, ancient: NOW - L.ACK_KEEP_MS - 1, bad: 'x' }));
+    assert.equal(typeof acks.bad, 'undefined');
+    assert.deepEqual(Object.keys(L.addAcks(acks, [], NOW)), ['d']);
+    // the same card finishes again later (re-run): the old ack is older than the new finish -> open again
+    loops = L.toLoops([card('d', 'done', 'omo ide finished', { completedAt: S + 60 })], L.DEMO_AREAS, NOW + 120000);
+    assert.equal(L.applyAcks(loops, acks).length, 1);
+    assert.deepEqual(L.readAcks('not json'), {}); assert.deepEqual(L.readAcks('[1]'), {});
+    assert.ok(Object.keys(L.addAcks(Object.fromEntries(Array.from({ length: 700 }, (_, i) => [`k${i}`, NOW - i])), [], NOW)).length <= L.ACK_MAX);
+});
+
+test('v1 heartbeat greying: a running loop with no heartbeat greys its sign; an old source greys every sign', () => {
+    const fresh = L.areaViews(['Omo IDE'], L.toLoops([card('w', 'running', 'omo build', { heartbeatAt: S - 60 })], L.DEMO_AREAS, NOW), NOW)[0];
+    const lost = L.areaViews(['Omo IDE'], L.toLoops([card('w', 'running', 'omo build', { heartbeatAt: S - 3600 })], L.DEMO_AREAS, NOW), NOW)[0];
+    assert.equal(fresh.grey, false); assert.equal(lost.grey, true); assert.equal(lost.word, 'Working (no heartbeat)');
+    assert.notEqual(L.viewKey(fresh), L.viewKey(lost), 'greying repaints the sign');
+    const loops = L.toLoops([card('n', 'blocked', 'omo ide', { blockKind: 'needs_input' })], L.DEMO_AREAS, NOW);
+    const [ok] = L.areaViews(['Omo IDE'], loops, NOW, { sourceAgeMs: 60_000 });
+    const [old] = L.areaViews(['Omo IDE'], loops, NOW, { sourceAgeMs: L.SOURCE_STALE_MS + 1 });
+    assert.equal(ok.grey, false); assert.equal(old.grey, true); assert.match(old.sign, /^Needs you \(not updating\) · /);
+    const [quietOld] = L.areaViews(['Empty'], [], NOW, { sourceAgeMs: L.SOURCE_STALE_MS + 1 });
+    assert.equal(quietOld.sign, 'Quiet (not updating)'); assert.equal(quietOld.grey, true);
+});
+
+test('v1 shared-room privacy: the sign carries the state word only, never a title', () => {
+    const loops = L.toLoops([card('n', 'blocked', 'Refund $400 to Acme school', { blockKind: 'needs_input' })], L.DEMO_AREAS, NOW);
+    const [priv] = L.areaViews(['PhonicsMaker'], loops, NOW);
+    const [shared] = L.areaViews(['PhonicsMaker'], loops, NOW, { shared: true });
+    assert.match(priv.sign, /Acme/);
+    assert.equal(shared.sign, 'Needs you'); assert.equal(shared.title, ''); assert.equal(shared.word, 'Needs you');
+    const done = L.areaViews(['PhonicsMaker'], L.toLoops([card('d', 'done', 'phonics Acme invoice', { completedAt: S - 60 })], L.DEMO_AREAS, NOW), NOW, { shared: true })[0];
+    assert.equal(done.sign, 'Done · check me'); assert.ok(!/Acme/.test(JSON.stringify([done.sign, done.word, done.title])));
+});
+
+test('v1 calm palette: no red-ish ink, a distinct stale grey', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../src/browser/world-look.ts'), 'utf8');
+    const ink = /LOOP_INK = \{([^}]*)\}/.exec(src)[1];
+    for (const [, hex] of ink.matchAll(/'#([0-9a-f]{6})'/gi)) {
+        const [r, g, b] = [0, 2, 4].map(i => parseInt(hex.slice(i, i + 2), 16));
+        assert.ok(!(r > 180 && g < 110 && b < 110), `#${hex} reads as alarm red`);
+    }
+    assert.match(ink, /stale: '#/);
+    const scene = fs.readFileSync(path.join(__dirname, '../src/browser/world-scene-loops.ts'), 'utf8');
+    assert.ok(!/setInterval|requestAnimationFrame|blink|pulse/i.test(scene), 'the sign never animates');
+});
+
+test('v1 project source: .omo/loops.json is read (team mode off), kanban env wins, missing/bad file = no source', async () => {
+    const R = require('../lib/node/open-loops-route.js');
+    const dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'loops-p-'));
+    const root = async () => dir;
+    assert.equal(await R.loopSource({ workspaceRoot: root, env: {}, now: () => NOW }), undefined);
+    fs.mkdirSync(path.join(dir, '.omo'));
+    fs.writeFileSync(path.join(dir, '.omo', 'loops.json'), '{broken');
+    assert.equal(await R.loopSource({ workspaceRoot: root, env: {}, now: () => NOW }), undefined);
+    fs.writeFileSync(path.join(dir, '.omo', 'loops.json'), JSON.stringify({ format: 'omo-loops', version: 1, at: NOW, source: 'ci', cards: [{ id: 'c1', status: 'review', title: 'PR ready', area: 'Repo', createdAt: S }] }));
+    const doc = await R.loopSource({ workspaceRoot: root, env: {}, now: () => NOW });
+    assert.equal(doc.source, 'project:ci'); assert.equal(doc.cards[0].id, 'c1');
+    assert.equal(await R.loopSource({ workspaceRoot: root, env: { OMO_SPATIAL_TEAM_MODE: '1' }, now: () => NOW }), undefined);
+    const k = await R.loopSource({ workspaceRoot: root, env: { OMO_LOOPS_KANBAN: path.join(dir, 'none.db') }, now: () => NOW });
+    assert.equal(k.source, 'kanban'); assert.deepEqual(k.cards, []);
+    fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('v1 acknowledgements live in the rooms file (rooms-persist tracks the key)', () => {
+    const P = require('../lib/common/rooms-persist-protocol.js');
+    assert.ok(P.tracksKey(L.LOOPS_ACK_KEY));
 });

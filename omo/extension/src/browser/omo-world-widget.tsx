@@ -122,7 +122,8 @@ import { RuntimeSnapshot, ReturnRecord, returnRecord, sinceYouLeft } from '../co
 import { mergeStatus } from '../common/agent-status-signals'; // promise-agent
 import { worldFromPack, worldPackId } from '../common/world-pack'; // World Director
 import type { WorldPack } from '../common/world-pack'; // World Director
-import { areaViews, paletteOrder, shortTitle, toLoops, DEMO_AREAS, STATE_WORD, type AreaView, type LoopCard } from '../common/open-loops'; // open-loops spike
+import { addAcks, applyAcks, areaViews, deskLoopCards, doneCheckIds, needsYouList, paletteOrder, parseLoopSource, readAcks, shortTitle, toLoops, ago, DEMO_AREAS, LOOPS_ACK_KEY, STATE_WORD, type AreaView, type DeskAgentInput, type Loop, type LoopAcks, type LoopSourceDoc } from '../common/open-loops'; // open loops v1
+import { roomRect } from '../common/world-model'; // open loops v1
 // --- end w2:onboard ---
 
 export const TERMINAL_STATION_ID = 'terminal-1';
@@ -265,27 +266,86 @@ export class OmoWorldWidget extends ReactWidget {
         for (const id of readyDeskIds(this.stationList)) { const binding = this.stations.binding(id, ctx), c = this.stations.controller(id); if (binding && c) void c.bind(binding).catch(() => undefined); }
     }
     // --- end ide-home ---
-    // --- open-loops spike: real open loops (GET /omo-loops.json, a read-only kanban view) on room door signs + Ctrl+K ---
+    // --- open loops v1: door signs + Ctrl+K from the loop source (GET /omo-loops.json) and the desk agents in each room ---
     private loopViews: AreaView[] = [];
-    private loopsOff = false;
+    private loopList: Loop[] = [];
+    private loopDoc?: LoopSourceDoc;
+    private loopDocOkAt = 0;
+    private loopRoomHere?: string;
+    private loopsShared(): boolean { return this.presenceState.phase === 'joined' || !!this.worldStore?.remoteActive; }
+    private loopWorld(): WorldSpec | undefined { return this.currentWorldStore()?.world ?? this.worldScene?.currentWorld(); }
+    /** The room (label) a floor point is in, or undefined outside every room. */
+    private loopRoomAt(x: number, z: number): string | undefined {
+        for (const e of this.loopWorld()?.entities ?? []) if (e.kind === 'room') { const r = roomRect(e); if (x >= r.minX && x <= r.maxX && z >= r.minZ && z <= r.maxZ) return e.label ?? e.id; }
+        return undefined;
+    }
+    /** Desk agents (Claude/Codex/Hermes/dsh tabs) as loops of the room each desk stands in; idle/exited are not loops. */
+    private deskLoopInputs(now: number): DeskAgentInput[] {
+        const out: DeskAgentInput[] = [], tabRefs: string[] = [];
+        for (const info of this.stationList) {
+            const ws = this.deskState(info.id).workspace; if (!ws) continue;
+            const area = (info.position && this.loopRoomAt(info.position.x, info.position.z)) || this.shownWorldName() || 'This room';
+            for (const tab of ws.tabs) {
+                if (tab.kind === 'shell') continue;
+                tabRefs.push(`${ws.id}:${tab.id}:${tab.kind}`);
+                const readings = this.agentSignalPoller?.get(`${info.id}:${tab.id}`) ?? []; if (!readings.length) continue;
+                const m = mergeStatus(readings, now);
+                out.push({ desk: info.id, deskName: info.name, tabId: tab.id, agent: tab.name || tab.kind, status: m.status, at: m.at, area });
+            }
+        }
+        this.node.dataset.loopDeskTabs = tabRefs.join(',');
+        return out;
+    }
+    private readLoopAcks(): LoopAcks { try { return readAcks(safeStorage()?.getItem(LOOPS_ACK_KEY)); } catch { return {}; } }
+    /** Done-check acknowledge: opening the room (walking in) or picking the loop closes it; kept in omo-rooms.json. */
+    private acknowledgeLoops(ids: readonly string[]): void {
+        if (!ids.length) return;
+        try { safeStorage()?.setItem(LOOPS_ACK_KEY, JSON.stringify(addAcks(this.readLoopAcks(), ids, Date.now()))); } catch { /* storage full: the loop stays open */ }
+        this.recomputeLoops();
+    }
+    private recomputeLoops(): void {
+        const now = Date.now(), desks = deskLoopCards(this.deskLoopInputs(now));
+        const loops = applyAcks(toLoops([...(this.loopDoc?.cards ?? []), ...desks], DEMO_AREAS, now), this.readLoopAcks());
+        const rooms = (this.loopWorld()?.entities ?? []).filter(e => e.kind === 'room').map(e => (e.label ?? e.id));
+        const areas = [...new Set([...rooms, ...(this.loopDoc?.source === 'kanban' ? DEMO_AREAS.map(r => r.area) : []), ...loops.map(l => l.area)])];
+        let views = areaViews(areas, loops, now, { shared: this.loopsShared(), sourceAgeMs: this.loopDoc ? now - this.loopDocOkAt : 0 });
+        if (!this.loopDoc) views = views.filter(v => v.top); // desk agents only: rooms with nothing open keep their plain sign
+        this.loopList = loops; this.loopViews = views;
+        // test hooks (ids only, never titles): the needs-you order and the agent tabs that feed desk loops
+        this.node.dataset.loopNeeds = needsYouList(loops).map(l => l.id).join(',');
+        this.node.dataset.loopSource = this.loopDoc?.source ?? 'desks';
+        this.worldScene?.setRoomLoops(new Map(views.map(v => [v.area.toLowerCase(), v])));
+        if (this.paletteOpen) this.update();
+    }
+    private loopTicks = 0;
+    private loopBusy = false;
     private async refreshLoops(): Promise<void> {
-        if (this.loopsOff || !this.room || document.visibilityState === 'hidden') return;
+        if (!this.room || document.visibilityState === 'hidden' || this.loopBusy) return;
+        this.loopBusy = true;
         try {
-            const res = await fetch('/omo-loops.json', { cache: 'no-store' });
-            if (res.status === 404) { this.loopsOff = true; return; }
-            if (!res.ok) return; // keep the last good view; stale is shown by its age, not by guessing
-            const body = await res.json() as { at: number; cards: LoopCard[] }, now = Date.now();
-            const w = this.currentWorldStore()?.world ?? this.worldScene?.currentWorld();
-            const rooms = (w?.entities ?? []).filter(e => e.kind === 'room').map(e => (e.label ?? e.id));
-            const areas = [...new Set([...rooms, ...DEMO_AREAS.map(r => r.area)])];
-            this.loopViews = areaViews(areas, toLoops(body.cards, DEMO_AREAS, now), now);
-            this.worldScene?.setRoomLoops(new Map(this.loopViews.map(v => [v.area.toLowerCase(), v])));
-            if (this.paletteOpen) this.update();
-        } catch { /* server restarting: try again on the next tick */ }
+            const res = await fetch('/omo-loops.json', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+            this.node.dataset.loopFetch = `${++this.loopTicks}:${res.status}`;
+            if (res.status === 404) { this.loopDoc = undefined; }
+            else if (res.ok) { const doc = parseLoopSource(await res.json(), Date.now()); if (doc) { this.loopDoc = doc; this.loopDocOkAt = Date.now(); } }
+            // other errors: keep the last good doc; its age greys the signs after SOURCE_STALE_MS
+        } catch { /* server restarting: keep the last good view; try again on the next tick */ }
+        finally { this.loopBusy = false; }
+        this.recomputeLoops();
+    }
+    /** Walking into a room acknowledges its done-check loops (only when the room changes, not every step). */
+    private loopPose(pose: PlayerPose): void {
+        const here = this.loopRoomAt(pose.x, pose.z);
+        if (here === this.loopRoomHere) return;
+        this.loopRoomHere = here;
+        if (here) this.acknowledgeLoops(doneCheckIds(this.loopList, here));
     }
     private loopRoomId(area: string): string | undefined {
-        const w = this.currentWorldStore()?.world ?? this.worldScene?.currentWorld();
-        return w?.entities.find(e => e.kind === 'room' && (e.label ?? e.id).toLowerCase() === area.toLowerCase())?.id;
+        return this.loopWorld()?.entities.find(e => e.kind === 'room' && (e.label ?? e.id).toLowerCase() === area.toLowerCase())?.id;
+    }
+    private goToLoop(l: Loop): void {
+        this.closePalette();
+        if (l.state === 'done-check') this.acknowledgeLoops([l.id]);
+        const room = this.loopRoomId(l.area); if (room) this.worldScene?.goToRoomDoor(room);
     }
     private firstMinuteShown(): boolean { return this.configuring && !this.room && !this.homeOwnsFirstRun() /* ide-home */ && !this.firstMinuteDone && !this.onboardingClassic && !this.savedOnboardingWorld() && firstMinuteEnabled(safeStorage()); }
     private onboardingSaved?: { key: string; world?: WorldSpec };
@@ -554,7 +614,7 @@ export class OmoWorldWidget extends ReactWidget {
         };
         document.addEventListener('visibilitychange', onVisible);
         this.toDispose.push({dispose:()=>{window.clearInterval(omoTick);document.removeEventListener('visibilitychange',onVisible);this.saveReturnRecord();}});
-        { const loopTick = window.setInterval(() => void this.refreshLoops(), 3000); void this.refreshLoops(); this.toDispose.push({ dispose: () => window.clearInterval(loopTick) }); } // open-loops spike
+        { const loopTick = window.setInterval(() => void this.refreshLoops(), 3000); void this.refreshLoops(); this.toDispose.push({ dispose: () => window.clearInterval(loopTick) }); } // open loops v1
         this.hudHub=new HudHub({presenceService:this.presenceService,presence:()=>this.presenceState,scene:()=>this.worldScene,layout:()=>this.room?.layout??'classic',signals:key=>this.agentSignalPoller?.get(key)??[],signalsReady:()=>!!this.agentSignalPoller?.ready/* t2:agents */,
             desk:desk=>({state:this.deskState(desk),controller:this.stations?.peek(desk)}),activeDesk:()=>this.activeMode,agents:()=>this.voiceHub?.state.agents??[],
             voice:()=>this.voiceHub?.state.voice,goToDesk:desk=>{if(!this.stations.has(desk)){this.feedback='That desk is no longer in this world.';this.update();return;}this.chooseStation(desk);this.focusMode.sync();if(this.deskState(desk).phase==='live')this.focusMode.attachActive();else{this.feedback=`${this.stationName(desk)} is not connected. Click its monitor to reconnect. Nothing was started.`;this.update();}},onChange:()=>this.update()});
@@ -844,9 +904,12 @@ export class OmoWorldWidget extends ReactWidget {
                 { id: 'world-from-data', group: 'World', label: 'Build a world from data', hint: why ?? 'CSV file or repo folder', icon: 'plus', disabled: !edit, run: this.openDataDialog });
             for (const s of starterWorldEntries()) out.push({ id: s.id, group: 'World', label: s.label, hint: why ?? `${s.hint} (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => this.openStarterWorld(s.templateId) }); /* r4: starter worlds in Ctrl+K */
             for (const p of this.worldPacks) out.push({ id: `world-pack-${p.id}`, group: 'World', label: `Open generated world: ${p.prompt.slice(0, 48)}`, hint: why ?? `${p.walkable ? `${Math.round(p.walkable)} m² walkable, ` : ''}baked on this PC (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => { void this.openWorldPack(p.id); } }); /* World Director */ }
-        /* open-loops spike: areas, needs-you first, each with its one most important loop and a one-line why */
-        for (const v of paletteOrder(this.loopViews)) { const room = this.loopRoomId(v.area); if (!v.top) continue;
-            out.push({ id: `loop-${v.area}`, group: 'Open loops', label: `${v.area} · ${STATE_WORD[v.state]} ${v.since}`, hint: `${v.top.id} · ${shortTitle(v.top.title, 44)}${v.others ? ` · +${v.others} more` : ''}`, icon: room ? 'walk' : 'window', disabled: !room, run: () => { this.closePalette(); if (room) this.worldScene?.goToRoomDoor(room); } }); }
+        /* open loops v1: every loop that needs you, oldest first (loop + age + one-line why); then each area's one loop */
+        { const now = Date.now();
+            for (const l of needsYouList(this.loopList)) { const room = this.loopRoomId(l.area);
+                out.push({ id: `needs-${l.id}`, group: 'Needs you', label: `${l.area} · ${shortTitle(l.title, 48)}`, hint: `${l.id} · ${l.why} · since ${ago(now - l.since)}`, keepHint: true, icon: room ? 'walk' : 'window', disabled: !room, run: () => this.goToLoop(l) }); }
+            for (const v of paletteOrder(this.loopViews)) { if (!v.top || v.state === 'needs-you') continue; const top = v.top, room = this.loopRoomId(v.area);
+                out.push({ id: `loop-${v.area}`, group: 'Open loops', label: `${v.area} · ${shortTitle(top.title, 48)}`, hint: `${top.id} · ${STATE_WORD[v.state].toLowerCase()}${top.stale ? ' (no heartbeat)' : ''} ${v.since}${v.others ? ` · +${v.others} more` : ''}`, keepHint: true, icon: room ? 'walk' : 'window', disabled: !room, run: () => this.goToLoop(top) }); } }
         /* rooms spike: one room per project — every room this device visited, with what is still running there */
         for (const r of roomEntries(readRooms(safeStorage()), this.project?.path.fsPath(), this.roomActivity, Date.now())) out.push({ id: `project-room-${r.path}`, group: 'Rooms', label: r.label, hint: r.hint, icon: r.running ? 'terminal' : 'walk', disabled: r.current, run: () => this.goToRoom(r.path) });
         if (this.homeService) out.push({ id: 'new-project-room', group: 'Rooms', label: 'New project room…', hint: 'A new project folder with its room ready: desks, a live shell, agents one click away', icon: 'plus', run: this.newProjectRoom });
@@ -1214,7 +1277,7 @@ export class OmoWorldWidget extends ReactWidget {
         else if (shortcut === 'select-tab-2') { const tab = this.consoleState.workspace?.tabs[1]; if (tab) void this.console?.selectTab(tab.id); else { this.feedback = 'There is no second tab on this desk yet.'; this.update(); } }
         else { this.console?.refreshBoard(); this.feedback = 'Workspace picker opened in Manage. No shell input was sent.'; this.update(); }
     };
-    private poseChanged = (pose: PlayerPose): void => { void this.web?.setDistance(webWallDistance(pose)); this.rankDesks(pose); }; // w3:perf: poseChanged re-ranks desks
+    private poseChanged = (pose: PlayerPose): void => { void this.web?.setDistance(webWallDistance(pose)); this.rankDesks(pose); this.loopPose(pose); /* open loops v1: done-check acknowledge */ }; // w3:perf: poseChanged re-ranks desks
     /** w3:perf — desk poll/paint priority from the active station, the player pose and desk (plus linked wall) positions. */
     private rankDesks(pose: PlayerPose | undefined = this.worldScene?.getPlayerPose()): void {
         if (!this.stations || !pose) return;

@@ -47,8 +47,8 @@ export const INK = {
     shadow: 'rgba(0, 0, 0, 0.18)'
 } as const;
 
-/** open-loops spike — the calm state bands on room door signs (no alarm red; amber = needs you). */
-export const LOOP_INK = { needsYou: '#e8b45a', blocked: '#c49a8a', doneCheck: '#93c9ab', working: '#9db4cf', quiet: '#5d6167' } as const;
+/** open loops v1 — the calm state bands on room door signs (no alarm red; amber = needs you; stale = a flat grey). */
+export const LOOP_INK = { needsYou: '#e8b45a', blocked: '#c49a8a', doneCheck: '#93c9ab', working: '#9db4cf', quiet: '#5d6167', stale: '#8a8d92' } as const;
 
 /** The room rail's DOM glass (HQ floors, world-scene-floors.ts FloorRail): dark glass, one warm accent. */
 export const RAIL_INK = {
