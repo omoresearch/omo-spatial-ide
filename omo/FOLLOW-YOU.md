@@ -44,16 +44,19 @@ Not in v1: Tailscale auto-discovery (machines are still added by ssh alias), pre
 
 ## Tested for real
 
+Final runs are on the committed code after both review rounds. Earlier runs from before the review fixes matched within ±10%.
+
 | Test | Result |
 |---|---|
-| PC → Intel Mac, 2 windows, window A's ssh frozen (lid closed, link half-open) | B opened the SAME desk in **688 ms**, saw the loop go on (tick 3 → 8). A woke and continued (first frame **97 ms**, tick 14). |
-| Mac → PC, same | B opened in **654 ms** (tick 3 → 8). A woke, first frame **44 ms**. |
-| Mac → PC, A asleep **5 min** (past this PC's sshd keep-alive, ~3.5 min) | B opened in 365 ms. The desk kept running on the PC the whole time (tick 8 → **621**). A's link was gone on wake; it re-opened the same desk and had frames in 8.0 s (8 s of that is the test's wait on the dead view). |
-| Helper down (kill -9 on the other machine) | Host exits with it, desk keeps running, next open starts a fresh helper: **1.25 s** (PC→Mac), **0.85 s** / 0.53 s (Mac→PC). Same desk, loop still counting. |
-| Your machines | one ssh: **419 ms** (PC→Mac), **217-301 ms** (Mac→PC); lists the desk as busy, clients 1. |
-| Version skew (fixture) | idle old helper replaced; busy old helper refused with the line above and left running. |
-| Autostart on the Intel Mac (real launchd) | on in 373 ms, helper up 0.8 s later; after kill -9, launchd restarted it in 30.3 s; turning off left a running desk running (tick 7 → 11); files removed. |
-| Autostart on this PC (real systemd --user, linger on) | on in 1.2 s, helper up 1.7 s; restart after crash 30.4 s; off: desk kept running (14 → 20), unit removed. |
+| PC → Intel Mac, 2 windows, window A's ssh frozen (lid closed, link half-open) | B opened the SAME desk in **574 ms**. It saw the loop continue while A slept (tick 3 → 8). A woke and continued; first frame **90 ms** (tick 14). |
+| Mac → PC, same | B opened in **585 ms** (tick 3 → 8). A woke; first frame **49 ms**. |
+| Mac → PC, A asleep **5 min** (past this PC's sshd keep-alive, ~3.5 min), run twice | B opened in 365 / 556 ms. The desk kept running on the PC the whole time (tick 8 → **620**). A's link was gone on wake, so it re-opened the same desk. Frames came 8.0 s after wake, and 8 s of that is the script waiting on the dead view first. |
+| Helper down (kill -9 on the other machine) | The host exits with it. The desk keeps running. The next open starts a fresh helper in **1.9 s** (PC→Mac) / **0.8 s** (Mac→PC), on the same desk, with the loop still counting. |
+| Your machines | One ssh: **412 ms** (PC→Mac), **328-398 ms** (Mac→PC). It lists the desk as busy, with 1 client. |
+| A window stops reading mid-frame (fixture) | Other windows still answer in under 1 s. The stalled one is dropped. With the old blocking send, the test fails. |
+| Version skew (fixture) | An idle old helper is replaced. A busy old helper is refused with the line above and left running. |
+| Autostart on the Intel Mac (real launchd, final code) | On in 727 ms; helper up 1.7 s later. After kill -9, launchd restarted it in 29.9 s. Turning it off left a running desk running (tick 7 → 11). Files removed. |
+| Autostart on this PC (real systemd --user, linger on) | On in 1.2 s; helper up 1.7 s later. Restart after a crash took 30.4 s. Turning it off: the desk kept running (14 → 20); unit removed. |
 
 Not tested for real: a true **lid close / pmset sleep** of the Intel Mac. The Mac has no sudo for `pmset sleepnow`
 (error 0xe00002e2) and is held awake by `caffeinate` + SleepDisabled. "Asleep" was SIGSTOP of the IDE's ssh (the same
