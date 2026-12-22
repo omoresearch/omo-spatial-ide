@@ -171,6 +171,7 @@ export function checkLayout(answer: unknown, world: WorldSpec): Layout {
             return out;
         });
         const review = z.review === true && ++reviews === 1;
+        if (!desks.length) desks.push({ name: tabName(name), tabs: [{ name: 'Shell', kind: 'shell' }] }); // an area always has a desk to work at
         return { name, why, ...(parts ? { parts } : {}), desks, ...(review ? { review: true } : {}) };
     });
     const names = new Set<string>();
@@ -361,7 +362,7 @@ Answer with ONE JSON object and NOTHING else (no prose, no markdown, no code fen
 
 Answer shape:
 {"summary": string (max 160 chars), "zones": Zone[] (2..${MAX_ZONES})}
-Zone = {"name": string (max 28 chars, plain words), "why": string (max 200 chars: the reason, naming the real folders, stack or commands from the facts), "parts": string[] (project paths it covers), "desks": Desk[] (0..3), "review"?: true (at most one zone: the code review screen goes there)}
+Zone = {"name": string (max 28 chars, plain words), "why": string (max 200 chars: the reason, naming the real folders, stack or commands from the facts), "parts": string[] (project paths it covers), "desks": Desk[] (1..3), "review"?: true (at most one zone: the code review screen goes there)}
 Desk = {"name": string (max 40), "tabs": [{"name": string (max 40), "kind": "shell"|"claude"|"codex"|"hermes"}] (1..4), "existing"?: string (an existing desk id from WORLD to move here instead of adding a desk; never a locked one)}
 
 Good layouts: one area per app or service (busiest first), shared code next to the apps that use it, a tests area with the real test command next to the code review screen. A shell tab's name is the real command it is for (e.g. "npm run dev"), shown ready but never started.

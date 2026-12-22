@@ -280,6 +280,15 @@ test('backend: a free-form request the rules do not understand goes to the conse
   assert.ok(plan.proposal, plan.explanation); assert.equal(plan.proposal.ops[0].entity.id, 'quiet-plant');
 });
 
+test('an agent area with no desk still gets one desk to work at', () => {
+  const l = smart.checkLayout({ summary: 's', zones: [{ name: 'AI', why: 'the AI packages live together here', desks: [] }, { name: 'Web', why: 'the web app is the busiest part', desks: [{ name: 'Web', tabs: [{ name: 'npm run dev', kind: 'shell' }] }] }] }, world());
+  assert.equal(l.zones[0].desks.length, 1);
+  const plan = smart.planLayout(world(), l, {});
+  const after = model.applyWorldOps(world(), plan.proposal.ops).world;
+  const ai = model.rooms(after).find(r => r.label === 'AI');
+  assert.ok(model.stations(after).some(d => inRoom(after, d, ai)));
+});
+
 test('review: Codex runs with every tool feature off, no user config, no web, no apply_patch', () => {
   const { agentArgv, CODEX_DISABLE } = require('../lib/node/local-agents.js');
   const { argv } = agentArgv('codex', 'x', { outFile: '/tmp/o' });
