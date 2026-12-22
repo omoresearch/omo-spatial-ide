@@ -4,6 +4,7 @@
 const P = require('../vendor/presence-protocol.cjs');
 const SP = require('../vendor/shared-pointer.cjs'); // promise:share
 const U = require('./util.cjs');
+const DW = require('../vendor/desk-watch.cjs'); // presence v1
 
 const PROTOCOL_VERSION = 1;
 const LIMITS = Object.freeze({
@@ -24,6 +25,8 @@ const MIN_ROLE = Object.freeze({
     ping: 'viewer', pose: 'viewer', colour: 'viewer', emote: 'viewer', 'world-get': 'viewer', 'rotate-token': 'viewer',
     chat: 'member', voice: 'member', signal: 'member', 'agent-status': 'member',
     'world-ops': 'builder',
+    // presence v1: viewers may WATCH a shared desk; sharing (and removing a watcher) needs member. No input message exists.
+    'desk-watch': 'viewer', 'desk-share': 'member', 'desk-kick': 'member', 'desk-frame': 'member', 'desk-state': 'member',
     'invite-create': 'owner', 'invite-list': 'owner', 'invite-revoke': 'owner', 'member-list': 'owner', 'member-role': 'owner', 'member-remove': 'owner'
 });
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -108,6 +111,21 @@ function parseClient(text, shell) {
             if (!U.MEMBER_ID_RE.test(m.member || '')) throw new Error('Invalid member id.');
             return { type: 'member-remove', id, member: m.member };
         }
+        // presence v1 — read-only desk watching
+        case 'desk-share': {
+            if (!DW.isDeskId(m.desk)) throw new Error('Invalid desk id.');
+            return { type: 'desk-share', id, desk: m.desk, on: m.on === true, state: DW.deskStateWord(m.state) };
+        }
+        case 'desk-watch': {
+            if (!U.MEMBER_ID_RE.test(m.member || '') || !DW.isDeskId(m.desk)) throw new Error('Invalid desk.');
+            return { type: 'desk-watch', id, member: m.member, desk: m.desk, on: m.on === true };
+        }
+        case 'desk-kick': {
+            if (!U.MEMBER_ID_RE.test(m.member || '') || !DW.isDeskId(m.desk)) throw new Error('Invalid desk.');
+            return { type: 'desk-kick', id, member: m.member, desk: m.desk };
+        }
+        case 'desk-frame': return { type: 'desk-frame', id, ...DW.deskFrameBody(m) };
+        case 'desk-state': { if (!DW.isDeskId(m.desk)) throw new Error('Invalid desk id.'); return { type: 'desk-state', id, desk: m.desk, state: DW.deskStateWord(m.state) }; }
         default: throw new Error(`Unknown message type ${String(m.type).slice(0, 40)}.`);
     }
 }
