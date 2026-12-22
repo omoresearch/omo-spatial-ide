@@ -79,7 +79,12 @@ const chrome = chromeArg || process.env.CHROME_PATH || (process.platform === 'da
         const pt = await page.$eval(CANVAS, (e) => { const r = e.getBoundingClientRect(), t = JSON.parse(e.dataset.stationTargets || '{}').terminal; return t && { x: r.left + t.x, y: r.top + t.y }; });
         if (!pt) throw new Error('desk monitor has no projected target');
         await page.mouse.click(pt.x, pt.y);
-        await page.waitForSelector('[data-testid="in-world-terminal-output"][data-ready="true"]', { timeout: 60000 });
+        try { await page.waitForSelector('[data-testid="in-world-terminal-output"][data-ready="true"]', { timeout: 60000 }); } catch (error) {
+            // Say WHY the desk never went live (phase + the status line), so a CI failure is diagnosable.
+            const why = await page.evaluate(() => ({ phase: document.querySelector('[data-testid="in-world-terminal-output"]')?.dataset.phase,
+                status: [...document.querySelectorAll('[data-testid="runtime-status"]')].map(e => e.textContent), active: document.activeElement?.tagName })).catch(() => ({}));
+            throw new Error(`${error.message} — desk state ${JSON.stringify(why)}`);
+        }
         await page.keyboard.type('echo omo-release-$((40+2))'); await page.keyboard.press('Enter');
         await page.waitForFunction(() => (document.querySelector('canvas[data-testid="omo-world-canvas"]').dataset.terminalText || '').includes('omo-release-42'), { timeout: 30000 });
         console.log('PASS real shell runs on the physical in-world monitor (omo-release-42)');
