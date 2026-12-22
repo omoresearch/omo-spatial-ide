@@ -1,5 +1,6 @@
 import { BackendApplicationContribution } from '@theia/core/lib/node/backend-application';
 import { StyleKitAssets } from './style-kit-assets'; // sky:merge
+import { OpenLoopsRoute } from './open-loops-route'; // open loops v1
 import { ConnectionHandler, RpcConnectionHandler } from '@theia/core/lib/common/messaging';
 import { ContainerModule, injectable, inject } from '@theia/core/shared/inversify';
 import { OMO_RUNTIME_PATH, OmoRuntimeService } from '../common/runtime-protocol';
@@ -165,6 +166,15 @@ export default new ContainerModule(bind => {
     }).inSingletonScope();
     bind(StyleKitAssets).toSelf().inSingletonScope(); // sky:merge — /omo-kits static assets
     bind(BackendApplicationContribution).toService(StyleKitAssets);
+    // open loops v1 — GET /omo-loops.json: OMO_LOOPS_KANBAN (read-only demo board) or <project>/.omo/loops.json; off in team mode
+    bind(OpenLoopsRoute).toDynamicValue(ctx => new OpenLoopsRoute({ projectRoot: async requested => {
+        // each window asks for its OWN project (never another window's); only a workspace this backend knows is read
+        if (!requested) return undefined;
+        const server = ctx.container.get<WorkspaceServer>(WorkspaceServer);
+        const known = new Set([await server.getMostRecentlyUsedWorkspace(), ...await server.getRecentWorkspaces()].filter((u): u is string => !!u));
+        return known.has(requested) ? FileUri.fsPath(requested) : undefined;
+    } })).inSingletonScope();
+    bind(BackendApplicationContribution).toService(OpenLoopsRoute);
     bind(OmoRuntimeLifecycle).toSelf().inSingletonScope();
     bind(BackendApplicationContribution).toService(OmoRuntimeLifecycle);
     bind(ConnectionHandler).toDynamicValue(ctx => {

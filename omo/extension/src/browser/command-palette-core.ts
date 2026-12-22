@@ -6,6 +6,8 @@ export interface PaletteCommand {
     label: string;
     group: string;
     hint?: string;
+    /** open loops v1: the hint carries what matters (card id · why · age), so the label is cut first, never the hint */
+    keepHint?: boolean;
     keys?: string;
     icon?: IconName;
     disabled?: boolean;
