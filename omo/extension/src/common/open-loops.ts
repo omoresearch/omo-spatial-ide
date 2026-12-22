@@ -23,7 +23,12 @@ export interface LoopCard {
     kind?: 'card' | 'desk';
     createdAt: number; startedAt?: number; completedAt?: number; heartbeatAt?: number; blockedAt?: number;
 }
-/** A source document: what GET /omo-loops.json returns and what a project's `.omo/loops.json` holds. `at` in ms. */
+/**
+ * A source document: what GET /omo-loops.json returns and what a project's `.omo/loops.json` holds. `at` (ms) is the
+ * source's heartbeat: a live board answers with "now" (signs grey after SOURCE_STALE_MS without a good answer); a
+ * project file's age is min(`at`, file mtime) and greys after PROJECT_SOURCE_STALE_MS (rewrite the file, or just its
+ * `at`, at least that often while its agents run).
+ */
 export interface LoopSourceDoc { format: 'omo-loops'; version: 1; at: number; source: string; cards: LoopCard[] }
 export const LOOP_SOURCE_FORMAT = 'omo-loops';
 
@@ -48,6 +53,8 @@ export const DONE_CHECK_MS = 12 * 3600_000;
 export const STALE_MS = 45 * 60_000;
 /** The whole source is greyed when its last good answer is older than this (a dead source never looks live). */
 export const SOURCE_STALE_MS = 5 * 60_000;
+/** A project's own loops file is written when something changes, not polled: it greys only after this long. */
+export const PROJECT_SOURCE_STALE_MS = 6 * 3600_000;
 /** Acknowledgements older than this are dropped from the rooms file (the done-check window is shorter). */
 export const ACK_KEEP_MS = 48 * 3600_000;
 /** Window-storage key for done-check acknowledgements; tracked by rooms-persist, so it lives in omo-rooms.json. */
@@ -195,13 +202,14 @@ export function ago(ms: number): string {
 export interface ViewOptions {
     /** a shared room: the sign says the state word only, never a title (titles can name customers or money) */
     shared?: boolean;
-    /** age of the source's last good answer (ms); over SOURCE_STALE_MS greys every sign */
+    /** age of the source's last good answer (ms); over `staleMs` (default SOURCE_STALE_MS) greys every sign */
     sourceAgeMs?: number;
+    staleMs?: number;
 }
 
 /** One view per area (in `areas` order): its single most important loop, the sign line and a one-line why. */
 export function areaViews(areas: readonly string[], loops: readonly Loop[], now: number, opts: ViewOptions = {}): AreaView[] {
-    const sourceOld = (opts.sourceAgeMs ?? 0) > SOURCE_STALE_MS;
+    const sourceOld = (opts.sourceAgeMs ?? 0) > (opts.staleMs ?? SOURCE_STALE_MS);
     return areas.map(area => {
         const mine = loops.filter(l => l.area.toLowerCase() === area.toLowerCase()).sort(compareLoops), top = mine[0];
         const counts = { 'needs-you': 0, blocked: 0, 'done-check': 0, working: 0, quiet: 0 } as Record<LoopState, number>;

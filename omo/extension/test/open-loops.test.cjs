@@ -141,6 +141,9 @@ test('v1 heartbeat greying: a running loop with no heartbeat greys its sign; an 
     const [ok] = L.areaViews(['Omo IDE'], loops, NOW, { sourceAgeMs: 60_000 });
     const [old] = L.areaViews(['Omo IDE'], loops, NOW, { sourceAgeMs: L.SOURCE_STALE_MS + 1 });
     assert.equal(ok.grey, false); assert.equal(old.grey, true); assert.match(old.sign, /^Needs you \(not updating\) · /);
+    const [projOk] = L.areaViews(['Omo IDE'], loops, NOW, { sourceAgeMs: 3600_000, staleMs: L.PROJECT_SOURCE_STALE_MS });
+    const [projOld] = L.areaViews(['Omo IDE'], loops, NOW, { sourceAgeMs: L.PROJECT_SOURCE_STALE_MS + 1, staleMs: L.PROJECT_SOURCE_STALE_MS });
+    assert.equal(projOk.grey, false, 'a project file written an hour ago is not stale'); assert.equal(projOld.grey, true);
     const [quietOld] = L.areaViews(['Empty'], [], NOW, { sourceAgeMs: L.SOURCE_STALE_MS + 1 });
     assert.equal(quietOld.sign, 'Quiet (not updating)'); assert.equal(quietOld.grey, true);
 });
