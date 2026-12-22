@@ -297,22 +297,31 @@ test('follow-up "move the tests closer" moves the Tests area (with its desks) ne
   const nearest = () => Math.min(...others.map(o => dist(model.rooms(w).find(r => r.id === tests.id), o)));
   const d0 = nearest();
   const plan = smart.planCloser(w, { what: 'the tests' }, {});
-  if (plan.proposal) {
+  assert.ok(plan && plan.proposal, plan && plan.explanation);
+  {
     const contentsBefore = model.stations(w).filter(d => inRoom(w, d, tests)).map(d => d.id);
     w = model.applyWorldOps(w, plan.proposal.ops).world;
     const moved = model.rooms(w).find(r => r.id === tests.id);
     assert.ok(nearest() < d0 || nearest() <= 14, `closer: ${d0} -> ${nearest()}`);
     for (const id of contentsBefore) assert.ok(inRoom(w, w.entities.find(e => e.id === id), moved), `${id} carried`);
-  } else {
-    assert.match(plan.explanation, /already/i);
   }
+});
+
+test('asking again keeps the layout: no new rooms, no extra desks', async () => {
+  const f = await facts.readProjectFacts(repos.mono);
+  const w0 = world();
+  const w1 = model.applyWorldOps(w0, smart.planLayout(w0, smart.layoutFromFacts(f, w0), {}).proposal.ops).world;
+  const again = smart.planLayout(w1, smart.layoutFromFacts(f, w1), {});
+  const w2 = again.proposal ? model.applyWorldOps(w1, again.proposal.ops).world : w1;
+  assert.equal(model.rooms(w2).length, model.rooms(w1).length);
+  assert.equal(model.stations(w2).length, model.stations(w1).length);
 });
 
 class Mem { constructor() { this.m = new Map(); } getItem(k) { return this.m.has(k) ? this.m.get(k) : null; } setItem(k, v) { this.m.set(k, String(v)); } removeItem(k) { this.m.delete(k); } }
 
 test('controller: consent is asked once and remembered; Apply is ONE undo step; "undo that" puts everything back', async () => {
   const storage = new Mem();
-  const store = new WorldStore({ storage, key: 'omo.world.v2:file:///mono', initial: world() });
+  const store = new WorldStore({ storage, projectUri: 'file:///mono', roomV1: { theme: 'station', projectName: 'Fixture' } });
   const { backend } = backendWith({ answer: ZONES });
   const service = { plan: r => backend.plan(r), hermesStatus: async () => ({ available: false, busy: false, profile: 'default', message: '' }) };
   const adapter = { get world() { return store.world; }, propose: p => { store.propose({ ...p }); }, apply: () => store.apply(), discard: () => store.discard(), undo: () => store.undo(), get undoLabel() { return store.undoLabel; }, subscribe: l => store.onChange(() => l()) };
@@ -340,7 +349,7 @@ test('controller: consent is asked once and remembered; Apply is ONE undo step; 
 
 test('controller: in a shared room a guest cannot arrange or apply', async () => {
   const storage = new Mem();
-  const store = new WorldStore({ storage, key: 'k', initial: world() });
+  const store = new WorldStore({ storage, projectUri: 'file:///guest', roomV1: { theme: 'station', projectName: 'Fixture' } });
   let called = 0;
   const service = { plan: async () => { called++; return { proposal: null, explanation: '', planner: 'rules', steps: [], notes: [] }; }, hermesStatus: async () => ({}) };
   const adapter = { get world() { return store.world; }, propose: () => {}, apply: () => ({ ok: true }), discard: () => {} };

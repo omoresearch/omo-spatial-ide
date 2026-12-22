@@ -21,7 +21,19 @@ export const WORLD_ADMIN_PROMPT_MAX = 2000;
 /** Hermes profile names the admin may use: lower case, the form Hermes itself resolves. */
 export const WORLD_ADMIN_PROFILE_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 
-export type WorldAdminPlanner = 'rules' | 'hermes';
+export type WorldAdminPlanner = 'rules' | 'hermes' | 'agent';
+
+/** smart-arrange — an agent the user already has on this machine. Its path is never sent to the browser. */
+export type LocalAgentId = 'claude' | 'codex' | 'hermes';
+export const LOCAL_AGENT_IDS: readonly LocalAgentId[] = ['claude', 'codex', 'hermes'];
+export const LOCAL_AGENT_TITLE: Record<LocalAgentId, string> = { claude: 'Claude Code', codex: 'Codex', hermes: 'Hermes' };
+/** smart-arrange — asked once, in plain words, before an agent reads anything. */
+export interface WorldAdminConsent {
+    /** Installed agents, best first. Empty = none installed (the built-in layout is used). */
+    agents: Array<{ id: LocalAgentId; title: string }>;
+    /** What the agent gets and what it can never see. */
+    reads: string;
+}
 
 export interface WorldAdminRequest {
     /** The world as the user sees it now. The proposal's baseRevision is this world's revision. */
@@ -35,6 +47,14 @@ export interface WorldAdminRequest {
     confirmedHermes?: boolean;
     /** promise-agent fix 2: where a new web wall (a page Omo made) hangs — a solid wall spot Omo chose. Used when it fits. */
     wallSpot?: { x: number; z: number; rotation: number; elevation: number };
+    /** smart-arrange — the project folder URI this window has open (only a workspace the backend knows is read). */
+    project?: string;
+    /** smart-arrange — the user's chosen local agent ('none' = built-in layout only). */
+    agent?: LocalAgentId | 'none';
+    /** smart-arrange — must be true for the agent to run: the user said yes to reading the project with it. */
+    confirmedAgent?: boolean;
+    /** smart-arrange — ids pinned on this device (never moved). */
+    pinned?: string[];
 }
 
 export interface WorldAdminPlan {
@@ -49,6 +69,16 @@ export interface WorldAdminPlan {
     notes: string[];
     /** Set when the request was refused or the planner failed. */
     error?: string;
+    /** smart-arrange — one line per area: why it is there (shown above the change list). */
+    reasons?: string[];
+    /** smart-arrange — which local agent made the plan (planner 'agent'). */
+    agent?: LocalAgentId;
+    /** smart-arrange — set instead of a proposal when the user must first choose an agent (asked once). */
+    consent?: WorldAdminConsent;
+    /** smart-arrange — the plan is an undo of the last change; the client undoes instead of applying ops. */
+    undo?: boolean;
+    /** smart-arrange — milliseconds the plan took (read + agent + planning). */
+    ms?: number;
 }
 
 export interface WorldAdminHermesStatus {
