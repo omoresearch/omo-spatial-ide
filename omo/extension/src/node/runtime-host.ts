@@ -14,14 +14,21 @@ export class RuntimeHostError extends Error { }
 
 /**
  * host-lock: the data folder is locked by another runtime host. `verdict` says what Omo found out about it:
- * 'busy' = another Omo that is really in use (never stopped), 'unknown' = not provable (never stopped),
- * 'leftover' = a host nobody can use any more, which could not be stopped in time.
+ * 'busy' = another Omo that a window really uses (never stopped); 'unknown' = could not be proven a leftover, or did
+ * not stop in time (never stopped harder).
  */
 export class HostLockError extends RuntimeHostError {
-    constructor(message: string, readonly verdict: 'busy' | 'unknown' | 'leftover' = 'unknown') { super(message); }
+    constructor(readonly verdict: 'busy' | 'unknown' = 'unknown') { super(verdict === 'busy' ? HOST_BUSY_LINE : HOST_STUCK_LINE); }
 }
+/** host-lock: the only words a person sees. Never a pid, path or stack (those go to the server log). */
+export const HOST_BUSY_LINE = 'Another Omo window is using your desks. Close it, then press Try again.';
+export const HOST_STUCK_LINE = 'Another Omo is still holding your desks. Quit every Omo window, then press Try again.';
 export const HOST_LOCK_RE = /another Omo spatial runtime host/;
+/** The raw refusal of a starting host (internal: spawnHost turns it into a HostLockError with plain words). */
+class HostLockRefusal extends RuntimeHostError { }
 export interface TakeoverResult { result: 'free' | 'stopped' | 'leftover' | 'busy' | 'unknown'; what?: string; why?: string }
+/** How long a "a window of another Omo uses it" verdict is reused before the folder is looked at again. */
+export const BUSY_BACKOFF_MS = 30000;
 
 /**
  * Supervises the Python runtime host (omo/runtime/omo_spatial_host.py) over a
@@ -90,6 +97,10 @@ export class RuntimeHost {
 
     protected async spawnHost(): Promise<void> {
         this.preflight();
+        // host-lock: another Omo that a window really uses was found moments ago. Do not launch a refused host and
+        // look at that Omo again on every poll (each look is a fresh chance to misread a reconnecting window): answer
+        // with the same verdict until the back-off ends, or until the person presses Fix / Try again.
+        if (this.lockBusyUntil > Date.now()) throw new HostLockError('busy');
         const wait = 1000 - (Date.now() - this.lastStart);
         if (wait > 0) {
             await new Promise(r => setTimeout(r, wait));     // back-off between restarts
@@ -101,21 +112,30 @@ export class RuntimeHost {
         try {
             await this.awaitReady(child);
         } catch (err) {
-            if (!(err instanceof HostLockError)) throw err;
-            // host-lock: another host holds this data folder. A leftover (its Omo is gone) is stopped cleanly and this
-            // start is tried once more; one that another Omo really uses is never touched. Desks keep running either way.
+            if (!(err instanceof HostLockRefusal)) throw err;
+            // host-lock: another host holds this data folder. A leftover (no window uses it) is stopped cleanly and this
+            // start is tried once more; one that a window uses is never touched. Desks keep running either way.
+            // This whole start (takeover + retry) stays the ONE in-flight `ready`, so concurrent requests wait for it.
             const t = await this.takeover();
-            if (t.result !== 'stopped' && t.result !== 'free') throw new HostLockError(err.message, t.result === 'busy' ? 'busy' : t.result === 'leftover' ? 'leftover' : 'unknown');
+            console.warn(`[omo] ${err.message}; takeover: ${t.result}${t.why ? ` (${t.why})` : ''}${t.what ? ` (${t.what})` : ''}`);
+            if (t.result === 'busy') this.lockBusyUntil = Date.now() + BUSY_BACKOFF_MS;
+            if (t.result !== 'stopped' && t.result !== 'free') throw new HostLockError(t.result === 'busy' ? 'busy' : 'unknown');
+            if (this.stopping) throw new RuntimeHostError('runtime host is stopping');   // stop() came during takeover
+            this.beforeLaunch();
             this.lastStart = Date.now();
             const again = this.launchChild();
             this.child = again;
             try { await this.awaitReady(again); } catch (e2) {
-                throw e2 instanceof HostLockError ? new HostLockError(e2.message, 'unknown') : e2;
+                if (!(e2 instanceof HostLockRefusal)) throw e2;
+                console.warn(`[omo] ${e2.message} (after takeover)`);
+                throw new HostLockError('unknown');
             }
-            // The refused first child's exit cleared `ready`; this start succeeded, so later requests must reuse it.
-            if (this.child === again && !this.ready) this.ready = Promise.resolve();
         }
     }
+
+    /** host-lock: forget a remembered "another Omo is busy" verdict (the person pressed Fix / Try again). */
+    clearLockVerdict(): void { this.lockBusyUntil = 0; }
+    protected lockBusyUntil = 0;
 
     /**
      * host-lock: find out who holds the data folder and stop it only when it is a leftover (runtime/host_takeover.py).
@@ -188,6 +208,7 @@ export class RuntimeHost {
         });
         return new Promise<void>((resolve, reject) => {
             let started = false;
+            let becameReady = false;   // host-lock: only a host that said ready owns `ready`
             // ssh-desks review: a host that never says ready (a remote .bashrc that execs another shell, a hung home
             // folder) must fail, not hang every request for that desk. Local hosts get the same bound.
             const readyTimer = this.readyTimeoutMs > 0 ? setTimeout(() => {
@@ -214,6 +235,7 @@ export class RuntimeHost {
                 }
                 if (!started && msg.id === 0) {
                     started = true;
+                    becameReady = true;
                     if (readyTimer) clearTimeout(readyTimer);
                     this.onReady(msg as { result?: { helper?: unknown } });
                     resolve();
@@ -240,7 +262,10 @@ export class RuntimeHost {
             child.on('exit', code => {
                 if (this.child === child) {
                     this.child = undefined;
-                    this.ready = undefined;
+                    // A child that never became ready leaves `ready` alone: its start (still in flight, maybe in a
+                    // host-lock takeover + retry) settles `ready` itself; clearing it here let a concurrent request
+                    // launch a second start that replaced the first one's healthy host.
+                    if (becameReady) this.ready = undefined;
                 }
                 for (const [id, p] of this.pending) {
                     clearTimeout(p.timer);
@@ -267,7 +292,7 @@ export class RuntimeHost {
     protected startFailure(code: number | null, stderr: string): RuntimeHostError {
         const tail = stderr.trim().split('\n').slice(-3).join(' ');
         const message = `runtime host exited (${code}) during start: ${tail}`;
-        return HOST_LOCK_RE.test(tail) ? new HostLockError(message) : new RuntimeHostError(message);
+        return HOST_LOCK_RE.test(tail) ? new HostLockRefusal(message) : new RuntimeHostError(message);
     }
 
     /** Stop the host process. Views close; the tmux server and every tab keep running. */

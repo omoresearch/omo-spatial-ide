@@ -11,7 +11,7 @@
 //   2. a host whose Omo still has a window connected is never stopped: one plain line + a Try again button, no pid,
 //      path or stack text;
 //   3. the data-folder lock still refuses a second writer (the guard is not weakened);
-//   4. the UI: the plain line and the Fix / Try again button, and the button reopens the desk.
+//   4. the UI: the plain line and the Try again button, and the button reopens the desk.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -173,31 +173,112 @@ test('the lock still refuses a second writer: a host that cannot be proven a lef
     }
 });
 
-test('UI: a blocked desk shows one plain line and a Fix button; Fix asks the backend and reopens the desk', async () => {
+test('concurrent requests during a takeover share ONE start: no second host, no self-lockout (review #1)', { skip, timeout: 90000 }, async () => {
+    const s = h.scratch('hl4');
+    let old;
+    try {
+        old = await fakeBackend(s, 'old', { orphan: true });
+        await ask(old.port, 'open', { stationId: 'desk-1', projectUri: s.projectUri, projectDir: s.project, name: 'Desk 1' });
+        const { host, service } = h.makeService(s);
+        try {
+            // What the frontend does at load: several RPCs at once, while the takeover (1.5 s+) runs.
+            const first = service.status();
+            await new Promise(r => setTimeout(r, 600));
+            const more = await Promise.all([service.status(), service.listWorkspaces(), service.status()].map(p => p.then(v => v, e => e)));
+            const st = await first;
+            assert.equal(st.available, true, st.detail);
+            for (const r of more) assert.ok(!(r instanceof Error), `a concurrent request failed: ${r && r.message}`);
+            const pid = host.pid;
+            assert.ok(pid, 'one host is tracked');
+            for (let i = 0; i < 3; i++) { await service.listWorkspaces(); assert.equal(host.pid, pid, 'later requests keep the same host'); }
+            assert.equal(fs.readFileSync(path.join(s.data, 'spatial-host.lock'), 'utf8').trim(), String(pid), 'the tracked host is the one holding the lock');
+        } finally { await host.stop(); }
+    } finally {
+        for (const p of [old?.pid, old?.host]) if (p && alive(p)) try { process.kill(p, 'SIGKILL'); } catch { /* gone */ }
+        h.killScratchServer(s); fs.rmSync(s.root, { recursive: true, force: true });
+    }
+});
+
+test('stop() during a takeover starts no host afterwards (review #2)', { skip, timeout: 90000 }, async () => {
+    const s = h.scratch('hl5');
+    let old;
+    try {
+        old = await fakeBackend(s, 'old', { orphan: true });
+        await ask(old.port, 'open', { stationId: 'desk-1', projectUri: s.projectUri, projectDir: s.project, name: 'Desk 1' });
+        const { host, service } = h.makeService(s);
+        // Hold the takeover open, then stop() the host while it runs: exactly the backend shutting down mid-handover.
+        const real = host.takeover.bind(host);
+        let inTakeover; const entered = new Promise(r => { inTakeover = r; });
+        host.takeover = async (...a) => { inTakeover(); const out = await real(...a); await new Promise(r => setTimeout(r, 500)); return out; };
+        const st = service.status();
+        await entered;
+        await host.stop();
+        const res = await st;
+        assert.equal(res.available, false, 'the stopped host does not report a fresh start');
+        await new Promise(r => setTimeout(r, 1500));
+        assert.equal(host.pid, undefined, 'no host is left running after stop()');
+        const lock = (() => { try { return fs.readFileSync(path.join(s.data, 'spatial-host.lock'), 'utf8').trim(); } catch { return ''; } })();
+        assert.ok(!lock || !alive(Number(lock)), `nothing holds the folder after stop() (lock ${lock})`);
+    } finally {
+        for (const p of [old?.pid, old?.host]) if (p && alive(p)) try { process.kill(p, 'SIGKILL'); } catch { /* gone */ }
+        h.killScratchServer(s); fs.rmSync(s.root, { recursive: true, force: true });
+    }
+});
+
+test('a busy verdict is remembered: polls do not look at the other Omo again until Try again (review #3), and no request shows raw text (review #4)', { skip, timeout: 90000 }, async () => {
+    const s = h.scratch('hl6');
+    let old, win;
+    try {
+        old = await fakeBackend(s, 'busy', { orphan: true });
+        win = net.connect(old.port, '127.0.0.1'); await new Promise(r => win.once('connect', r));
+        const { host, service } = h.makeService(s);
+        try {
+            let looks = 0; const real = host.takeover.bind(host); host.takeover = (...a) => { looks++; return real(...a); };
+            assert.equal((await service.status()).blocked, 'busy');
+            for (let i = 0; i < 4; i++) {
+                assert.equal((await service.status()).blocked, 'busy');
+                const err = await service.openWorkspace({ stationId: 'desk-1', projectUri: s.projectUri, name: 'Desk 1' }).then(() => undefined, e => e);
+                assert.ok(err, 'opening a desk is refused while the other Omo is in use');
+                assert.doesNotMatch(err.message, /pid|\/|exited|data directory|runtime host/, `plain words on every request: ${err.message}`);
+            }
+            assert.equal(looks, 1, 'the other Omo was looked at once, not on every poll');
+            win.destroy(); win = undefined;
+            assert.equal((await service.fixHost()).available, true, 'Try again looks again at once');
+            assert.equal(looks, 2);
+        } finally { await host.stop(); }
+    } finally {
+        win?.destroy();
+        for (const p of [old?.pid, old?.host]) if (p && alive(p)) try { process.kill(p, 'SIGKILL'); } catch { /* gone */ }
+        h.killScratchServer(s); fs.rmSync(s.root, { recursive: true, force: true });
+    }
+});
+
+test('UI: a blocked desk shows one plain line and a Try again button; it asks the backend and reopens the desk', async () => {
     const H = require('./frontend-runtime-helpers.cjs');
     const React = require('react'); const { renderToStaticMarkup } = require('react-dom/server');
     const { RuntimeConsoleStrip } = require('../lib/browser/runtime-console-strip.js');
-    const stuck = H.hostStatus({ available: false, blocked: 'stuck', detail: 'Another Omo is still holding your desks. Press Fix to free them. Your desks keep running.' });
+    const { HOST_STUCK_LINE } = h.lib('runtime-host');
+    const stuck = H.hostStatus({ available: false, blocked: 'stuck', detail: HOST_STUCK_LINE });
     const { controller, service } = H.make();
     service.statusValue = stuck;
     await controller.bind({ stationId: 'desk-1', projectUri: 'file:///p/a', name: 'Desk 1' });
     await H.settle();
     assert.equal(controller.state.phase, 'unavailable');
     const html = renderToStaticMarkup(React.createElement(RuntimeConsoleStrip, { state: controller.state, controller }));
-    assert.match(html, /data-testid="runtime-fix"[^>]*>Fix</);
-    assert.match(html, /Another Omo is still holding your desks\. Press Fix to free them\. Your desks keep running\./);
+    assert.match(html, /data-testid="runtime-fix"[^>]*>Try again</);
+    assert.match(html, /Another Omo is still holding your desks\. Quit every Omo window, then press Try again\./);
     assert.doesNotMatch(html, /pid|exited|data directory|runtime host/);
     let fixed = 0;
     service.fixHost = async () => { fixed++; service.statusValue = H.hostStatus(); return service.statusValue; };
     await controller.fixHost();
     await H.settle();
-    assert.equal(fixed, 1, 'Fix asked the backend once');
-    assert.ok(service.named('openWorkspace').length >= 1, 'the desk opens again after Fix');
+    assert.equal(fixed, 1, 'Try again asked the backend once');
+    assert.ok(service.named('openWorkspace').length >= 1, 'the desk opens again after Try again');
     assert.notEqual(controller.state.phase, 'unavailable');
     const busy = renderToStaticMarkup(React.createElement(RuntimeConsoleStrip, { state: { ...controller.state, phase: 'unavailable', host: H.hostStatus({ available: false, blocked: 'busy', detail: 'x' }) }, controller }));
     assert.match(busy, /data-testid="runtime-fix"[^>]*>Try again</);
     const plain = renderToStaticMarkup(React.createElement(RuntimeConsoleStrip, { state: { ...controller.state, phase: 'unavailable', host: H.hostStatus({ available: false, detail: 'tmux was not found.' }) }, controller }));
-    assert.doesNotMatch(plain, /runtime-fix/, 'other problems get no Fix button');
+    assert.doesNotMatch(plain, /runtime-fix/, 'other problems get no Try again button');
     controller.dispose?.();
 });
 

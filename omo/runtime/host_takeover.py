@@ -82,8 +82,8 @@ class Procs:
                                env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
         except (OSError, subprocess.SubprocessError, ValueError):
             return None
-        if r.returncode not in (0, 1):
-            return None
+        if r.returncode != 0:
+            return None          # lsof exits 1 on errors and for a gone pid too: never read that as "no windows"
         return count_inbound(r.stdout)
 
     def signal(self, pid, token):
@@ -98,7 +98,7 @@ class Procs:
 
 def count_inbound(lsof_fields):
     """Parse `lsof -FnT` output: n<local>[-><remote>] then TST=<state> per socket. Count ESTABLISHED sockets whose
-    local port is a LISTEN port of the same process (a browser window connected to this server)."""
+    local port is a LISTEN port of the same process (a browser window connected to this server). None = unknown."""
     sockets, name = [], None
     for line in lsof_fields.splitlines():
         if line.startswith("n"):
@@ -108,6 +108,8 @@ def count_inbound(lsof_fields):
             sockets[-1][1] = line[4:]
     port = lambda addr: addr.rsplit(":", 1)[-1]
     listening = {port(n) for n, st in sockets if st == "LISTEN" and "->" not in n}
+    if not listening:
+        return None          # an Omo backend always listens: no LISTEN socket means lsof could not see its sockets
     return sum(1 for n, st in sockets if st == "ESTABLISHED" and "->" in n and port(n.split("->")[0]) in listening)
 
 
@@ -209,10 +211,17 @@ def take_over(data, procs=None, check_only=False, settle=1.5, wait=WAIT_SECONDS)
         return {"result": decision["verdict"], "why": decision["why"]}
     if check_only:
         return {"result": "leftover", "what": decision["what"]}
+    host_tok = procs.token(holder)
     if not procs.signal(decision["stop"], decision["token"]):
         return {"result": "unknown", "why": "the leftover could not be signalled"}
+    # Wait for the signalled process and the lock holder to exit; probe the lock itself only then (never in a tight
+    # loop: a probe briefly takes the lock, which would refuse a host that happens to start at that moment).
     end = time.time() + wait
     while time.time() < end:
+        if not procs.alive(decision["stop"], decision["token"]) and not (host_tok and procs.alive(holder, host_tok)):
+            break
+        time.sleep(0.1)
+    for _ in range(20):
         if lock_state(data)[0] == "free":
             return {"result": "stopped", "what": decision["what"]}
         time.sleep(0.1)

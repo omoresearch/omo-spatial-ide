@@ -125,7 +125,12 @@ class Connections(unittest.TestCase):
                           "f26", "n127.0.0.1:3290->127.0.0.1:51001", "TST=CLOSE_WAIT"])     # closing window
         self.assertEqual(ht.count_inbound(out), 1)
         self.assertEqual(ht.count_inbound("p600\nf22\nn127.0.0.1:3290\nTST=LISTEN"), 0)
-        self.assertEqual(ht.count_inbound(""), 0)
+        self.assertIsNone(ht.count_inbound(""), "no LISTEN socket seen = lsof could not see it = unknown")
+        self.assertEqual(ht.count_inbound("\n".join(["p1", "f3", "n[::1]:3290", "TST=LISTEN", "f4", "n[::1]:3290->[::1]:5000", "TST=ESTABLISHED"])), 1)
+
+    def test_lsof_failure_is_unknown_not_zero(self):
+        procs = ht.Procs()
+        self.assertIsNone(procs.connections(2 ** 22 + 12345), "a gone pid (lsof exit 1) is unknown, never 'no windows'")
 
     def test_real_listening_server_with_and_without_a_client(self):
         import socket
@@ -134,6 +139,7 @@ class Connections(unittest.TestCase):
         dial = socket.create_connection(out.getsockname())
         try:
             self.assertEqual(ht.Procs().connections(os.getpid()), 0, "an outbound connection is not a window")
+            # (our own listening sockets make lsof exit 0 here)
             c = socket.create_connection(srv.getsockname()); a, _ = srv.accept()
             try:
                 self.assertEqual(ht.Procs().connections(os.getpid()), 1)

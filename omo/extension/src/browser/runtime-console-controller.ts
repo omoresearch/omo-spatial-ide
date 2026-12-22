@@ -457,16 +457,15 @@ export class RuntimeConsoleController {
     }
 
     /**
-     * host-lock: the Fix / Try again button under a blocked desk. Fix stops only an Omo runtime that no window uses
-     * (the backend never stops one in use); then this desk opens again. Desks keep running in tmux throughout.
+     * host-lock: the Try again button under a blocked desk. The backend replaces only an Omo runtime that no window
+     * uses (never one in use); then this desk opens again. Desks keep running in tmux throughout.
      */
     async fixHost(): Promise<void> {
         if (this.disposed || this.current.acting) return;
         const binding = this.binding;
-        const stuck = this.current.host?.blocked === 'stuck';
-        this.set({ acting: true, statusText: stuck ? 'Stopping the earlier Omo…' : 'Trying again…' });
+        this.set({ acting: true, statusText: 'Trying again…' });
         try {
-            const host = stuck && this.service.fixHost ? await this.service.fixHost() : await this.service.status();
+            const host = this.service.fixHost ? await this.service.fixHost() : await this.service.status();
             if (!host.available) { this.set({ acting: false, host, phase: 'unavailable', statusText: host.detail || 'The local runtime is not available on this computer.' }); return; }
         } catch (error) {
             this.set({ acting: false, phase: 'error', error: message(error), statusText: 'Could not fix it. Quit Omo and open it again.' });
