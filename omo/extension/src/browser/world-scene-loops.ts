@@ -1,0 +1,49 @@
+/**
+ * open-loops spike — the door sign of a room shows that room's ONE most important open loop.
+ *
+ * The plaque above the main doorway (world-scene-rooms.ts) is repainted in place: the room name stays the headline, a
+ * small dot and one calm line say the loop state and which card it is. No new HUD, no flashing, no red: the colours are
+ * the world look's own muted accents. Repaints only when the words change (viewKey).
+ */
+import * as THREE from 'three';
+import { INK, LOOK_TYPE, LOOP_INK as INKS, plateCanvas } from './world-look';
+import { STATE_WORD, type AreaView, type LoopState } from '../common/open-loops';
+
+/** Calm state accents (the plate's own brass for "needs you"; nothing alarm-red). */
+export const LOOP_INK: Record<LoopState, string> = { 'needs-you': INKS.needsYou, blocked: INKS.blocked, 'done-check': INKS.doneCheck, working: INKS.working, quiet: INKS.quiet };
+
+/**
+ * Paint a sign: the room name on top; below it a full-width band in the state's calm accent carrying the state word and
+ * the card title. The band is what reads from the overview (colour at a distance), the words read from the door.
+ */
+export function paintLoopSign(name: string, view: AreaView | undefined, width = 1024, height = 224): THREE.CanvasTexture | undefined {
+    const p = plateCanvas(width, height); if (!p) return undefined;
+    const { c, texture } = p, r = height * 0.16;
+    const spacing = (px: number): void => { (c as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${px}px`; };
+    c.fillStyle = INK.plate; c.beginPath(); c.roundRect?.(6, 6, width - 12, height - 12, r); c.fill();
+    c.strokeStyle = INK.plateEdge; c.lineWidth = 4; c.beginPath(); c.roundRect?.(20, 20, width - 40, height - 40, r * 0.7); c.stroke();
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = INK.plateText;
+    if (!view) { spacing(Math.round(height * 0.04)); c.font = `500 ${Math.round(height * 0.36)}px ${LOOK_TYPE.sans}`; c.fillText(name.toUpperCase(), width / 2, height / 2 + 4, width - 120); return texture; }
+    spacing(Math.round(height * 0.03)); c.font = `500 ${Math.round(height * 0.22)}px ${LOOK_TYPE.sans}`; c.fillText(name.toUpperCase(), width / 2, height * 0.3, width - 120);
+    // the band: inset inside the brass rule, bottom half
+    const bx = 34, by = height * 0.5, bw = width - 68, bh = height * 0.36, accent = LOOP_INK[view.state];
+    c.save(); c.globalAlpha = view.state === 'quiet' ? 0.35 : 0.92; c.fillStyle = accent; c.beginPath(); c.roundRect?.(bx, by, bw, bh, bh * 0.3); c.fill(); c.restore();
+    spacing(0); c.fillStyle = view.state === 'quiet' ? INK.plateSub : INK.plate;
+    const word = STATE_WORD[view.state].toUpperCase(), sep = '  ·  ';
+    c.font = `700 ${Math.round(height * 0.16)}px ${LOOK_TYPE.sans}`; const ww = c.measureText(word).width;
+    c.font = `500 ${Math.round(height * 0.15)}px ${LOOK_TYPE.sans}`;
+    let t = view.top?.title ?? ''; while (t && ww + c.measureText(sep + t).width > bw - 60) t = t.length > 6 ? `${t.slice(0, -2).trimEnd()}…` : '';
+    const total = ww + (t ? c.measureText(sep + t).width : 0); let x = (width - total) / 2; const y = by + bh / 2 + 2;
+    c.textAlign = 'left'; c.font = `700 ${Math.round(height * 0.16)}px ${LOOK_TYPE.sans}`; c.fillText(word, x, y); x += ww;
+    if (t) { c.font = `500 ${Math.round(height * 0.15)}px ${LOOK_TYPE.sans}`; c.fillText(sep + t, x, y); }
+    return texture;
+}
+
+/** Swap the two big faces' map of a room sign mesh (material slots 4 and 5); the old map is disposed. */
+export function repaintSign(sign: THREE.Mesh, map: THREE.Texture | undefined): boolean {
+    const mats = sign.material as Array<THREE.Material & { map: THREE.Texture | null }>; if (!Array.isArray(mats) || mats.length < 6 || !map) return false;
+    const face = mats[4], old = face.map; face.map = map; face.needsUpdate = true;
+    if (mats[5] !== face) { mats[5].map = map; mats[5].needsUpdate = true; }
+    if (old && old !== map) old.dispose();
+    return true;
+}

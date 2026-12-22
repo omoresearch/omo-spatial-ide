@@ -59,6 +59,8 @@ import { LIGHT_RIG } from './world-look'; // beauty:foundation
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'; // beauty:foundation
 import type { StyleKit } from '../common/world-style-kits'; // sky:merge M1
 import { watchContextLoss } from './context-loss'; // agent-devs fix 1
+import { paintLoopSign, repaintSign } from './world-scene-loops'; // open-loops spike
+import { viewKey, type AreaView } from '../common/open-loops'; // open-loops spike
 import { installGpuKeepAwake, keepAwakeEnabled } from './gpu-keep-awake'; // look2b
 export type { CodeReviewFrame } from '../common/code-review-preview';
 
@@ -798,6 +800,30 @@ export class RoomScene {
             left = Math.min(left, sx); right = Math.max(right, sx); top = Math.min(top, sy); bottom = Math.max(bottom, sy);
         }
         return { left: +left.toFixed(1), top: +top.toFixed(1), right: +right.toFixed(1), bottom: +bottom.toFixed(1) };
+    }
+    // --- open-loops spike: each room's door sign shows its ONE most important open loop (views keyed by room label) ---
+    private loopKeys = new Map<string, string>();
+    setRoomLoops(views: ReadonlyMap<string, AreaView>): void {
+        if (this.disposed) return;
+        const shown: Record<string, { state: string; sign: string }> = {};
+        for (const [id, item] of this.entities) {
+            if (item.entity.kind !== 'room') continue;
+            const sign = item.built.root.userData.roomSign as THREE.Mesh | undefined; if (!sign) continue;
+            const name = String(sign.userData.roomName ?? item.entity.label ?? ''), view = views.get(name.toLowerCase());
+            const key = view ? viewKey(view) : '';
+            if (view) shown[id] = { state: view.state, sign: view.sign };
+            if (this.loopKeys.get(id) === key && sign.userData.loopKey === key) continue;
+            if (repaintSign(sign, paintLoopSign(name, view))) { this.loopKeys.set(id, key); sign.userData.loopKey = key; this.invalidate(); }
+        }
+        this.setData('roomLoops', JSON.stringify(shown));
+    }
+    /** open-loops spike: glide to just outside a room's main door, facing its sign. */
+    goToRoomDoor(id: string): void {
+        const item = this.entities.get(id); if (!item || item.entity.kind !== 'room' || !this.walker) return;
+        const sign = item.built.root.userData.roomSign as THREE.Object3D | undefined; if (!sign) return;
+        const at = sign.getWorldPosition(new THREE.Vector3()), n = new THREE.Vector3(0, 0, 1).applyQuaternion(sign.getWorldQuaternion(new THREE.Quaternion()));
+        const x = at.x + n.x * 6, z = at.z + n.z * 6, yaw = Math.atan2(at.x - x, at.z - z) + Math.PI;
+        fadeGlide(this.host, () => { if (this.navigation !== 'walk') this.setNavigation('walk'); this.standAt({ x, z, yaw, pitch: 0.18 }); });
     }
     /** promise:onboarding (6) — test hook: every room's doorway sign, as drawn now (screen rect in canvas CSS px). */
     signRects(): Array<{ room: string; name: string; rect?: { left: number; top: number; right: number; bottom: number } }> {

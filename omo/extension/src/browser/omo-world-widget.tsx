@@ -122,6 +122,7 @@ import { RuntimeSnapshot, ReturnRecord, returnRecord, sinceYouLeft } from '../co
 import { mergeStatus } from '../common/agent-status-signals'; // promise-agent
 import { worldFromPack, worldPackId } from '../common/world-pack'; // World Director
 import type { WorldPack } from '../common/world-pack'; // World Director
+import { areaViews, paletteOrder, shortTitle, toLoops, DEMO_AREAS, STATE_WORD, type AreaView, type LoopCard } from '../common/open-loops'; // open-loops spike
 // --- end w2:onboard ---
 
 export const TERMINAL_STATION_ID = 'terminal-1';
@@ -264,6 +265,28 @@ export class OmoWorldWidget extends ReactWidget {
         for (const id of readyDeskIds(this.stationList)) { const binding = this.stations.binding(id, ctx), c = this.stations.controller(id); if (binding && c) void c.bind(binding).catch(() => undefined); }
     }
     // --- end ide-home ---
+    // --- open-loops spike: real open loops (GET /omo-loops.json, a read-only kanban view) on room door signs + Ctrl+K ---
+    private loopViews: AreaView[] = [];
+    private loopsOff = false;
+    private async refreshLoops(): Promise<void> {
+        if (this.loopsOff || !this.room || document.visibilityState === 'hidden') return;
+        try {
+            const res = await fetch('/omo-loops.json', { cache: 'no-store' });
+            if (res.status === 404) { this.loopsOff = true; return; }
+            if (!res.ok) return; // keep the last good view; stale is shown by its age, not by guessing
+            const body = await res.json() as { at: number; cards: LoopCard[] }, now = Date.now();
+            const w = this.currentWorldStore()?.world ?? this.worldScene?.currentWorld();
+            const rooms = (w?.entities ?? []).filter(e => e.kind === 'room').map(e => (e.label ?? e.id));
+            const areas = [...new Set([...rooms, ...DEMO_AREAS.map(r => r.area)])];
+            this.loopViews = areaViews(areas, toLoops(body.cards, DEMO_AREAS, now), now);
+            this.worldScene?.setRoomLoops(new Map(this.loopViews.map(v => [v.area.toLowerCase(), v])));
+            if (this.paletteOpen) this.update();
+        } catch { /* server restarting: try again on the next tick */ }
+    }
+    private loopRoomId(area: string): string | undefined {
+        const w = this.currentWorldStore()?.world ?? this.worldScene?.currentWorld();
+        return w?.entities.find(e => e.kind === 'room' && (e.label ?? e.id).toLowerCase() === area.toLowerCase())?.id;
+    }
     private firstMinuteShown(): boolean { return this.configuring && !this.room && !this.homeOwnsFirstRun() /* ide-home */ && !this.firstMinuteDone && !this.onboardingClassic && !this.savedOnboardingWorld() && firstMinuteEnabled(safeStorage()); }
     private onboardingSaved?: { key: string; world?: WorldSpec };
     private savedOnboardingWorld(): WorldSpec | undefined {
@@ -531,6 +554,7 @@ export class OmoWorldWidget extends ReactWidget {
         };
         document.addEventListener('visibilitychange', onVisible);
         this.toDispose.push({dispose:()=>{window.clearInterval(omoTick);document.removeEventListener('visibilitychange',onVisible);this.saveReturnRecord();}});
+        { const loopTick = window.setInterval(() => void this.refreshLoops(), 3000); void this.refreshLoops(); this.toDispose.push({ dispose: () => window.clearInterval(loopTick) }); } // open-loops spike
         this.hudHub=new HudHub({presenceService:this.presenceService,presence:()=>this.presenceState,scene:()=>this.worldScene,layout:()=>this.room?.layout??'classic',signals:key=>this.agentSignalPoller?.get(key)??[],signalsReady:()=>!!this.agentSignalPoller?.ready/* t2:agents */,
             desk:desk=>({state:this.deskState(desk),controller:this.stations?.peek(desk)}),activeDesk:()=>this.activeMode,agents:()=>this.voiceHub?.state.agents??[],
             voice:()=>this.voiceHub?.state.voice,goToDesk:desk=>{if(!this.stations.has(desk)){this.feedback='That desk is no longer in this world.';this.update();return;}this.chooseStation(desk);this.focusMode.sync();if(this.deskState(desk).phase==='live')this.focusMode.attachActive();else{this.feedback=`${this.stationName(desk)} is not connected. Click its monitor to reconnect. Nothing was started.`;this.update();}},onChange:()=>this.update()});
@@ -820,6 +844,9 @@ export class OmoWorldWidget extends ReactWidget {
                 { id: 'world-from-data', group: 'World', label: 'Build a world from data', hint: why ?? 'CSV file or repo folder', icon: 'plus', disabled: !edit, run: this.openDataDialog });
             for (const s of starterWorldEntries()) out.push({ id: s.id, group: 'World', label: s.label, hint: why ?? `${s.hint} (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => this.openStarterWorld(s.templateId) }); /* r4: starter worlds in Ctrl+K */
             for (const p of this.worldPacks) out.push({ id: `world-pack-${p.id}`, group: 'World', label: `Open generated world: ${p.prompt.slice(0, 48)}`, hint: why ?? `${p.walkable ? `${Math.round(p.walkable)} m² walkable, ` : ''}baked on this PC (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => { void this.openWorldPack(p.id); } }); /* World Director */ }
+        /* open-loops spike: areas, needs-you first, each with its one most important loop and a one-line why */
+        for (const v of paletteOrder(this.loopViews)) { const room = this.loopRoomId(v.area); if (!v.top) continue;
+            out.push({ id: `loop-${v.area}`, group: 'Open loops', label: `${v.area} · ${STATE_WORD[v.state]} ${v.since}`, hint: `${v.top.id} · ${shortTitle(v.top.title, 44)}${v.others ? ` · +${v.others} more` : ''}`, icon: room ? 'walk' : 'window', disabled: !room, run: () => { this.closePalette(); if (room) this.worldScene?.goToRoomDoor(room); } }); }
         /* rooms spike: one room per project — every room this device visited, with what is still running there */
         for (const r of roomEntries(readRooms(safeStorage()), this.project?.path.fsPath(), this.roomActivity, Date.now())) out.push({ id: `project-room-${r.path}`, group: 'Rooms', label: r.label, hint: r.hint, icon: r.running ? 'terminal' : 'walk', disabled: r.current, run: () => this.goToRoom(r.path) });
         if (this.homeService) out.push({ id: 'new-project-room', group: 'Rooms', label: 'New project room…', hint: 'A new project folder with its room ready: desks, a live shell, agents one click away', icon: 'plus', run: this.newProjectRoom });

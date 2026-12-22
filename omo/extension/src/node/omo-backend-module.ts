@@ -1,5 +1,6 @@
 import { BackendApplicationContribution } from '@theia/core/lib/node/backend-application';
 import { StyleKitAssets } from './style-kit-assets'; // sky:merge
+import { OpenLoopsRoute } from './open-loops-route'; // open-loops spike
 import { ConnectionHandler, RpcConnectionHandler } from '@theia/core/lib/common/messaging';
 import { ContainerModule, injectable, inject } from '@theia/core/shared/inversify';
 import { OMO_RUNTIME_PATH, OmoRuntimeService } from '../common/runtime-protocol';
@@ -165,6 +166,8 @@ export default new ContainerModule(bind => {
     }).inSingletonScope();
     bind(StyleKitAssets).toSelf().inSingletonScope(); // sky:merge — /omo-kits static assets
     bind(BackendApplicationContribution).toService(StyleKitAssets);
+    bind(OpenLoopsRoute).toSelf().inSingletonScope(); // open-loops spike — GET /omo-loops.json (off unless OMO_LOOPS_KANBAN)
+    bind(BackendApplicationContribution).toService(OpenLoopsRoute);
     bind(OmoRuntimeLifecycle).toSelf().inSingletonScope();
     bind(BackendApplicationContribution).toService(OmoRuntimeLifecycle);
     bind(ConnectionHandler).toDynamicValue(ctx => {
