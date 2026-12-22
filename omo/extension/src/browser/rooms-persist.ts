@@ -21,5 +21,7 @@ export class OmoRoomsPersistContribution implements FrontendApplicationContribut
         };
         (window as unknown as { __omoRooms?: unknown }).__omoRooms = { status: this.mirror.status, flush: () => this.mirror?.flush() };
         await this.mirror.start();
+        // the guard only stops a reload loop: once a start merges on time (e.g. the reloaded page), clear it
+        if (this.mirror.status.merged && !this.mirror.status.late) { try { window.sessionStorage.removeItem('omo.rooms.lateReload'); } catch { /* none */ } }
     }
 }

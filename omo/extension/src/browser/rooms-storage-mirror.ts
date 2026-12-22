@@ -39,6 +39,7 @@ export class RoomsStorageMirror {
     private off = false;
     private disposed = false;
     private frozen = false;
+    private restoredKeys = new Set<string>(); // frozen: writes to these come from views still holding old defaults
     /** Called once when a late reply restored values into window storage (the app reloads the window). */
     onLateRestore?: () => void;
     private retryMs = FLUSH_MS;
@@ -98,8 +99,8 @@ export class RoomsStorageMirror {
         const { restore, upload, remove } = mergeOnStart(this.startLocal, disk, this.startDirty);
         // 2. keys this window wrote before the merge: the saved file wins (they are fresh defaults written while the
         //    file was still loading); the rooms list keeps both sides; keys the file lacks are uploaded
-        //    only for keys this profile did not hold or journal at start; for those, the current local value is newer
-        const ownedAtStart = (k: string): boolean => Object.prototype.hasOwnProperty.call(this.startLocal, k) || this.startDirty.includes(k);
+        //    except for keys journaled at start (changed here and never saved): their current local value is newer
+        const ownedAtStart = (k: string): boolean => this.startDirty.includes(k); // changed here last session and never saved
         for (const k of this.sessionWrites) {
             delete restore[k]; delete upload[k];
             const now = this.get(k), has = Object.prototype.hasOwnProperty.call(disk, k);
@@ -114,7 +115,13 @@ export class RoomsStorageMirror {
         }
         // a late restore changed what the open views hold in memory: stop writing (their next save would carry the
         // old defaults over the restored rooms) and let the app reload once so every view reads the restored values
-        if (this.status.reloadSuggested) { this.status.merged = true; this.frozen = true; this.onLateRestore?.(); return; }
+        if (this.status.reloadSuggested) {
+            this.status.merged = true; this.frozen = true;
+            for (const k of Object.keys(restore)) this.restoredKeys.add(k);
+            this.setDirty(this.dirty().filter(k => !this.restoredKeys.has(k))); // restored keys now match the file
+            this.sessionWrites.clear();
+            this.onLateRestore?.(); return;
+        }
         this.status.merged = true;
         const keys = [...Object.keys(upload), ...remove];
         this.status.uploaded = Object.keys(upload).length; this.status.removed = remove.length;
@@ -149,6 +156,7 @@ export class RoomsStorageMirror {
     /** A tracked key changed in window storage: journal it (always, even read-only/off) and schedule a write. */
     touch(key: string): void {
         if (!tracksKey(key)) return;
+        if (this.frozen && this.restoredKeys.has(key)) return; // never journal a stale view's re-save over a restored value
         const d = this.dirty(); if (!d.includes(key)) this.setDirty([...d, key]);
         if (this.off) return;
         if (!this.status.merged) { this.sessionWrites.add(key); return; }

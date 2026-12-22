@@ -274,11 +274,12 @@ test('mirror: a slow load on a WIPED profile never lets fresh defaults shrink th
         assert.equal(reloads, 1, 'the app is asked to reload once');
         ls.setItem(W, 'default-layout+edit'); await m.flush(); // the open world re-saves its in-memory defaults before the reload
         assert.equal((await store(dir).load()).entries[W], 'saved-layout', 'frozen until the reload: the file keeps the saved layout');
-        // after the reload, the restored list (union) and the saved layout are what a fresh start sees
-        const m2 = new RoomsStorageMirror(store(dir), ls); ls.setItem(W, 'saved-layout'); await m2.start(); await m2.flush();
+        assert.ok(!(JSON.parse(ls.getItem(P.ROOMS_DIRTY_KEY) ?? '[]')).includes(W), 'a stale re-save of a restored key is not journaled');
+        // even if the reload never happened, the next start restores the saved layout and keeps every room
+        const m2 = new RoomsStorageMirror(store(dir), ls); await m2.start(); await m2.flush();
         const disk = (await store(dir).load()).entries;
         assert.deepEqual(JSON.parse(ls.getItem('omo.rooms.v1')).map(r => r.path), ['/c/gamma', '/c/alpha', '/c/beta'], 'union, nothing dropped');
-        assert.equal(disk[W], 'saved-layout');
+        assert.equal(disk[W], 'saved-layout'); assert.equal(ls.getItem(W), 'saved-layout');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
