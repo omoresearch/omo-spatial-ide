@@ -11,7 +11,7 @@ export function AgentConsent(props: { entry: AdminEntry; controller: AdminContro
     if (!consent) return null;
     const latest = props.controller.state.entries[props.controller.state.entries.length - 1]?.id === props.entry.id;
     return <div className="omo-arrange-consent" data-testid="admin-agent-consent" role="group" aria-label="Choose who reads the project">
-        <p>{consent.reads}</p>
+        <p><strong>Who may read this project?</strong> Asked once; change it later by saying “forget my agent”.</p>
         {latest && <div className="omo-arrange-choices">
             {consent.agents.map(a => <button type="button" key={a.id} data-testid={`admin-agent-${a.id}`} disabled={props.busy}
                 onClick={() => void props.controller.chooseAgent(a.id)}>Use {a.title}</button>)}

@@ -240,6 +240,13 @@ export class AdminController {
         if (!store || !world) { this.emit({ error: 'Create your room first. The admin edits a saved world.' }); return; }
         const useHermes = this.state.useHermes && this.state.hermesConfirmed;
         const id = `e${Date.now().toString(36)}${(++entrySeq).toString(36)}`;
+        // smart-arrange — "forget my agent" / "use a different agent": the next code-base request asks again.
+        if (/^\s*(?:pls\s+|please\s+)?(?:forget|reset|clear)\s+(?:my|the)\s+agent\b|^\s*(?:pls\s+|please\s+)?(?:use|pick|choose)\s+(?:a\s+)?(?:different|another|other)\s+agent\b/i.test(text)) {
+            this.forgetAgent();
+            const plan: WorldAdminPlan = { proposal: null, explanation: 'Done. The next time you ask me to arrange from the code base, I will ask which agent may read it.', planner: 'rules', steps: [], notes: [] };
+            this.emit({ entries: [...this.state.entries, { id, prompt: text, at: Date.now(), planner: 'rules' as const, status: 'answered' as const, plan }].slice(-MAX_ENTRIES), activeId: id, error: '' });
+            return;
+        }
         // smart-arrange — a guest in a shared room cannot change the world: say so plainly, ask nothing.
         if (this.host.canEdit && !this.host.canEdit()) {
             const plan: WorldAdminPlan = { proposal: null, explanation: 'Only a builder or owner of this shared room can change the world. Ask the owner to arrange it, or to make you a builder.', planner: 'rules', steps: [], notes: [] };

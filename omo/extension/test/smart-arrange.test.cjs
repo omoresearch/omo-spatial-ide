@@ -341,6 +341,10 @@ test('controller: consent is asked once and remembered; Apply is ONE undo step; 
   // the next smart request does not ask again
   const again = new AdminController({ service, store: () => adapter, onChange: () => {}, storage, project: () => 'file:///mono', pins: () => [], canEdit: () => true });
   assert.equal(again.state.agent, 'codex');
+  again.toggle(true);
+  await again.ask('forget my agent');
+  assert.equal(storage.getItem('omo.admin.agent.v1'), null, '"forget my agent" clears the choice');
+  storage.setItem('omo.admin.agent.v1', 'codex');
   await c.ask('undo that');
   assert.equal(c.state.entries.at(-1).status, 'answered');
   assert.match(c.state.entries.at(-1).plan.explanation, /Undid/);

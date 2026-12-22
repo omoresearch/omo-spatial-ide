@@ -88,12 +88,13 @@
 .omo-root[data-focus="attached"] .omo-admin-toggle { display: none; } /* t2:regress: same as Build/Immersive */
 
 /* smart-arrange — the one-time "who reads the project" choice and the reasons of a code-base layout */
-.omo-arrange-consent { margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--omo-accent-line); border-radius: var(--omo-r-md); background: var(--omo-accent-soft); font-size: var(--omo-fs-xs); color: var(--omo-text-2); }
+.omo-arrange-consent { margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--omo-accent-line); border-radius: var(--omo-r-md); background: var(--omo-accent-soft); font-size: var(--omo-fs-xs); color: var(--omo-text); }
 .omo-arrange-consent p { margin: 0 0 6px; }
 .omo-arrange-choices { display: flex; flex-wrap: wrap; gap: 6px; }
-.omo-arrange-choices button { padding: 4px 10px; border-radius: var(--omo-r-sm); border: 1px solid var(--omo-accent-line); background: var(--omo-accent); color: var(--omo-on-accent, var(--omo-text)); font: 500 var(--omo-fs-xs)/1.4 var(--omo-font); cursor: pointer; }
+.omo-arrange-choices button { padding: 4px 10px; border-radius: var(--omo-r-sm); border: 1px solid var(--omo-accent-line); background: var(--omo-accent); color: var(--omo-accent-ink); font: 600 var(--omo-fs-xs)/1.4 var(--omo-font); cursor: pointer; }
 .omo-arrange-choices button.is-plain { background: transparent; color: var(--omo-text-2); border-color: var(--omo-line-2); }
-.omo-arrange-reasons { margin: 6px 0; font-size: var(--omo-fs-xs); color: var(--omo-text-2); }
+.omo-arrange-reasons { margin: 0; padding: 8px 10px; border-bottom: 1px solid var(--omo-line); font-size: var(--omo-fs-xs); color: var(--omo-text-2); }
+.omo-wb-reply .omo-arrange-reasons { padding: 4px 0 6px; }
 .omo-arrange-reasons ul { margin: 2px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }
 .omo-arrange-reasons b { color: var(--omo-text); font-weight: 600; }
 .omo-arrange-by { color: var(--omo-text-3); font-size: var(--omo-fs-2xs); text-transform: uppercase; letter-spacing: .04em; }

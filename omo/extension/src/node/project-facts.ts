@@ -111,6 +111,7 @@ function partKind(rel: string, pkg: Pkg | undefined): PartKind {
     const deps = Object.keys({ ...(pkg?.dependencies ?? {}), ...(pkg?.devDependencies ?? {}) });
     const top = rel.split('/')[0];
     if (/^(services?|apis?|servers?|backend|workers?|functions)$/.test(top) || (deps.some(d => SERVICE_DEPS.test(d)) && !deps.some(d => APP_DEPS.test(d)))) return 'service';
+    if (/^(shared|common|core|lib|libs|utils?|types|config)$/.test(rel.split('/').pop() ?? '') && !pkg?.scripts?.dev && !pkg?.scripts?.start) return 'lib';
     if (/^(apps?|web|frontend|sites?|clients?)$/.test(top) || deps.some(d => APP_DEPS.test(d)) || !!pkg?.scripts?.dev || !!pkg?.scripts?.start) return 'app';
     if (/^(tests?|e2e|__tests__|spec)$/.test(top)) return 'tests';
     if (/^(docs?|documentation)$/.test(top)) return 'docs';
@@ -173,19 +174,30 @@ export async function readProjectFacts(root: string): Promise<ProjectFacts> {
     const wsPatterns = [...(Array.isArray(ws) ? ws : Array.isArray(ws?.packages) ? ws!.packages! : []),
         ...pnpmWorkspaces(files.includes('pnpm-workspace.yaml') ? readSmall(root, 'pnpm-workspace.yaml') : undefined)];
     let wsDirs = expandWorkspaces(wsPatterns, files);
+    const listed = new Set(wsDirs);
+    // A top-level folder with its own package.json that the workspaces do not list (e.g. an app kept beside a
+    // framework monorepo) is a part too; recent activity decides whether it makes the cut.
+    if (wsDirs.length) for (const f of files) {
+        const m = /^([^/]+)\/package\.json$/.exec(f);
+        if (m && !wsDirs.includes(m[1]) && !wsDirs.some(d => d.startsWith(m[1] + '/'))) wsDirs.push(m[1]);
+    }
     if (!wsDirs.length) wsDirs = files.filter(f => /^(apps|packages|services|libs)\/[^/]+\/package\.json$/.test(f)).map(f => f.slice(0, -'/package.json'.length));
     const hasPy = files.some(f => /^(pyproject\.toml|setup\.py|setup\.cfg|requirements\.txt)$/.test(f));
     const shape: ProjectShape = wsDirs.length >= 2 ? 'monorepo' : rootPkg ? 'single-app' : hasPy ? 'python' : files.length ? 'other' : 'unknown';
 
     let test: string | undefined, build: string | undefined;
     if (shape === 'monorepo') {
-        for (const dir of wsDirs.slice(0, 12)) {
+        // The busiest parts first (recent commits, then size), so a big monorepo shows where the work is, not the alphabet.
+        const ranked = [...wsDirs].sort((a, b) => (recent.get(b) ?? 0) - (recent.get(a) ?? 0) || countUnder(b) - countUnder(a) || a.localeCompare(b));
+        for (const dir of ranked.slice(0, 12)) {
             const pkg = readPkg(root, `${dir}/package.json`);
             const wsName = clean(pkg?.name) ?? dir;
             const s = pkg?.scripts ?? {};
+            // A folder the workspaces do not list runs from inside it.
+            const cmd = (script: string): string => listed.has(dir) ? scriptCmd(pm, script, wsName) : `cd ${dir} && ${scriptCmd(pm, script)}`;
             parts.push({ path: dir, name: clean(pkg?.name?.replace(/^@[^/]+\//, '')) ?? path.basename(dir), kind: partKind(dir, pkg), stack: stackOf(pkg), files: countUnder(dir),
-                recent: recent.get(dir) ?? 0, dev: s.dev ? scriptCmd(pm, 'dev', wsName) : s.start ? scriptCmd(pm, 'start', wsName) : undefined,
-                test: s.test ? scriptCmd(pm, 'test', wsName) : undefined, build: s.build ? scriptCmd(pm, 'build', wsName) : undefined });
+                recent: recent.get(dir) ?? 0, dev: s.dev ? cmd('dev') : s.start ? cmd('start') : undefined,
+                test: s.test ? cmd('test') : undefined, build: s.build ? cmd('build') : undefined });
         }
         test = rootPkg?.scripts?.test ? scriptCmd(pm, 'test') : undefined;
         build = rootPkg?.scripts?.build ? scriptCmd(pm, 'build') : undefined;
@@ -206,7 +218,9 @@ export async function readProjectFacts(root: string): Promise<ProjectFacts> {
         const service = PY_SERVICE.test(pyproject + '\n' + reqs);
         const cli = /^\s*\[project\.scripts\]\s*\n\s*([\w.-]+)\s*=/m.exec(pyproject)?.[1];
         const fw = (pyproject + '\n' + reqs).match(PY_SERVICE)?.[0]?.toLowerCase();
-        for (const d of pkgDirs.slice(0, 6)) parts.push({ path: d, name: path.basename(d), kind: service ? 'service' : 'lib', stack: fw ? [fw] : [],
+        pkgDirs.sort((a, b) => (recent.get(b) ?? 0) - (recent.get(a) ?? 0) || countUnder(b) - countUnder(a));
+        const main = pkgDirs.find(d => !/^(src\/)?(scripts?|tools?|bin)$/.test(d)) ?? pkgDirs[0];
+        for (const d of pkgDirs.slice(0, 6)) parts.push({ path: d, name: path.basename(d), kind: service && d === main ? 'service' : 'lib', stack: fw && d === main ? [fw] : [],
             files: countUnder(d), recent: recent.get(d) ?? 0, dev: clean(cli) });
         test = /\[tool\.pytest|pytest/.test(pyproject + reqs) || files.some(f => /^tests?\//.test(f)) ? 'pytest' : undefined;
         if (!parts.length) parts.push({ path: '.', name, kind: 'lib', stack: [], files: files.length, recent: recent.get('.') ?? 0 });
