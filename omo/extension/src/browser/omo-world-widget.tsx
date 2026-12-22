@@ -106,6 +106,7 @@ import { OmoSeatService } from './seat-service'; // ide-home
 import { OmoClaudePanel } from './claude-panel'; // ide-home
 import { starterWorld } from './starter-world'; // ide-home
 import { HOME_SHOW_EVENT } from './home-contribution'; // ide-home
+import { readRooms, recordVisit, roomEntries, readyDeskIds, WorkspaceActivity } from '../common/project-rooms'; /* rooms spike */
 import { classifyDesks, setDeskPriority } from './desk-activity'; // w3:perf
 import { SharedPointerController, PointerScene } from './shared-pointer-controller'; // promise:share
 import { PRESENCE_COLOUR_HEX } from '../common/presence-protocol'; // promise:share
@@ -232,7 +233,7 @@ export class OmoWorldWidget extends ReactWidget {
     private homeController(): HomeController {
         return this.home ??= new HomeController({
             project: () => this.project, hasRoom: () => !!this.room, world: () => this.currentWorldStore()?.world ?? this.savedWorld(),
-            createStarterRoom: async () => { if (this.room || !this.project) return; const w = starterWorld(this.draftName || this.project.path.base); if (w) await this.onboardingCreate(w); else this.createRoom(); this.feedback = ''; this.update(); },
+            createStarterRoom: async () => { if (this.room || !this.project) return; const w = starterWorld(this.draftName || this.project.path.base); if (w) await this.onboardingCreate(w); else this.createRoom(); this.feedback = ''; this.update(); this.readyRoom(); },
             placeAt: pose => { // the scene and its world load after the room: retry for a few seconds, then place once
                 let tries = 0; const go = (): void => { const c = adminSceneControls(this.worldScene), canvas = this.node.querySelector<HTMLCanvasElement>('canvas[data-testid="omo-world-canvas"]');
                     if (c && canvas?.dataset.worldName) { if (canvas.dataset.styleKit) { canvas.dataset.seatPose = 'kit-arrival'; return; } /* a kit's arrival is already the seat behind the desk row, facing the view */
@@ -243,6 +244,25 @@ export class OmoWorldWidget extends ReactWidget {
     }
     /** ide-home: the open-project home screen or seating decided the first run; the old first-run screens stay away. */
     private homeOwnsFirstRun(): boolean { return this.homeController().suppressOnboarding; }
+    // --- rooms spike: walk between project rooms (Ctrl+K > Rooms), generate a ready room for a new project ---
+    private roomActivity: WorkspaceActivity[] = [];
+    private async refreshRoomActivity(): Promise<void> {
+        try { const list = await this.runtime.listWorkspaces(); this.roomActivity = list.map(w => ({ projectUri: w.projectUri, tabs: w.tabs.map(t => ({ busy: t.busy, state: t.state, kind: t.kind })) })); if (this.paletteOpen) this.update(); } catch { /* runtime not ready */ }
+    }
+    /** Leave this room for another project's room. Desks here keep running (tmux); the other room's desks re-attach. */
+    private goToRoom(path: string): void { this.closePalette(); this.homeController().open(path); }
+    private newProjectRoom = (): void => { this.closePalette(); void (async () => {
+        const { SingleTextInputDialog } = await import('@theia/core/lib/browser/dialogs');
+        const name = await new SingleTextInputDialog({ title: 'New project room', placeholder: 'Project name', initialValue: '', validate: v => v.trim() ? '' : 'Type a name' }).open();
+        if (name?.trim()) this.homeController().newProject(name.trim());
+    })(); };
+    /** Generate-a-room: a new room arrives with desk 1's shell live in the project folder (never an agent). */
+    private noteVisit(): void { if (this.room && this.project) recordVisit(safeStorage(), this.project.path.fsPath(), this.shownWorldName() || this.project.path.base, Date.now()); }
+    private readyRoom(): void {
+        this.noteVisit(); // a first visit: the room is made after initialize(), so record it here too
+        const ctx = this.bindingContext(); if (!ctx || !this.room) return;
+        for (const id of readyDeskIds(this.stationList)) { const binding = this.stations.binding(id, ctx), c = this.stations.controller(id); if (binding && c) void c.bind(binding).catch(() => undefined); }
+    }
     // --- end ide-home ---
     private firstMinuteShown(): boolean { return this.configuring && !this.room && !this.homeOwnsFirstRun() /* ide-home */ && !this.firstMinuteDone && !this.onboardingClassic && !this.savedOnboardingWorld() && firstMinuteEnabled(safeStorage()); }
     private onboardingSaved?: { key: string; world?: WorldSpec };
@@ -572,7 +592,7 @@ export class OmoWorldWidget extends ReactWidget {
     private paletteReturnFocus: HTMLElement | null = null;
     private sheet?: SheetSection;
     private refocusWorld(): void { this.focusMode.controls?.element.focus({ preventScroll: true }); }
-    private openPalette = (fromEditor = false): void => { if (!this.room || this.configuring) return; this.worldScene?.releaseTyping(); this.paletteFromEditor = fromEditor; this.paletteReturnFocus = fromEditor && document.activeElement instanceof HTMLElement ? document.activeElement : null; this.paletteOpen = true; this.update(); void this.refreshWorldPacks(); };
+    private openPalette = (fromEditor = false): void => { if (!this.room || this.configuring) return; this.worldScene?.releaseTyping(); this.paletteFromEditor = fromEditor; this.paletteReturnFocus = fromEditor && document.activeElement instanceof HTMLElement ? document.activeElement : null; this.paletteOpen = true; this.update(); void this.refreshWorldPacks(); void this.refreshRoomActivity(); };
     /** World Director — installed generated worlds (GET /omo-kits/worlds.json), listed in the palette as 'Open generated world: …'. */
     private worldPacks: Array<{ id: string; prompt: string; walkable?: number }> = [];
     private refreshWorldPacks = async (): Promise<void> => {
@@ -800,6 +820,9 @@ export class OmoWorldWidget extends ReactWidget {
                 { id: 'world-from-data', group: 'World', label: 'Build a world from data', hint: why ?? 'CSV file or repo folder', icon: 'plus', disabled: !edit, run: this.openDataDialog });
             for (const s of starterWorldEntries()) out.push({ id: s.id, group: 'World', label: s.label, hint: why ?? `${s.hint} (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => this.openStarterWorld(s.templateId) }); /* r4: starter worlds in Ctrl+K */
             for (const p of this.worldPacks) out.push({ id: `world-pack-${p.id}`, group: 'World', label: `Open generated world: ${p.prompt.slice(0, 48)}`, hint: why ?? `${p.walkable ? `${Math.round(p.walkable)} m² walkable, ` : ''}baked on this PC (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => { void this.openWorldPack(p.id); } }); /* World Director */ }
+        /* rooms spike: one room per project — every room this device visited, with what is still running there */
+        for (const r of roomEntries(readRooms(safeStorage()), this.project?.path.fsPath(), this.roomActivity, Date.now())) out.push({ id: `project-room-${r.path}`, group: 'Rooms', label: r.label, hint: r.hint, icon: r.running ? 'terminal' : 'walk', disabled: r.current, run: () => this.goToRoom(r.path) });
+        if (this.homeService) out.push({ id: 'new-project-room', group: 'Rooms', label: 'New project room…', hint: 'A new project folder with its room ready: desks, a live shell, agents one click away', icon: 'plus', run: this.newProjectRoom });
         { const w = this.currentWorldStore()?.world; // HQ floors: seed the HQ floors; 'Go to <room>' for each floor
             if (w) out.push({ id: 'hq-floors', group: 'World', label: 'Make HQ floors', hint: 'Library, Lounge and Studio, each its own floor above the city', icon: 'plus', disabled: !this.canEditWorld() || !hqFloorOps(w).length, run: this.makeHqFloors });
             railEntries(w ?? { entities: [], name: '' }).forEach((e, i) => out.push({ id: `go-floor-${e.id}`, group: 'Rooms', label: `Go to ${e.label}`, keys: i <= 9 ? `Ctrl+${i}` : undefined, icon: 'walk', run: () => this.worldScene?.goFloor(e.id) }));
@@ -896,6 +919,7 @@ export class OmoWorldWidget extends ReactWidget {
         // Reconnect a workspace this room already opened. Never starts anything new.
         if (this.room) this.stations.reconnectSaved(this.bindingContext());
         if (this.room) { this.readReturnBase(); this.settleSince(); this.reopenOwnPage(); } // promise-agent
+        this.noteVisit(); /* rooms spike */
         void this.homeController().start(); // ide-home
     }
     // --- w2:runtime: world-driven stations ---
