@@ -212,6 +212,8 @@ export interface DeskShareFrame { t: 'desk-share'; rid: string; desk: string; on
 export interface DeskWatchFrame { t: 'desk-watch'; rid: string; member: string; desk: string; on: boolean }
 /** presence v1 — the sharer removes one watcher from one of their desks. Reply `desk-ack` or `error`. */
 export interface DeskKickFrame { t: 'desk-kick'; rid: string; desk: string; member: string }
+/** presence v1 — new state word for a desk I ALREADY share (ignored by the server if it is not shared). Never starts a share. */
+export interface DeskStateFrame { t: 'desk-state'; desk: string; state: DeskStateWord }
 /** presence v1 — screen lines of one of MY shared desks (fire and forget; only the sharer may send them). */
 export interface DeskFrameOut extends DeskFrameBody { t: 'desk-frame' }
 /** Leave the room for good (server closes with 1000). Closing the socket without leave = transient. */
@@ -219,7 +221,7 @@ export interface LeaveFrame { t: 'leave' }
 
 export type RoomClientFrame = HelloFrame | JoinFrame | PoseFrame | VoiceStatusFrame | ColourFrame | ChatFrame | EmoteFrame
     | SignalFrame | AgentsFrame | WorldGetFrame | WorldOpsFrame | InviteCreateFrame | MemberRoleFrame | PingFrame | LeaveFrame
-    | DeskShareFrame | DeskWatchFrame | DeskKickFrame | DeskFrameOut; // presence v1
+    | DeskShareFrame | DeskWatchFrame | DeskKickFrame | DeskFrameOut | DeskStateFrame; // presence v1
 
 // ---------------------------------------------------------------------------------------------
 // Server → client frames
@@ -265,6 +267,8 @@ export interface DeskSharesFrame { t: 'desk-shares'; shares: DeskShareInfo[] }
 export interface DeskWatchersFrame { t: 'desk-watchers'; desk: string; watchers: Array<{ id: string; name: string }> }
 /** presence v1 — a watched desk's screen lines, only to members watching it. */
 export interface DeskFrameIn extends DeskFrameBody { t: 'desk-frame'; member: string }
+/** presence v1 — to the sharer: a frame of this desk was dropped (rate); send the full screen next. */
+export interface DeskResendFrame { t: 'desk-resend'; desk: string }
 /** presence v1 — to a watcher: this watch ended (unshared, removed by the sharer, sharer left, role change). */
 export interface DeskWatchEndedFrame { t: 'desk-watch-ended'; member: string; desk: string; reason: 'unshared' | 'removed' | 'left' | 'role' }
 /**
@@ -275,7 +279,7 @@ export interface ErrorFrame { t: 'error'; rid?: string; code: RoomErrorCode; mes
 
 export type RoomServerFrame = WelcomeFrame | RoomFrame | PresenceFrame | WorldFrame | WorldAckFrame | WorldAppliedFrame
     | ChatPushFrame | ChatAckFrame | SignalPushFrame | AgentsPushFrame | InviteFrame | RoleAckFrame | PongFrame | ErrorFrame
-    | DeskAckFrame | DeskSharesFrame | DeskWatchersFrame | DeskFrameIn | DeskWatchEndedFrame; // presence v1
+    | DeskAckFrame | DeskSharesFrame | DeskWatchersFrame | DeskFrameIn | DeskWatchEndedFrame | DeskResendFrame; // presence v1
 
 // ---------------------------------------------------------------------------------------------
 // URLs and invite links
@@ -463,6 +467,7 @@ export function parseClientFrame(raw: unknown): RoomClientFrame | undefined {
         case 'desk-watch': if (!isDeskId(f.desk) || typeof f.member !== 'string' || !ROOM_MEMBER_ID_RE.test(f.member)) throw new Error('Invalid desk.'); return { t: 'desk-watch', rid: needRid(f.rid), member: f.member, desk: f.desk, on: f.on === true };
         case 'desk-kick': if (!isDeskId(f.desk) || typeof f.member !== 'string' || !ROOM_MEMBER_ID_RE.test(f.member)) throw new Error('Invalid desk.'); return { t: 'desk-kick', rid: needRid(f.rid), desk: f.desk, member: f.member };
         case 'desk-frame': return { t: 'desk-frame', ...deskFrameBody(f) };
+        case 'desk-state': if (!isDeskId(f.desk)) throw new Error('Invalid desk id.'); return { t: 'desk-state', desk: f.desk, state: deskStateWord(f.state) };
         default: return undefined;
     }
 }
@@ -522,6 +527,7 @@ export function parseServerFrame(raw: unknown): RoomServerFrame | undefined {
             return { t: 'desk-watchers', desk: f.desk, watchers: f.watchers.filter(w => isObj(w) && typeof w.id === 'string' && ROOM_MEMBER_ID_RE.test(w.id)).slice(0, 64).map(w => ({ id: w.id as string, name: line(w.name, 64) ? (w.name as string).trim() : 'Someone' })) };
         }
         case 'desk-frame': if (typeof f.member !== 'string' || !ROOM_MEMBER_ID_RE.test(f.member)) throw new Error('Invalid desk frame.'); return { t: 'desk-frame', member: f.member, ...deskFrameBody(f) };
+        case 'desk-resend': if (!isDeskId(f.desk)) throw new Error('Invalid desk id.'); return { t: 'desk-resend', desk: f.desk };
         case 'desk-watch-ended': {
             if (typeof f.member !== 'string' || !ROOM_MEMBER_ID_RE.test(f.member) || !isDeskId(f.desk)) throw new Error('Invalid watch end.');
             const reason = (['unshared', 'removed', 'left', 'role'] as const).find(r => r === f.reason) ?? 'unshared';

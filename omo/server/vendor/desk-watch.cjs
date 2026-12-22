@@ -1,4 +1,4 @@
-// GENERATED from omo/extension/src/common/desk-watch.ts (sha256 dcf2ea368da644c7de5467ea674fcb3c8c7dc14ef3baedf1d9d92ff8c40c2316). Do not edit.
+// GENERATED from omo/extension/src/common/desk-watch.ts (sha256 c43eb65b3b124c34145ccc071ddc9d097e48ff4cfe45519b07e73cbb6b7fc149). Do not edit.
 "use strict";
 /**
  * presence v1 — read-only desk watching (Kaviru's go, 22 Dec 2026). The shared contract between the IDE
@@ -41,7 +41,6 @@ exports.DESK_HIDDEN = '[hidden by Omo]';
 const KEYISH = [
     /sk-[A-Za-z0-9_-]{12,}/g, /gh[pousr]_[A-Za-z0-9]{16,}/g, /github_pat_[A-Za-z0-9_]+/gi, /AKIA[0-9A-Z]{12,}/g, /xox[abprs]-[A-Za-z0-9-]+/gi,
     /-----BEGIN[^-]*-----.*/g, /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(\.[A-Za-z0-9_-]+)?/g,
-    /(?=[A-Za-z0-9+/_=-]*\d)(?=[A-Za-z0-9+/_=-]*[A-Za-z])[A-Za-z0-9+/_=-]{32,}/g,
     /\bomo1\.[A-Za-z0-9_.-]+/g, /\bomoinv1\.[A-Za-z0-9_.-]+/g
 ];
 /** `password: x`, `API_KEY=x`, `Bearer x`: hide the value, keep the name so the screen still reads. */
@@ -52,6 +51,8 @@ function redactDeskLine(line) {
     out = out.replace(ASSIGN, (_m, name, sep, value) => (/^(bearer)$/i.test(name) && /^[a-z]+$/i.test(value) && value.length < 12) ? _m : `${name}${sep}${exports.DESK_HIDDEN}`);
     for (const re of KEYISH)
         out = out.replace(re, exports.DESK_HIDDEN);
+    // Long mixed letter+digit runs (API keys, hashes): one linear scan, no backtracking lookaheads.
+    out = out.replace(/[A-Za-z0-9+/_=-]{32,}/g, run => /\d/.test(run) && /[A-Za-z]/.test(run) ? exports.DESK_HIDDEN : run);
     return out;
 }
 function deskLineLooksKeyish(line) { return redactDeskLine(line) !== line; }

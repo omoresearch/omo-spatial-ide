@@ -50,7 +50,8 @@ class Hub {
         if (r) return r;
         if (!this.data.exists(roomId)) return null;
         // presence v1: shares = memberId -> Map<desk, { state, kicked: Set<memberId> }> (memory only; gone when the sharer leaves)
-        r = { rec: this.data.read(roomId), conns: new Map(), chat: [], agents: new Map(), saveTimer: null, shares: new Map() };
+        // presence v1: kicked = "member:desk" -> Set<watcherId>, kept across a sharer's reconnect, cleared by an explicit Stop.
+        r = { rec: this.data.read(roomId), conns: new Map(), chat: [], agents: new Map(), saveTimer: null, shares: new Map(), kicked: new Map() };
         this.rooms.set(roomId, r);
         return r;
     }
@@ -254,9 +255,11 @@ class Hub {
                     if (!mine) r.shares.set(member.id, mine = new Map());
                     const had = mine.get(m.desk);
                     if (!had && mine.size >= DW.DESK_SHARES_MAX) { this.fail(conn, m.id, `Share at most ${DW.DESK_SHARES_MAX} desks at once.`, { code: 'forbidden' }); return; }
-                    mine.set(m.desk, { state: m.state, kicked: had ? had.kicked : new Set() });
+                    mine.set(m.desk, { state: m.state });
                     if (!had) this.data.audit({ event: 'desk-shared', room: r.rec.id, member: member.id, desk: m.desk });
-                } else if (mine?.has(m.desk)) {
+                } else {
+                    r.kicked.delete(`${member.id}:${m.desk}`); // an explicit Stop clears "removed watchers"; the next share starts fresh
+                    if (!mine?.has(m.desk)) { this.reply(conn, m.id, {}); return; }
                     mine.delete(m.desk); if (!mine.size) r.shares.delete(member.id);
                     this.endWatches(r, member.id, m.desk, 'unshared');
                     this.data.audit({ event: 'desk-unshared', room: r.rec.id, member: member.id, desk: m.desk });
@@ -273,7 +276,7 @@ class Hub {
                     if (m.member === member.id) { this.fail(conn, m.id, 'That is your own desk.', { code: 'bad-request' }); return; }
                     const share = r.shares.get(m.member)?.get(m.desk);
                     if (!share || !r.conns.has(m.member)) { this.fail(conn, m.id, 'That desk is not shared right now.', { code: 'not-shared' }); return; }
-                    if (share.kicked.has(member.id)) { this.fail(conn, m.id, 'The owner of that desk stopped you watching it. Ask them to share it again.', { code: 'forbidden' }); return; }
+                    if (r.kicked.get(key)?.has(member.id)) { this.fail(conn, m.id, 'The owner of that desk stopped you watching it. Ask them to share it again.', { code: 'forbidden' }); return; }
                     conn.watching ||= new Set(); conn.watching.add(key);
                 } else conn.watching?.delete(key);
                 this.reply(conn, m.id, {});
@@ -284,7 +287,15 @@ class Hub {
                 if (this.limited(conn, 'misc', m.id)) return;
                 const share = r.shares.get(member.id)?.get(m.desk);
                 if (!share) { this.fail(conn, m.id, 'You are not sharing that desk.', { code: 'not-shared' }); return; }
-                share.kicked.add(m.member);
+                if (!r.rec.members[m.member]) { this.fail(conn, m.id, 'No such member.', { code: 'not-found' }); return; } // S2: only real members, bounded by the room size
+                const kk = `${member.id}:${m.desk}`;
+                if (!r.kicked.has(kk)) {
+                    // Bounded: at most 2 x DESK_SHARES_MAX remembered desks per sharer (oldest forgotten first).
+                    const own = [...r.kicked.keys()].filter(k => k.startsWith(`${member.id}:`));
+                    if (own.length >= DW.DESK_SHARES_MAX * 2) r.kicked.delete(own[0]);
+                    r.kicked.set(kk, new Set());
+                }
+                r.kicked.get(kk).add(m.member);
                 const c = r.conns.get(m.member), key = `${member.id}:${m.desk}`;
                 if (c?.watching?.delete(key)) this.send(c, { type: 'desk-watch-ended', member: member.id, desk: m.desk, reason: 'removed' });
                 this.data.audit({ event: 'desk-watcher-removed', room: r.rec.id, member: member.id, desk: m.desk, watcher: m.member });
@@ -292,9 +303,17 @@ class Hub {
                 this.sendWatchers(r, member.id, m.desk);
                 return;
             }
+            case 'desk-state': { // a state word for a desk that is ALREADY shared; never starts a share. Dropped quietly when limited.
+                if (!this.rate.misc.take(`${r.rec.id}:${member.id}`)) return;
+                const share = r.shares.get(member.id)?.get(m.desk);
+                if (!share || share.state === m.state) return;
+                share.state = m.state;
+                this.broadcast(r, { type: 'desk-shares', shares: this.shareList(r) });
+                return;
+            }
             case 'desk-frame': {
                 if (!r.shares.get(member.id)?.has(m.desk)) { this.fail(conn, m.id, 'Share this desk first.', { code: 'not-shared' }); return; }
-                if (!this.rate.deskFrame.take(`${r.rec.id}:${member.id}`)) return; // dropped quietly: the next frame carries the screen
+                if (!this.rate.deskFrame.take(`${r.rec.id}:${member.id}`)) { this.send(conn, { type: 'desk-resend', desk: m.desk }); return; } // N2: dropped; ask for a full screen next
                 // Defence in depth: the sharer's IDE already hid key-looking spans; hide them again here.
                 const lines = m.lines.map(([i, t]) => [i, DW.redactDeskLine(t)]);
                 const key = `${member.id}:${m.desk}`;
@@ -377,6 +396,7 @@ class Hub {
                 const target = r.rec.members[m.member];
                 if (!target || target.role === 'owner') { this.fail(conn, m.id, 'The owner cannot be removed.'); return; }
                 delete r.rec.members[target.id]; this.saveNow(r);
+                for (const [k, set] of r.kicked) { if (k.startsWith(`${target.id}:`)) r.kicked.delete(k); else set.delete(target.id); } // presence v1
                 this.data.audit({ event: 'member-removed', room: r.rec.id, member: target.id, by: member.id });
                 const c = r.conns.get(target.id);
                 if (c) c.ws.close(CLOSE.removed, 'Removed from room');
@@ -402,7 +422,7 @@ class Hub {
         const desks = r.shares.get(memberId); if (!desks) return;
         r.shares.delete(memberId);
         for (const desk of desks.keys()) this.endWatches(r, memberId, desk, reason);
-        this.broadcast(r, { type: 'desk-shares', shares: this.shareList(r) }, memberId);
+        this.broadcast(r, { type: 'desk-shares', shares: this.shareList(r) }); // the sharer's own IDE learns it too (S1)
     }
     stopWatching(r, conn) {
         if (!conn.watching?.size) return;

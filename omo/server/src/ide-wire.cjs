@@ -89,6 +89,7 @@ function serveIdeSocket(ws, ctx) {
                 case 'world': raw({ t: 'world', world: m.world }); return;
                 // presence v1 — read-only desk watching (same frames, `type` -> `t`)
                 case 'desk-shares': raw({ t: 'desk-shares', shares: m.shares }); return;
+                case 'desk-resend': raw({ t: 'desk-resend', desk: m.desk }); return;
                 case 'desk-watchers': raw({ t: 'desk-watchers', desk: m.desk, watchers: m.watchers }); return;
                 case 'desk-watch-ended': raw({ t: 'desk-watch-ended', member: m.member, desk: m.desk, reason: m.reason }); return;
                 case 'desk-frame': raw({ t: 'desk-frame', member: m.member, desk: m.desk, cols: m.cols, rows: m.rows, full: m.full, seq: m.seq, lines: m.lines }); return;
@@ -208,6 +209,7 @@ function serveIdeSocket(ws, ctx) {
             case 'desk-share': if (rid) pending.set(rid, 'desk'); return toHub({ type: 'desk-share', id: rid, desk: f.desk, on: f.on === true, state: f.state });
             case 'desk-watch': if (rid) pending.set(rid, 'desk'); return toHub({ type: 'desk-watch', id: rid, member: f.member, desk: f.desk, on: f.on === true });
             case 'desk-kick': if (rid) pending.set(rid, 'desk'); return toHub({ type: 'desk-kick', id: rid, member: f.member, desk: f.desk });
+            case 'desk-state': return toHub({ type: 'desk-state', desk: f.desk, state: f.state });
             case 'desk-frame': return toHub({ type: 'desk-frame', desk: f.desk, cols: f.cols, rows: f.rows, full: f.full === true, seq: f.seq, lines: f.lines });
             case 'leave': return closeIde(1000, 'left');
             default: return; // unknown types are ignored (forward compatibility)

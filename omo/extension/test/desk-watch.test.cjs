@@ -47,6 +47,16 @@ test('redaction hides key and token shapes, keeps paths and normal text', () => 
   assert.equal(DW.redactDeskLine('the bearer of bad news'), 'the bearer of bad news');
 });
 
+test('redaction of long token-like lines stays fast (no regex backtracking)', () => {
+  const lines = Array.from({ length: 60 }, () => 'A'.repeat(400)).concat(Array.from({ length: 60 }, () => 'a/'.repeat(200)));
+  const t0 = process.hrtime.bigint();
+  for (let k = 0; k < 25; k++) for (const l of lines) DW.redactDeskLine(l);
+  const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+  assert.ok(ms < 250, `25 worst-case frames took ${ms.toFixed(1)} ms`);
+  assert.equal(DW.redactDeskLine('A'.repeat(400)), 'A'.repeat(400), 'letters only: not a key');
+  assert.equal(DW.redactDeskLine('ab12'.repeat(10)), DW.DESK_HIDDEN, 'mixed 40-char run: hidden');
+});
+
 test('differ sends a full screen first, then only changed lines; reset makes the next one full; big screens split', () => {
   const d = new DW.DeskFrameDiffer('terminal');
   const a = d.next({ lines: ['one', 'two', 'three'], cols: 80, rows: 3 });
@@ -174,6 +184,52 @@ test('real room server: share, watch, roles, who-watches, remove, stop, leave â€
     await Ana.setMemberRole(Dee.status().selfId, 'viewer');
     await until(() => !Cy.deskView().shares.some(s => s.member === Dee.status().selfId));
     assert.ok(!Cy.deskView().shares.some(s => s.member === Dee.status().selfId), 'demoted to viewer -> share dropped');
+
+    // Review fixes. B2: a state update never re-shares a stopped desk (client and server).
+    await Dee.shareDesk('terminal', false).catch(() => undefined);
+    await Ana.shareDesk('terminal', true, 'idle');
+    await until(() => Cy.deskView().shares.some(s => s.member === ana));
+    await Ana.shareDesk('terminal', false);
+    await Ana.setDeskState('terminal', 'working');           // client: no-op, not shared
+    Ana.send({ t: 'desk-state', desk: 'terminal', state: 'working' }); // server: ignored for a desk that is not shared
+    await sleep(300);
+    assert.ok(!Cy.deskView().shares.some(s => s.member === ana), 'Stop then a state update: still not shared');
+    // State word follows the desk for a live share, and only the word crosses.
+    await Ana.shareDesk('terminal', true, 'idle');
+    await Ana.setDeskState('terminal', 'working');
+    await until(() => Cy.deskView().shares.find(s => s.member === ana)?.state === 'working');
+    assert.equal(Cy.deskView().shares.find(s => s.member === ana).state, 'working');
+    // S2: removing a watcher who is not a member is refused (no unbounded server list).
+    await assert.rejects(Ana.removeDeskWatcher('terminal', 'm_' + 'e'.repeat(16)), /No such member/);
+    // B1: Stop while the connection is down wins: the backend forgets the share at once and never replays it.
+    Ana.ws.close();
+    await until(() => Ana.status().phase === 'reconnecting');
+    const v = await Ana.shareDesk('terminal', false);
+    assert.equal(v.mine.length, 0, 'Stop is local first, even offline');
+    await until(() => Ana.status().phase === 'joined', 15000);
+    await sleep(400);
+    assert.ok(!Cy.deskView().shares.some(s => s.member === ana), 'reconnect does not bring a stopped share back');
+    // Review 2, S-new-1: Stop sent while the link is down reaches the server on reconnect, and watchers are told.
+    await Ana.shareDesk('terminal', true, 'idle');
+    await Cy.watchDesk(ana, 'terminal', true).catch(() => undefined); // Cy may still be on the "removed" list from earlier: re-shared after Stop, so allowed
+    await until(() => Ana.deskView().mine[0]?.watchers.length === 1);
+    const anaWs = Ana.ws; anaWs.send = () => { throw new Error('link down'); }; // half-open: the server still thinks Ana is here
+    Ana.ws.readyState; // (unchanged)
+    await Ana.shareDesk('terminal', false);                  // request fails -> pending stop
+    assert.equal(Ana.deskView().mine.length, 0);
+    assert.ok(Cy.deskView().shares.some(s => s.member === ana), 'server has not heard the Stop yet (ghost)');
+    anaWs.close();                                           // reconnect -> pending stop is sent first
+    await until(() => Ana.status().phase === 'joined', 15000);
+    await until(() => !Cy.deskView().shares.some(s => s.member === ana), 5000);
+    assert.ok(!Cy.deskView().shares.some(s => s.member === ana), 'the ghost share is gone after reconnect');
+    await until(() => Cy.deskView().watching.find(w => w.member === ana && w.desk === 'terminal')?.ended === 'unshared', 5000);
+    // S1: a sharer demoted to viewer learns the share ended (own IDE too).
+    const Eve = client(); await Eve.joinCode(info.url, (await Ana.createInvite({ ttlMinutes: 30, role: 'member' })).code, { name: 'Eve' });
+    await Eve.shareDesk('terminal', true, 'idle');
+    assert.equal(Eve.deskView().mine.length, 1);
+    await Ana.setMemberRole(Eve.status().selfId, 'viewer');
+    await until(() => Eve.deskView().mine.length === 0);
+    assert.equal(Eve.deskView().mine.length, 0, 'demoted sharer\'s IDE dropped its share');
 
     // The trace never carried the fixture key in clear.
     await sleep(100);

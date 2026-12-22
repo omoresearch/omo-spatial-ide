@@ -109,6 +109,8 @@ export interface OmoRemoteRoomService {
     // --- presence v1: read-only desk watching. No method here types into, pastes into or resizes anyone's desk. ---
     /** Share one of my desks read-only (on), update its state word, or stop (off). */
     shareDesk(desk: string, on: boolean, state?: DeskStateWord): Promise<DeskWatchView>;
+    /** New state word for a desk I already share (never starts a share). */
+    setDeskState(desk: string, state: DeskStateWord): Promise<void>;
     /** Start or stop watching another member's shared desk. */
     watchDesk(member: string, desk: string, on: boolean): Promise<DeskWatchView>;
     /** Sharer only: remove one watcher from one desk. */

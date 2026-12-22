@@ -33,7 +33,7 @@ export function DeskWatchSection(props: { controller: DeskWatchController; role?
                 </div>;
             })}
             {view.mine.length > 0 && <button type="button" className="omo-deskwatch-stop" data-testid="desk-share-stop-all" onClick={() => void controller.stopAll()}>Stop sharing all desks</button>}
-            <small data-testid="desk-share-warning">Watchers see everything on a shared desk screen, read-only. Omo hides text that looks like a key or token, but not plain passwords or names. They can never type.</small>
+            <small className="omo-deskwatch-warning" data-testid="desk-share-warning">Watchers see everything on a shared desk screen, read-only. Omo hides text that looks like a key or token, but not plain passwords or names. They can never type.</small>
         </div> : <small data-testid="desk-share-viewer">Your role is viewer: you can watch shared desks, but not share your own.</small>}
         <div className="omo-deskwatch-others" data-testid="desk-shared-list">
             {view.shares.length ? view.shares.map(s => {
@@ -42,7 +42,7 @@ export function DeskWatchSection(props: { controller: DeskWatchController; role?
                     <span>{s.memberName} · {s.desk} <small>· {s.state}</small></span>
                     <button type="button" data-testid={`desk-watch-${s.member}-${s.desk}`} aria-pressed={on} onClick={() => void (on ? controller.unwatch(s.member, s.desk) : controller.watch(s.member, s.desk))}>{on ? 'Stop watching' : 'Watch'}</button>
                 </div>;
-            }) : <small>No one in this room is sharing a desk.</small>}
+            }) : <small>No one else in this room is sharing a desk.</small>}
         </div>
         {error && <p role="alert" className="omo-error" data-testid="desk-watch-error">{error}</p>}
     </div>;

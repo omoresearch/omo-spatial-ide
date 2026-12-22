@@ -26,7 +26,7 @@ const MIN_ROLE = Object.freeze({
     chat: 'member', voice: 'member', signal: 'member', 'agent-status': 'member',
     'world-ops': 'builder',
     // presence v1: viewers may WATCH a shared desk; sharing (and removing a watcher) needs member. No input message exists.
-    'desk-watch': 'viewer', 'desk-share': 'member', 'desk-kick': 'member', 'desk-frame': 'member',
+    'desk-watch': 'viewer', 'desk-share': 'member', 'desk-kick': 'member', 'desk-frame': 'member', 'desk-state': 'member',
     'invite-create': 'owner', 'invite-list': 'owner', 'invite-revoke': 'owner', 'member-list': 'owner', 'member-role': 'owner', 'member-remove': 'owner'
 });
 const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -125,6 +125,7 @@ function parseClient(text, shell) {
             return { type: 'desk-kick', id, member: m.member, desk: m.desk };
         }
         case 'desk-frame': return { type: 'desk-frame', id, ...DW.deskFrameBody(m) };
+        case 'desk-state': { if (!DW.isDeskId(m.desk)) throw new Error('Invalid desk id.'); return { type: 'desk-state', id, desk: m.desk, state: DW.deskStateWord(m.state) }; }
         default: throw new Error(`Unknown message type ${String(m.type).slice(0, 40)}.`);
     }
 }

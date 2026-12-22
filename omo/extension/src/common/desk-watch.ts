@@ -35,7 +35,6 @@ export const DESK_HIDDEN = '[hidden by Omo]';
 const KEYISH: RegExp[] = [
     /sk-[A-Za-z0-9_-]{12,}/g, /gh[pousr]_[A-Za-z0-9]{16,}/g, /github_pat_[A-Za-z0-9_]+/gi, /AKIA[0-9A-Z]{12,}/g, /xox[abprs]-[A-Za-z0-9-]+/gi,
     /-----BEGIN[^-]*-----.*/g, /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(\.[A-Za-z0-9_-]+)?/g,
-    /(?=[A-Za-z0-9+/_=-]*\d)(?=[A-Za-z0-9+/_=-]*[A-Za-z])[A-Za-z0-9+/_=-]{32,}/g,
     /\bomo1\.[A-Za-z0-9_.-]+/g, /\bomoinv1\.[A-Za-z0-9_.-]+/g
 ];
 /** `password: x`, `API_KEY=x`, `Bearer x`: hide the value, keep the name so the screen still reads. */
@@ -46,6 +45,8 @@ export function redactDeskLine(line: string): string {
     let out = String(line);
     out = out.replace(ASSIGN, (_m, name: string, sep: string, value: string) => (/^(bearer)$/i.test(name) && /^[a-z]+$/i.test(value) && value.length < 12) ? _m : `${name}${sep}${DESK_HIDDEN}`);
     for (const re of KEYISH) out = out.replace(re, DESK_HIDDEN);
+    // Long mixed letter+digit runs (API keys, hashes): one linear scan, no backtracking lookaheads.
+    out = out.replace(/[A-Za-z0-9+/_=-]{32,}/g, run => /\d/.test(run) && /[A-Za-z]/.test(run) ? DESK_HIDDEN : run);
     return out;
 }
 export function deskLineLooksKeyish(line: string): boolean { return redactDeskLine(line) !== line; }

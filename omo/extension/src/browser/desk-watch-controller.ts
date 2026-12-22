@@ -44,6 +44,8 @@ export class DeskWatchController {
     private pushTimer?: ReturnType<typeof setInterval>;
     private sentSeq = new Map<string, string>();
     private sentWord = new Map<string, DeskStateWord>();
+    /** Desks the owner just stopped: hidden from the view even if an older poll answer still lists them. */
+    private stopping = new Set<string>();
     /** The desk I am looking at in the watch window ("member:desk"). */
     open?: string;
 
@@ -64,7 +66,7 @@ export class DeskWatchController {
             try {
                 const next = await this.service.desks(seq, 1500);
                 if (!this.running || this.disposed) return;
-                if (next.seq !== seq) { seq = next.seq; this.view = next; this.host.onChange(); }
+                if (next.seq !== seq) { seq = next.seq; this.view = this.stopping.size ? { ...next, mine: next.mine.filter(m => !this.stopping.has(m.desk)) } : next; this.host.onChange(); }
             } catch { await new Promise(r => setTimeout(r, 1000)); }
         }
     }
@@ -80,7 +82,8 @@ export class DeskWatchController {
         for (const share of this.view.mine) {
             const st = this.host.deskState(share.desk);
             const word = deskWord(st);
-            if (word !== share.state && this.sentWord.get(share.desk) !== word) { this.sentWord.set(share.desk, word); void this.service.shareDesk(share.desk, true, word).catch(() => this.sentWord.delete(share.desk)); }
+            // State-only update: never a share-on, so a Stop in flight cannot be undone by the pump.
+            if (word !== share.state && this.sentWord.get(share.desk) !== word) { this.sentWord.set(share.desk, word); void this.service.setDeskState(share.desk, word).catch(() => this.sentWord.delete(share.desk)); }
             if (!share.watchers.length || st.phase !== 'live') continue;
             const last = this.sentSeq.get(share.desk);
             const watchersKey = share.watchers.map(w => w.id).join(',');
@@ -93,14 +96,21 @@ export class DeskWatchController {
 
     // ---- sharer actions ----
     async share(desk: string, on: boolean): Promise<void> {
+        if (!on) { this.stopping.add(desk); this.view = { ...this.view, mine: this.view.mine.filter(m => m.desk !== desk) }; this.host.onChange(); } // Stop shows at once; the pump forgets it
+        else this.stopping.delete(desk);
         await this.run(async () => {
             this.view = await this.service.shareDesk(desk, on, deskWord(this.host.deskState(desk)));
             this.sentSeq.delete(desk); this.sentWord.delete(desk);
         });
+        if (!on) this.stopping.delete(desk); // the backend's view no longer lists it
     }
     /** One click: stop sharing every desk now. */
     async stopAll(): Promise<void> {
-        await this.run(async () => { for (const m of [...this.view.mine]) this.view = await this.service.shareDesk(m.desk, false); });
+        const desks = this.view.mine.map(m => m.desk);
+        for (const d of desks) this.stopping.add(d);
+        this.view = { ...this.view, mine: [] }; this.host.onChange(); // the panel shows "not shared" at once
+        await this.run(async () => { for (const desk of desks) { try { this.view = await this.service.shareDesk(desk, false); } catch { /* the backend already forgot it locally */ } } });
+        for (const d of desks) this.stopping.delete(d);
     }
     async removeWatcher(desk: string, member: string): Promise<void> {
         await this.run(async () => { this.view = await this.service.removeDeskWatcher(desk, member); });
