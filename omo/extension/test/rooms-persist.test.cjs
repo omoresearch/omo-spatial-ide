@@ -8,7 +8,7 @@ const { RoomsStorageMirror } = require('../lib/browser/rooms-storage-mirror.js')
 
 const W = 'omo.world.v2:file:///c/alpha', R = 'omo.runtime.v1:file:///c/alpha#terminal';
 const tmp = () => fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'omo-rooms-test-'));
-const store = (dir, log = []) => new RoomsPersistStore(() => dir, Date.now, m => log.push(m));
+const store = (dir, log = [], extra = {}) => new RoomsPersistStore(() => dir, { log: m => log.push(m), ...extra });
 
 /** A Storage-like object with its own prototype (the mirror patches the prototype, like window.localStorage). */
 function fakeStorage(init = {}) {
@@ -36,9 +36,15 @@ test('parseRoomsFile: current, v0 migration, newer kept read-only, corrupt shape
 });
 
 test('mergeOnStart: file fills a wiped window; window-only keys migrate to the file; window wins on conflict', () => {
-    const r = P.mergeOnStart({ [W]: 'local', 'omo.quality': 'q' }, { [W]: 'disk', [R]: 'ptr', 'omo.rooms.v1': '[]' });
-    assert.deepEqual(r.restore, { [R]: 'ptr', 'omo.rooms.v1': '[]' });
-    assert.deepEqual(r.upload, { [W]: 'local' });
+    // a clean local key that differs is older than the file (every local write is journaled): the file wins
+    const r = P.mergeOnStart({ [W]: 'local', 'omo.quality': 'q', 'omo.rooms.v1': '[old]' }, { [W]: 'disk', [R]: 'ptr', 'omo.rooms.v1': '[]' });
+    assert.deepEqual(r.restore, { [W]: 'disk', [R]: 'ptr', 'omo.rooms.v1': '[]' });
+    assert.deepEqual(r.upload, {});
+    // a journaled (dirty) key is newer locally: uploaded, or removed from the file when it was removed here
+    const d = P.mergeOnStart({ [W]: 'local' }, { [W]: 'disk', [R]: 'ptr' }, [W, R]);
+    assert.deepEqual(d.restore, {}); assert.deepEqual(d.upload, { [W]: 'local' }); assert.deepEqual(d.remove, [R]);
+    // migration: keys only in window storage go to the file
+    assert.deepEqual(P.mergeOnStart({ [W]: 'only-here' }, {}).upload, { [W]: 'only-here' });
     const wiped = P.mergeOnStart({}, { [W]: 'disk' }); assert.deepEqual(wiped.restore, { [W]: 'disk' }); assert.deepEqual(wiped.upload, {});
 });
 
@@ -118,6 +124,7 @@ test('store: v0 bare-object file migrates to v1 on disk', async () => {
 
 test('store: no data dir -> unavailable, never throws', async () => {
     const s = new RoomsPersistStore(() => 'relative/dir');
+    assert.equal((await new RoomsPersistStore(() => '/nonexistent', { disabled: true }).load()).state, 'disabled');
     const snap = await s.load(); assert.equal(snap.state, 'unavailable'); assert.equal((await s.save({ set: { [W]: 'x' } })).ok, false);
 });
 
@@ -149,4 +156,96 @@ test('mirror: a broken or slow backend leaves the app on window storage', async 
     assert.equal(m.status.state, 'unavailable'); assert.equal(ls.getItem(W), 'x');
     const slow = new RoomsStorageMirror({ load: () => new Promise(() => undefined), save: async () => ({ ok: true }) }, fakeStorage());
     const t = Date.now(); await slow.start(50); assert.equal(slow.status.state, 'timeout'); assert.ok(Date.now() - t < 1000);
+});
+
+test('store: an oversized change is refused and does not poison later saves (review #1)', async () => {
+    const dir = tmp();
+    try {
+        const s = store(dir); await s.save({ set: { [W]: 'ok' } });
+        const big = 'x'.repeat(3.9 * 1024 * 1024), set = {};
+        for (let i = 0; i < 10; i++) set[`omo.world.v2:file:///big/${i}`] = big; // ~39 MB > file cap
+        const r = await s.save({ set }); assert.equal(r.ok, false);
+        assert.ok((await s.save({ set: { [R]: 'after' } })).ok, 'later saves still work');
+        assert.deepEqual(Object.keys((await store(dir).load()).entries).sort(), [R, W].sort());
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('store: a failed write leaves memory and disk unchanged', async () => {
+    const dir = tmp();
+    try {
+        const s = store(dir); await s.save({ set: { [W]: 'one' } });
+        fs.chmodSync(dir, 0o500); // read-only dir: temp file cannot be created
+        try { const r = await s.save({ set: { [W]: 'two' } }); if (process.getuid && process.getuid() !== 0) assert.equal(r.ok, false); }
+        finally { fs.chmodSync(dir, 0o700); }
+        assert.equal((await s.load()).entries[W], process.getuid && process.getuid() === 0 ? 'two' : 'one');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('store: an I/O read error never moves the file aside (review #7)', async () => {
+    const dir = tmp();
+    try {
+        const file = path.join(dir, P.ROOMS_FILE); await store(dir).save({ set: { [W]: 'keep' } });
+        if (process.getuid && process.getuid() === 0) return; // root reads anything
+        fs.chmodSync(file, 0o000);
+        try { const snap = await store(dir).load(); assert.equal(snap.state, 'io-error-read-only'); assert.equal(snap.readOnly, true); }
+        finally { fs.chmodSync(file, 0o600); }
+        assert.equal(fs.readdirSync(dir).filter(f => f.includes('.corrupt-')).length, 0);
+        assert.equal((await store(dir).load()).entries[W], 'keep');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('store: migration/recovery still returns data when the write-back fails (review #6)', async () => {
+    const dir = tmp();
+    try {
+        const file = path.join(dir, P.ROOMS_FILE); fs.writeFileSync(file, JSON.stringify({ [W]: 'old' }));
+        let calls = 0; const s = new RoomsPersistStore(() => { if (++calls > 1) return 'relative'; return dir; });
+        const snap = await s.load(); assert.equal(snap.entries[W], 'old');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('mirror: stale retry never overwrites a newer value; values are read at flush time (review #2/#4)', async () => {
+    const dir = tmp();
+    try {
+        let fail = true; const real = store(dir);
+        const svc = { load: () => real.load(), save: c => fail ? Promise.reject(new Error('gone')) : real.save(c) };
+        const ls = fakeStorage(); const m = new RoomsStorageMirror(svc, ls); await m.start();
+        ls.setItem(W, 'v1'); await m.flush(); // fails, stays pending + journaled
+        ls.setItem(W, 'v2'); ls.removeItem(R);
+        fail = false; await m.flush();
+        assert.equal((await store(dir).load()).entries[W], 'v2');
+        assert.equal(ls.getItem(P.ROOMS_DIRTY_KEY), null, 'journal cleared once on disk');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('mirror: a remove that never reached the file is not undone on the next start (review #3)', async () => {
+    const dir = tmp();
+    try {
+        await store(dir).save({ set: { [W]: 'layout', [R]: 'ptr' } });
+        const ls = fakeStorage();
+        const m1 = new RoomsStorageMirror(store(dir), ls); await m1.start(); // restores both
+        ls.removeItem(R); // quit before the flush delay: never sent
+        assert.ok(JSON.parse(ls.getItem(P.ROOMS_DIRTY_KEY)).includes(R));
+        const m2 = new RoomsStorageMirror(store(dir), ls); await m2.start(); await m2.flush();
+        assert.equal(ls.getItem(R), null, 'not restored');
+        assert.deepEqual(Object.keys((await store(dir).load()).entries), [W]);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('mirror: a slow backend reply still merges late and only fills gaps (review #10)', async () => {
+    const dir = tmp();
+    try {
+        await store(dir).save({ set: { [W]: 'disk', [R]: 'ptr' } });
+        let release; const gate = new Promise(r => { release = r; });
+        const real = store(dir), svc = { load: async () => { await gate; return real.load(); }, save: c => real.save(c) };
+        const ls = fakeStorage({ [W]: 'live' }); const m = new RoomsStorageMirror(svc, ls);
+        await m.start(20); assert.equal(m.status.state, 'timeout');
+        release(); await new Promise(r => setTimeout(r, 100));
+        assert.equal(m.status.late, true); assert.equal(ls.getItem(R), 'ptr'); assert.equal(ls.getItem(W), 'live');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('mirror: opt-out pref leaves window storage alone', async () => {
+    const ls = fakeStorage({ 'omo.rooms.persist': 'off' });
+    const m = new RoomsStorageMirror({ load: async () => ({ state: 'ok', version: 1, entries: { [W]: 'disk' }, readOnly: false }), save: async () => ({ ok: true }) }, ls);
+    await m.start(); assert.equal(m.status.state, 'off'); assert.equal(ls.getItem(W), null);
 });

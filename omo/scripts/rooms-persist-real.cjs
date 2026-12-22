@@ -29,6 +29,8 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
     const home = path.join(S, 'home'), code = path.join(home, 'code');
     fs.mkdirSync(path.join(home, 'Omo'), { recursive: true });
     const mk = (name, file, body) => { const p = path.join(code, name); fs.mkdirSync(p, { recursive: true }); fs.writeFileSync(path.join(p, 'README.md'), `# ${name}\n`); fs.writeFileSync(path.join(p, file), body); git(p, 'init', '-q'); git(p, 'add', '.'); git(p, 'commit', '-qm', 'first'); return fs.realpathSync(p); };
+    fs.mkdirSync(path.join(S, 'home'), { recursive: true });
+    fs.writeFileSync(path.join(S, 'home', 'b.sh'), `echo ROOM-A-MARK\n(i=0; while true; do i=$((i+1)); echo $i > ${JSON.stringify(path.join(S, 'a.count'))}; sleep 1; done) &\n`);
     const A = mk('alpha-api', 'main.py', 'print("alpha")\n'), B = mk('beta-web', 'index.js', 'console.log("beta")\n');
     const bin = path.join(S, 'bin'); fs.mkdirSync(bin);
     for (const k of ['claude', 'hermes', 'codex']) { fs.writeFileSync(path.join(bin, k), `#!/bin/sh\ntouch ${JSON.stringify(path.join(S, 'agent-started'))}\necho FIXTURE\nexec cat\n`); fs.chmodSync(path.join(bin, k), 0o755); }
@@ -79,7 +81,17 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
             await page.mouse.click(pt.x, pt.y);
             await page.waitForSelector('[data-testid="in-world-terminal-output"][data-ready="true"]', { timeout: 60000 });
             if (await page.$('[data-testid="focus-confirm-no"]')) { await page.click('[data-testid="focus-confirm-no"]'); await pause(800); }
+            await pause(800); // under load the first keystroke can land before the desk has the keys
             await page.keyboard.type(text, { delay: 5 }); await page.keyboard.press('Enter');
+        };
+        const typeUntil = async (id, text, mark, label) => { // under load the first keys can land before the desk has them: retry
+            for (let t = 0; t < 4; t++) {
+                if (t) { await page.keyboard.press('Escape'); await pause(2000); }
+                await typeOnDesk(id, (t ? '\u0015' : '') + text).catch(e => note('type retry', String(e).slice(0, 200))); // Ctrl+U clears a half-typed line
+                if (await waitLine(id, mark, 15000)) return true;
+                await shot(`${label}-type-retry-${t}`);
+            }
+            return false;
         };
         const lsKeys = () => page.evaluate(() => Object.keys(localStorage).filter(k => /^omo\.(world\.v2|room\.v1|home\.last)/.test(k)).map(k => k.startsWith('omo.home') ? `${k}=${localStorage.getItem(k)}` : k));
 
@@ -100,12 +112,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
         // 1. project A: a build on desk 1
         await open(A, 'p1-A');
         const wA = await world(), deskA = (await targets())[0];
-        let startedA = false; // the first click right after the room loads can land before the desk is selectable: retry
-        for (let t = 0; t < 3 && !startedA; t++) {
-            if (t) { await page.keyboard.press('Escape'); await pause(2000); }
-            await typeOnDesk(deskA, `echo ROOM-A-MARK; (i=0; while true; do i=$((i+1)); echo $i > ${S}/a.count; sleep 1; done) &`).catch(e => note('type retry', String(e).slice(0, 200)));
-            startedA = await waitLine(deskA, 'ROOM-A-MARK', 15000);
-        }
+        const startedA = await typeUntil(deskA, '. ~/b.sh', 'ROOM-A-MARK', 'p1');
         check('1 A: build started on desk 1', startedA);
         // a foreground program so the runtime reports the desk as busy
         await page.keyboard.type(`sleep 600`, { delay: 5 }); await page.keyboard.press('Enter'); await pause(1500);
@@ -126,10 +133,9 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
         check('2 desk 1 already shows a live shell prompt (no click needed)', live, (await deskText(deskG)).split('\n').filter(Boolean).slice(-3));
         const sessG = tmuxSessions(); note('tmux after new room', sessG);
         check('2 only shells started (no agent auto-start)', !fs.existsSync(path.join(S, 'agent-started')));
-        await typeOnDesk(deskG, `echo ROOM-G-MARK; pwd > ${S}/g.pwd`);
-        check('2 type on the new room\'s desk: real shell', await waitLine(deskG, 'ROOM-G-MARK'));
-        for (let i = 0; i < 40 && !fs.existsSync(`${S}/g.pwd`); i++) await pause(250);
-        check('2 its shell runs in the new project folder', fs.existsSync(`${S}/g.pwd`) && fs.readFileSync(`${S}/g.pwd`, 'utf8').trim() === fs.realpathSync(G));
+        check('2 type on the new room\'s desk: real shell', await typeUntil(deskG, 'echo ROOM-G-MARK; pwd > ~/g.pwd', 'ROOM-G-MARK', 'p2'));
+        for (let i = 0; i < 40 && !fs.existsSync(path.join(home, 'g.pwd')); i++) await pause(250);
+        check('2 its shell runs in the new project folder', fs.existsSync(path.join(home, 'g.pwd')) && fs.readFileSync(path.join(home, 'g.pwd'), 'utf8').trim() === fs.realpathSync(G));
         await page.keyboard.press('Escape'); await pause(500);
         const c1 = count();
 

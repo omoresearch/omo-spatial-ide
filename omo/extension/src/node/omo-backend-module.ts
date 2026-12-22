@@ -156,7 +156,9 @@ export default new ContainerModule(bind => {
         return new RpcConnectionHandler<object>(OMO_PAGES_PATH, () => ({ save: (i: never) => pages.save(i), publishState: (s: never) => pages.publishState(s), list: () => pages.list() }));
     }).inSingletonScope();
     // rooms-persist: the room list, layouts and desk pointers in <data dir>/omo-rooms.json (atomic writes, .bak, corrupt fallback).
-    bind(OmoRoomsPersistStore).toDynamicValue(() => new RoomsPersistStore(() => discoverRuntime(process.env).dataDir, Date.now, m => console.warn(`[omo] ${m}`))).inSingletonScope();
+    bind(OmoRoomsPersistStore).toDynamicValue(() => new RoomsPersistStore(() => discoverRuntime(process.env).dataDir, { log: m => console.warn(`[omo] ${m}`),
+        // team mode: guests share this backend, so the owner's rooms file is not served to anyone
+        disabled: process.env.OMO_SPATIAL_TEAM_MODE === '1' || process.env.OMO_SPATIAL_MODE === 'team' })).inSingletonScope();
     bind(ConnectionHandler).toDynamicValue(ctx => {
         const store = ctx.container.get<RoomsPersistStore>(OmoRoomsPersistStore);
         return new RpcConnectionHandler<object>(OMO_ROOMS_PERSIST_PATH, () => ({ load: () => store.load(), save: (c: never) => store.save(c) }));

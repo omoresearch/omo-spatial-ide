@@ -1,16 +1,25 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
-    OmoRoomsPersistService, ROOMS_FILE, ROOMS_MAX_FILE_BYTES, ROOMS_VERSION, RoomsChange, RoomsFile, RoomsLoadState, RoomsSaveResult, RoomsSnapshot,
+    OmoRoomsPersistService, ROOMS_FILE, ROOMS_MAX_FILE_BYTES, ROOMS_MAX_KEYS, ROOMS_VERSION, RoomsChange, RoomsFile, RoomsLoadState, RoomsSaveResult, RoomsSnapshot,
     applyRoomsChange, emptyRoomsFile, parseRoomsFile
 } from '../common/rooms-persist-protocol';
+
+/** Keep at most this many `.corrupt-*` copies (oldest removed first). */
+const MAX_CORRUPT_COPIES = 3;
+/** Refresh the `.bak` copy at most this often (the file is rewritten often; the backup only needs to be recent). */
+const BACKUP_EVERY_MS = 60_000;
+
+export interface RoomsStoreOptions { now?: () => number; log?: (m: string) => void; disabled?: boolean; ownerOnly?: boolean }
 
 /**
  * rooms-persist: the rooms file in the app data dir (same code path on Mac and Linux).
  * - Writes are serialized and crash-safe: temp file in the same dir, fsync, rename over the file, fsync the dir.
- *   The previous good file is kept as `<file>.bak` first, so a torn disk still has one good copy.
- * - Load falls back: file -> `.bak` -> empty. A file that cannot be read is moved aside to `<file>.corrupt-<time>`
- *   (kept for recovery, never deleted) and the app keeps opening with what window storage still has.
+ *   A recent good copy is kept as `<file>.bak`, so a torn disk still has one good copy.
+ * - A change is applied to a copy and only becomes current after it is on disk (a failed write changes nothing).
+ * - Load falls back: file -> `.bak` -> empty. A file that does not PARSE is moved aside to `<file>.corrupt-<time>`
+ *   (kept for recovery, a few at most) and the app keeps opening with what window storage still has. An I/O error
+ *   (permissions, busy disk) never moves the file: the session goes read-only instead.
  * - A file written by a NEWER app version is never overwritten (a downgrade must not wipe it): read-only mode.
  * File mode 0600 in a 0700 dir: room layouts include project paths.
  */
@@ -19,8 +28,14 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
     private state: RoomsLoadState = 'new';
     private readOnly = false;
     private chain: Promise<unknown> = Promise.resolve();
+    private lastBackup = 0;
+    private readonly now: () => number;
+    private readonly log: (m: string) => void;
 
-    constructor(private readonly dir: () => string, private readonly now: () => number = Date.now, private readonly log: (m: string) => void = () => undefined) {}
+    constructor(private readonly dir: () => string, options: RoomsStoreOptions = {}) {
+        this.now = options.now ?? Date.now; this.log = options.log ?? (() => undefined);
+        if (options.disabled) { this.state = 'disabled'; this.readOnly = true; this.data = emptyRoomsFile(); }
+    }
 
     file(): string {
         const dir = this.dir();
@@ -28,49 +43,74 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
         return path.join(dir, ROOMS_FILE);
     }
 
-    private async readJson(file: string): Promise<unknown> {
+    private async readText(file: string): Promise<string> {
         const stat = await fs.promises.stat(file);
-        if (stat.size > ROOMS_MAX_FILE_BYTES) throw new Error('too large');
-        return JSON.parse(await fs.promises.readFile(file, 'utf8'));
+        if (stat.size > ROOMS_MAX_FILE_BYTES) throw Object.assign(new Error('too large'), { code: 'EOMOTOOLARGE' });
+        return fs.promises.readFile(file, 'utf8');
+    }
+
+    private async keepAside(file: string): Promise<void> {
+        const aside = `${file}.corrupt-${this.now()}`;
+        try { await fs.promises.rename(file, aside); this.log(`rooms file unreadable; moved aside to ${aside}`); } catch { return; }
+        try { // keep only the newest few
+            const dir = path.dirname(file), base = path.basename(file) + '.corrupt-';
+            const old = (await fs.promises.readdir(dir)).filter(f => f.startsWith(base)).sort().slice(0, -MAX_CORRUPT_COPIES);
+            for (const f of old) await fs.promises.rm(path.join(dir, f), { force: true });
+        } catch { /* best effort */ }
     }
 
     private async ensure(): Promise<RoomsFile> {
         if (this.data) return this.data;
         let file: string;
-        try { file = this.file(); } catch (e) { this.state = 'unavailable'; this.readOnly = true; this.data = emptyRoomsFile(); this.log(String(e)); return this.data; }
-        let main: unknown, mainMissing = false, mainBad = false;
-        try { main = await this.readJson(file); } catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') mainMissing = true; else mainBad = true; }
-        if (!mainMissing && !mainBad) {
-            const parsed = parseRoomsFile(main);
-            if (parsed.ok) { this.data = parsed.file; this.state = parsed.migratedFrom !== undefined ? 'migrated' : 'ok'; if (parsed.migratedFrom !== undefined) await this.write(); return this.data; }
-            if (parsed.reason === 'newer') { this.readOnly = true; this.state = 'newer-read-only'; this.data = emptyRoomsFile(); this.log(`rooms file is version ${parsed.version} (this app knows ${ROOMS_VERSION}); left untouched`); return this.data; }
-            mainBad = true;
+        try { file = this.file(); } catch (e) { this.state = 'unavailable'; this.log(String(e)); return emptyRoomsFile(); /* not cached: retried on the next call */ }
+        let text: string | undefined, missing = false;
+        try { text = await this.readText(file); } catch (e) {
+            const code = (e as NodeJS.ErrnoException).code;
+            if (code === 'ENOENT') missing = true;
+            else if (code !== 'EOMOTOOLARGE') { this.readOnly = true; this.state = 'io-error-read-only'; this.data = emptyRoomsFile(); this.log(`rooms file could not be read (${code}); read-only this session`); return this.data; }
+        }
+        let bad = text === undefined && !missing; // too large
+        if (text !== undefined) {
+            let raw: unknown; try { raw = JSON.parse(text); } catch { bad = true; }
+            if (!bad) {
+                const parsed = parseRoomsFile(raw);
+                if (parsed.ok) {
+                    this.data = parsed.file; this.state = parsed.migratedFrom !== undefined ? 'migrated' : 'ok';
+                    if (parsed.migratedFrom !== undefined) await this.tryWrite(this.data);
+                    return this.data;
+                }
+                if (parsed.reason === 'newer') { this.readOnly = true; this.state = 'newer-read-only'; this.data = emptyRoomsFile(); this.log(`rooms file is version ${parsed.version} (this app knows ${ROOMS_VERSION}); left untouched`); return this.data; }
+                bad = true;
+            }
         }
         // Missing or unreadable: try the last good copy.
         let fromBackup: RoomsFile | undefined;
-        try { const parsed = parseRoomsFile(await this.readJson(`${file}.bak`)); if (parsed.ok) fromBackup = parsed.file; } catch { /* no backup */ }
-        if (mainBad) {
-            const aside = `${file}.corrupt-${this.now()}`;
-            try { await fs.promises.rename(file, aside); this.log(`rooms file unreadable; moved aside to ${aside}`); } catch { /* keep going */ }
-        }
-        if (fromBackup) { this.data = fromBackup; this.state = 'recovered-backup'; await this.write(); return this.data; }
-        this.data = emptyRoomsFile(this.now()); this.state = mainBad ? 'corrupt-reset' : 'new';
+        try { const parsed = parseRoomsFile(JSON.parse(await this.readText(`${file}.bak`))); if (parsed.ok) fromBackup = parsed.file; } catch { /* no backup */ }
+        if (bad) await this.keepAside(file);
+        if (fromBackup) { this.data = fromBackup; this.state = 'recovered-backup'; await this.tryWrite(this.data); return this.data; }
+        this.data = emptyRoomsFile(this.now()); this.state = bad ? 'corrupt-reset' : 'new';
         return this.data;
     }
 
-    /** Crash-safe write of the current data. Caller holds the chain. */
-    private async write(): Promise<void> {
-        if (this.readOnly || !this.data) return;
+    private async tryWrite(next: RoomsFile): Promise<void> {
+        try { await this.write(next); } catch (e) { this.log(`rooms file write failed: ${e}`); }
+    }
+
+    /** Crash-safe write of `next`. Caller holds the chain. Throws on failure (the caller keeps the old data). */
+    private async write(next: RoomsFile): Promise<void> {
+        if (this.readOnly) return;
         const file = this.file(), dir = path.dirname(file);
         await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
-        this.data.savedAt = this.now();
-        const body = JSON.stringify(this.data) + '\n';
+        const body = JSON.stringify({ ...next, savedAt: this.now() }) + '\n';
         if (Buffer.byteLength(body) > ROOMS_MAX_FILE_BYTES) throw new Error('The rooms file would be too large.');
-        // keep the previous good file (only if it is valid, so a corrupt file never replaces a good backup)
-        try { if (parseRoomsFile(await this.readJson(file)).ok) await fs.promises.copyFile(file, `${file}.bak`); } catch { /* nothing to keep */ }
+        // The file on disk was written by this store (a bad one was moved aside at load), so a plain copy is a good backup.
+        if (this.now() - this.lastBackup >= BACKUP_EVERY_MS) {
+            try { await fs.promises.copyFile(file, `${file}.bak`); await fs.promises.chmod(`${file}.bak`, 0o600).catch(() => undefined); this.lastBackup = this.now(); } catch { /* nothing to keep yet */ }
+        }
         const temp = `${file}.${process.pid}.${this.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`;
         const handle = await fs.promises.open(temp, 'w', 0o600);
-        try { await handle.writeFile(body, 'utf8'); await handle.sync(); } finally { await handle.close(); }
+        try { await handle.writeFile(body, 'utf8'); await handle.sync(); } catch (e) { await handle.close().catch(() => undefined); await fs.promises.rm(temp, { force: true }); throw e; }
+        await handle.close();
         try { await fs.promises.rename(temp, file); } catch (e) { await fs.promises.rm(temp, { force: true }); throw e; }
         await fs.promises.chmod(file, 0o600).catch(() => undefined);
         try { const d = await fs.promises.open(dir, 'r'); try { await d.sync(); } finally { await d.close(); } } catch { /* some platforms cannot fsync a dir */ }
@@ -85,17 +125,21 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
     load(): Promise<RoomsSnapshot> {
         return this.queue(async () => {
             const data = await this.ensure();
-            let file: string | undefined; try { file = this.file(); } catch { file = undefined; }
-            return { state: this.state, version: ROOMS_VERSION, file, entries: { ...data.entries }, readOnly: this.readOnly };
+            let file: string | undefined; try { file = this.state === 'disabled' ? undefined : this.file(); } catch { file = undefined; }
+            return { state: this.state, version: ROOMS_VERSION, file, entries: { ...data.entries }, readOnly: this.readOnly || this.state === 'unavailable' };
         });
     }
 
     save(change: RoomsChange): Promise<RoomsSaveResult> {
         return this.queue(async () => {
             const data = await this.ensure();
-            if (this.readOnly) return { ok: false, state: this.state, count: Object.keys(data.entries).length, error: 'read-only' };
-            const changed = applyRoomsChange(data.entries, change);
-            try { if (changed) await this.write(); return { ok: true, state: this.state, count: Object.keys(data.entries).length }; }
+            if (this.readOnly || this.state === 'unavailable') return { ok: false, state: this.state, count: Object.keys(data.entries).length, error: 'read-only' };
+            const entries = { ...data.entries };
+            const changed = applyRoomsChange(entries, change);
+            if (Object.keys(entries).length > ROOMS_MAX_KEYS) return { ok: false, state: this.state, count: Object.keys(data.entries).length, error: 'too many keys' };
+            if (!changed) return { ok: true, state: this.state, count: Object.keys(entries).length };
+            const next: RoomsFile = { ...data, entries };
+            try { await this.write(next); this.data = next; return { ok: true, state: this.state, count: Object.keys(entries).length }; }
             catch (e) { this.log(`rooms file write failed: ${e}`); return { ok: false, state: this.state, count: Object.keys(data.entries).length, error: String((e as Error)?.message ?? e) }; }
         });
     }

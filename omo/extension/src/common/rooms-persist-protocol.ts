@@ -20,6 +20,11 @@ export const ROOMS_VERSION = 1;
 export const ROOMS_MAX_VALUE_BYTES = 4 * 1024 * 1024;
 export const ROOMS_MAX_FILE_BYTES = 32 * 1024 * 1024;
 export const ROOMS_MAX_KEY_LENGTH = 8192;
+export const ROOMS_MAX_KEYS = 5000;
+/** Window-storage journal of tracked keys changed here and not yet on disk (survives a quit; wiped with the profile). */
+export const ROOMS_DIRTY_KEY = 'omo.rooms.dirty.v1';
+/** Opt-out for this window profile ('off'): no restore, no mirroring. Legacy single-room tests use it. */
+export const ROOMS_PERSIST_PREF = 'omo.rooms.persist';
 
 /**
  * Window-storage keys that hold rooms and their layouts, and what each room's desks are attached to.
@@ -51,7 +56,7 @@ export interface RoomsFileV1 { format: typeof ROOMS_FORMAT; version: 1; savedAt:
 export type RoomsFile = RoomsFileV1;
 
 /** How the backend loaded the file (shown to tests and logs; never contains values). */
-export type RoomsLoadState = 'new' | 'ok' | 'migrated' | 'recovered-backup' | 'corrupt-reset' | 'newer-read-only' | 'unavailable';
+export type RoomsLoadState = 'new' | 'ok' | 'migrated' | 'recovered-backup' | 'corrupt-reset' | 'newer-read-only' | 'io-error-read-only' | 'unavailable' | 'disabled';
 
 export interface RoomsSnapshot { state: RoomsLoadState; version: number; file?: string; entries: Record<string, string>; readOnly: boolean }
 export interface RoomsChange { set?: Record<string, string>; remove?: string[] }
@@ -113,12 +118,19 @@ export function applyRoomsChange(entries: Record<string, string>, change: RoomsC
 
 /**
  * Start-up merge between window storage and the file.
- * Window storage wins for keys it has (it is the live copy this window wrote last); the file fills every tracked key
- * window storage lacks (wiped profile, new window). Keys only in window storage go to the file (migration).
+ * - `dirty` keys (changed in this window profile and not yet confirmed on disk, e.g. a quit inside the flush delay)
+ *   are authoritative locally: their current value is uploaded, or removed from the file when absent locally.
+ * - Every other tracked key on disk is restored when window storage lacks it (wiped profile, new window) or
+ *   differs (another window/profile saved a newer value since: each local write is journaled, so a clean key that
+ *   differs is older than the file).
+ * - Keys only in window storage go to the file (migration from builds that kept rooms only in window storage).
  */
-export function mergeOnStart(local: Record<string, string>, disk: Record<string, string>): { restore: Record<string, string>; upload: Record<string, string> } {
-    const restore: Record<string, string> = {}, upload: Record<string, string> = {};
-    for (const [k, v] of Object.entries(disk)) if (tracksKey(k) && !Object.prototype.hasOwnProperty.call(local, k)) restore[k] = v;
-    for (const [k, v] of Object.entries(local)) if (tracksKey(k) && disk[k] !== v) upload[k] = v;
-    return { restore, upload };
+export function mergeOnStart(local: Record<string, string>, disk: Record<string, string>, dirty: readonly string[] = []): { restore: Record<string, string>; upload: Record<string, string>; remove: string[] } {
+    const restore: Record<string, string> = {}, upload: Record<string, string> = {}, remove: string[] = [];
+    const isDirty = new Set(dirty.filter(tracksKey));
+    const has = (o: Record<string, string>, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+    for (const k of isDirty) { if (has(local, k)) { if (disk[k] !== local[k]) upload[k] = local[k]; } else if (has(disk, k)) remove.push(k); }
+    for (const [k, v] of Object.entries(disk)) if (tracksKey(k) && !isDirty.has(k) && local[k] !== v) restore[k] = v;
+    for (const [k, v] of Object.entries(local)) if (tracksKey(k) && !isDirty.has(k) && !has(disk, k)) upload[k] = v;
+    return { restore, upload, remove };
 }
