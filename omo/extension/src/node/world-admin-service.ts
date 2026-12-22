@@ -38,6 +38,13 @@ import { describeOp, newProposalId, planWithRules, summarize } from '../common/w
 import { KIT_PROPS, STYLE_KITS, kitProp } from '../common/world-style-kits'; // sky:merge M7
 import { WORLD_TEMPLATES } from '../common/world-templates'; // sky:merge M7
 import { assertHermesProfileTurnLeaseFree, inspectHermesProfileTurnLeases } from './hermes-profile-lease';
+import type { LocalAgentId, WorldAdminConsent } from '../common/world-admin-protocol';
+import { LOCAL_AGENT_IDS, LOCAL_AGENT_TITLE } from '../common/world-admin-protocol';
+import type { Layout, LayoutPlan, ProjectFacts } from '../common/project-arrange';
+import { buildLayoutPrompt, checkLayout, closerRequest, isSmartArrangeRequest, isUndoRequest, layoutFromFacts, planCloser, planLayout, scrubText, scrubWorld } from '../common/project-arrange'; // smart-arrange
+import { readProjectFacts } from './project-facts'; // smart-arrange
+import { AGENT_PLAN_TIMEOUT_MS, agentArgv, agentFailure, findLocalAgent, installedAgents, spawnAgent, tempCwd, unknownCodexFeature } from './local-agents'; // smart-arrange
+import type { AgentRunner, AgentRunResult } from './local-agents';
 import { isExecutable, sanitizedEnv, which } from './runtime-discovery';
 
 export const HERMES_PLAN_TIMEOUT_MS = 90_000;
@@ -57,6 +64,11 @@ export interface WorldAdminBackendOptions {
     timeoutMs?: number;
     /** Resolve the Hermes executable; undefined = not installed. */
     findHermes?: () => string | undefined;
+    /** smart-arrange — map the window's project URI to a folder this backend knows (undefined = never read). */
+    projectRoot?: (uri: string) => Promise<string | undefined>;
+    /** smart-arrange — replaceable in tests. */
+    agentRunner?: AgentRunner;
+    agentTimeoutMs?: number;
 }
 
 /**
@@ -303,7 +315,15 @@ export class WorldAdminBackend implements WorldAdminService {
         const world = valid.world;
 
         if (planner === 'rules') {
+            // smart-arrange — "undo that", "move the tests closer", "arrange it based on the code base" come first.
+            const smart = await this.smartPlan(world, prompt, input);
+            if (smart) return smart;
             const result = planWithRules(world, prompt, input.wallSpot ? { wallSpot: input.wallSpot } : {});
+            // smart-arrange — the rules did not understand: the user's own agent may plan it (asked once), never a bare "did not understand".
+            if (!result.proposal && /did not understand|could not tell what/.test(`${result.explanation} ${result.notes.join(' ')}`)) {
+                const free = await this.freeFormPlan(world, prompt, input);
+                if (free) return free;
+            }
             return { proposal: result.proposal, explanation: result.explanation, planner, steps: result.steps, notes: result.notes };
         }
 
@@ -344,7 +364,137 @@ export class WorldAdminBackend implements WorldAdminService {
             if (cwd) try { fs.rmSync(cwd, { recursive: true, force: true }); } catch { /* temp folder */ }
         }
     }
+
+    // ---------------------------------------------------------------------------------------- smart-arrange
+
+    private agentBusy = false;
+    private consent(): WorldAdminConsent {
+        return { agents: installedAgents(this.env).map(id => ({ id, title: LOCAL_AGENT_TITLE[id] })), reads: AGENT_READS };
+    }
+    private teamMode(): boolean { return this.env.OMO_SPATIAL_TEAM_MODE === '1' || this.env.OMO_SPATIAL_MODE === 'team'; }
+
+    /** "undo that", "move the tests closer", "arrange it based on the code base / do it yourself". Undefined = not a smart request. */
+    private async smartPlan(world: WorldSpec, prompt: string, input: WorldAdminRequest): Promise<WorldAdminPlan | undefined> {
+        const t0 = Date.now();
+        const pinned = new Set((Array.isArray(input.pinned) ? input.pinned : []).filter((id): id is string => typeof id === 'string').slice(0, 512));
+        if (isUndoRequest(prompt)) return { proposal: null, undo: true, explanation: 'Undo the last change.', planner: 'rules', steps: [], notes: [] };
+        const closer = closerRequest(prompt);
+        if (closer) {
+            const plan = planCloser(world, closer, { pinned });
+            if (plan) return { proposal: plan.proposal, explanation: plan.explanation, planner: 'rules', steps: plan.steps, notes: plan.notes, reasons: plan.reasons, ms: Date.now() - t0 };
+        }
+        if (!isSmartArrangeRequest(prompt)) return undefined;
+        const answer = (p: LayoutPlan, planner: 'rules' | 'agent', notes: string[], agent?: LocalAgentId): WorldAdminPlan =>
+            ({ proposal: p.proposal, explanation: p.explanation, planner, ...(agent ? { agent } : {}), steps: p.steps, notes: [...notes, ...p.notes], reasons: p.reasons, ms: Date.now() - t0 });
+        if (this.teamMode()) return { proposal: null, explanation: 'This is a shared room on someone else\'s machine, so Omo does not read the project here. Ask for specific changes instead.', planner: 'rules', steps: [], notes: [] };
+        const root = await this.resolveProject(input.project);
+        if (!root) return { proposal: null, explanation: 'Open the project folder first (File → Open Folder), then ask again. Omo arranges the world around the project this window has open.', planner: 'rules', steps: [], notes: [] };
+        const consent = this.consent();
+        const chosen = input.agent;
+        if (chosen === undefined && consent.agents.length) {
+            return { proposal: null, consent, planner: 'rules', steps: [], notes: [],
+                explanation: `I can read this project and lay the world out around it. Which agent may read it? ${consent.agents.map(a => a.title).join(', ')} ${consent.agents.length === 1 ? 'is' : 'are'} on this machine. ${AGENT_READS} You are asked once.` };
+        }
+        let facts: ProjectFacts;
+        try { facts = await readProjectFacts(root); }
+        catch { return { proposal: null, explanation: 'Omo could not read this project folder. Nothing was changed.', planner: 'rules', steps: [], notes: [] }; }
+        const notes: string[] = [];
+        if (chosen && chosen !== 'none' && input.confirmedAgent === true && LOCAL_AGENT_IDS.includes(chosen)) {
+            const result = await this.agentLayout(chosen, facts, world, prompt, input);
+            if ('layout' in result) {
+                const plan = planLayout(world, result.layout, { pinned });
+                if (plan.proposal) return answer(plan, 'agent', [`${LOCAL_AGENT_TITLE[chosen]} planned the areas from the project summary.`], chosen);
+                notes.push(`${LOCAL_AGENT_TITLE[chosen]}'s areas did not fit (${plan.explanation}), so here is the built-in layout from your folders.`);
+            } else notes.push(`${result.error}, so here is the built-in layout from your folders.`);
+        } else if (!consent.agents.length) {
+            notes.push('There is no Claude Code, Codex or Hermes on this machine, so this layout comes from your folders and package files only.');
+        } else if (chosen === 'none') {
+            notes.push('Built-in layout from your folders and package files (no agent).');
+        }
+        const plan = planLayout(world, layoutFromFacts(facts, world), { pinned });
+        return answer(plan, 'rules', notes);
+    }
+
+    /**
+     * A request the rules do not understand. The user's agent plans WorldOps (same checks as the Hermes planner), but only
+     * when the user said yes FOR THIS request (`agentForThis`); a saved agent choice alone never sends other text to it.
+     */
+    private async freeFormPlan(world: WorldSpec, prompt: string, input: WorldAdminRequest): Promise<WorldAdminPlan | undefined> {
+        const consent = this.consent();
+        if (!consent.agents.length || input.agent === 'none') return undefined;
+        if (input.agentForThis !== true) {
+            return { proposal: null, consent: { ...consent, freeForm: true }, planner: 'rules', steps: [], notes: [],
+                explanation: `The built-in planner only knows fixed phrases, and this is not one of them. Your own agent can plan it instead (${consent.agents.map(a => a.title).join(', ')}): it gets the world and these words only, with no tools, and you still press Apply.` };
+        }
+        if (input.confirmedAgent !== true || !input.agent || !LOCAL_AGENT_IDS.includes(input.agent)) return undefined;
+        const id = input.agent;
+        const t0 = Date.now();
+        const run = await this.runAgent(id, buildHermesPrompt(scrubWorld(world), scrubText(prompt)), input);
+        if ('error' in run) return { proposal: null, explanation: `${run.error}. Try one of the example requests, or say “arrange it based on the code base”.`, planner: 'agent', agent: id, steps: [], notes: [] };
+        let checked: CheckedHermesAnswer;
+        try { checked = checkHermesAnswer(world, extractJsonObject(run.text)); }
+        catch (error) { return { proposal: null, explanation: `${LOCAL_AGENT_TITLE[id]} answered, but the plan was rejected: ${error instanceof Error ? error.message : String(error)} Nothing was changed.`, planner: 'agent', agent: id, steps: [], notes: [] }; }
+        if (!checked.ops.length) return { proposal: null, explanation: checked.explanation || `${LOCAL_AGENT_TITLE[id]} did not propose any change.`, planner: 'agent', agent: id, steps: [], notes: [] };
+        const proposal: WorldProposal = { id: newProposalId('agent'), source: 'admin', summary: checked.summary || summarize(checked.steps), ops: checked.ops, baseRevision: world.revision };
+        return { proposal, explanation: `${checked.explanation || `Here is the plan from ${LOCAL_AGENT_TITLE[id]}.`} Nothing changes until you press Apply.`, planner: 'agent', agent: id, steps: checked.steps, notes: [], ms: Date.now() - t0 };
+    }
+
+    private async agentLayout(id: LocalAgentId, facts: ProjectFacts, world: WorldSpec, prompt: string, input: WorldAdminRequest): Promise<{ layout: Layout } | { error: string }> {
+        const run = await this.runAgent(id, buildLayoutPrompt(facts, world, prompt), input);
+        if ('error' in run) return run;
+        try { return { layout: checkLayout(extractJsonObject(run.text), world) }; }
+        catch (error) { return { error: `${LOCAL_AGENT_TITLE[id]}'s answer was rejected (${error instanceof Error ? error.message.replace(/\.$/, '') : String(error)})` }; }
+    }
+
+    /** One tool-less call of a local agent. Hermes keeps its lease guard. Returns the answer text or a plain error. */
+    private async runAgent(id: LocalAgentId, prompt: string, input: WorldAdminRequest): Promise<{ text: string } | { error: string }> {
+        const title = LOCAL_AGENT_TITLE[id];
+        const executable = findLocalAgent(id, this.env);
+        if (!executable) return { error: `${title} is not installed on this machine` };
+        if (this.agentBusy) return { error: `${title} is already planning another request` };
+        const profile = normaliseProfile(input.profile);
+        if (id === 'hermes') {
+            if (!profile) return { error: 'That is not a valid Hermes profile name' };
+            try { assertHermesProfileTurnLeaseFree(profile, this.leaseEnv()); }
+            catch { return { error: `Hermes profile “${profile}” is busy with another turn` }; }
+        }
+        this.agentBusy = true;
+        let cwd: string | undefined;
+        try {
+            cwd = tempCwd();
+            const env: NodeJS.ProcessEnv = { ...sanitizedEnv(this.env), NO_COLOR: '1', ...(id === 'hermes' ? { HERMES_HOME: hermesRoot(this.leaseEnv()) } : {}) };
+            const skip: string[] = [];
+            let run: AgentRunResult | undefined;
+            for (let attempt = 0; attempt < 6; attempt++) {
+                const call = agentArgv(id, prompt, { profile, outFile: path.join(cwd, 'answer.txt'), skip });
+                run = await this.agentRunner(executable, call.argv, { env, cwd, timeoutMs: this.agentTimeoutMs, input: call.input, outputFile: call.outputFile });
+                const unknown = id === 'codex' && run.code !== 0 ? unknownCodexFeature(run) : undefined;
+                if (!unknown || skip.includes(unknown)) break;
+                skip.push(unknown); // that Codex version has no such feature, so there is nothing to turn off
+            }
+            if (!run) return { error: `${title} could not be run` };
+            if (run.timedOut || run.code !== 0 || !run.text.trim()) return { error: agentFailure(title, run.timedOut || run.code !== 0 ? run : { ...run, code: run.code ?? 1 }, this.agentTimeoutMs) };
+            return { text: run.text };
+        } catch (error) {
+            return { error: `${title} could not be run` + (error instanceof Error && !SECRETISH.some(re => re.test(error.message)) ? ` (${error.message.slice(0, 120)})` : '') };
+        } finally {
+            this.agentBusy = false;
+            if (cwd) try { fs.rmSync(cwd, { recursive: true, force: true }); } catch { /* temp */ }
+        }
+    }
+
+    private get agentRunner(): AgentRunner { return this.options.agentRunner ?? spawnAgent; }
+    private get agentTimeoutMs(): number { return this.options.agentTimeoutMs ?? AGENT_PLAN_TIMEOUT_MS; }
+    private async resolveProject(uri: unknown): Promise<string | undefined> {
+        if (typeof uri !== 'string' || !uri || !this.options.projectRoot) return undefined;
+        try {
+            const root = await this.options.projectRoot(uri);
+            return root && path.isAbsolute(root) && fs.statSync(root).isDirectory() ? root : undefined;
+        } catch { return undefined; }
+    }
 }
+
+export const AGENT_READS = 'It reads a summary Omo makes of this project, read-only: folder names, package and workspace files, the README title, test and build commands, and which folders changed recently. Never .env files, keys, node_modules or anything git-ignored, and never your code itself. It has no tools: it cannot run commands or change files. You still see the plan and press Apply.';
 
 function firstLine(stderr: string): string {
     const line = stderr.split('\n').map(l => l.trim()).filter(Boolean).pop();
