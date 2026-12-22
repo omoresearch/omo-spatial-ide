@@ -90,6 +90,9 @@
 .omo-palette-item[aria-selected="true"] .omo-palette-icon { color: var(--omo-w-accent, var(--omo-accent)); }
 .omo-palette-label { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .omo-palette-label small { color: var(--omo-w-text-3, var(--omo-text-3)); font-size: var(--omo-w-fs-1, 12px); overflow: hidden; text-overflow: ellipsis; }
+/* open loops v1: loop rows keep the card id · why · age whole and cut the title instead */
+.omo-palette-keep-hint .omo-palette-text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.omo-palette-keep-hint .omo-palette-label > small { flex: 0 0 auto; max-width: 62%; }
 .omo-palette-empty { padding: 16px 8px; color: var(--omo-w-text-3, var(--omo-text-3)); }
 
 /* ---------- Settings sheet ---------- */

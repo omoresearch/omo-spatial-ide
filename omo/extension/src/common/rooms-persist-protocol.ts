@@ -44,7 +44,8 @@ export const TRACKED_PREFIXES: readonly string[] = [
     'omo.webwall.v1:',           // a room's web wall
     'omo.pins.v1:',              // pins in a room
     'omo.return.v1:',            // where you were standing in a room
-    'omo.home.last'              // the last project opened
+    'omo.home.last',             // the last project opened
+    'omo.loops.ack.v1'           // open loops v1: done-check acknowledgements (loop id -> when)
 ];
 
 export function tracksKey(key: unknown): key is string {
