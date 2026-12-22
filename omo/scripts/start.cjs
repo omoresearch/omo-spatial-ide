@@ -34,10 +34,11 @@ const OS_ENV_KEYS = Object.freeze([
 ]);
 const APP_ENV_KEYS = Object.freeze([
     'THEIA_CONFIG_DIR', 'CHROME_PATH',
-    'OMO_SPATIAL_DATA', 'OMO_SPATIAL_TMUX_SOCKET', 'OMO_SPATIAL_TMUX', 'OMO_SPATIAL_PYTHON',
+    'OMO_SPATIAL_DATA', 'OMO_SPATIAL_DESK_SHARE' /* follow-you */, 'OMO_SPATIAL_TMUX_SOCKET', 'OMO_SPATIAL_TMUX', 'OMO_SPATIAL_PYTHON',
     'OMO_SPATIAL_HOST_SCRIPT', 'OMO_SPATIAL_CHROME', 'OMO_SPATIAL_WEB_AUDIO', 'OMO_SPATIAL_FAULT',
     'OMO_SPATIAL_HERMES_ROOT', 'OMO_SPATIAL_HERMES_BIN', 'OMO_SPATIAL_CLAUDE_BIN', 'OMO_SPATIAL_CODEX_BIN',
-    'OMO_MIND_HOME' // promise:onboarding — tests point the local chat importer at a fixture folder
+    'OMO_MIND_HOME', // promise:onboarding — tests point the local chat importer at a fixture folder
+    'OMO_LOOPS_KANBAN' // open-loops spike — read-only kanban.db for the open-loops view (off when unset)
 ]);
 
 function applicationEnvironment(source = process.env) {

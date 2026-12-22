@@ -61,10 +61,10 @@ export function CommandPalette(props: { open: boolean; commands: readonly Palett
                     return <React.Fragment key={command.id}>
                         {head && <li className="omo-palette-group" role="presentation">{head}</li>}
                         <li id={`omo-cmd-${command.id}`} role="option" aria-selected={i === active} aria-disabled={command.disabled || undefined}
-                            className="omo-palette-item" data-testid="palette-item" data-command={command.id}
+                            className={command.keepHint ? 'omo-palette-item omo-palette-keep-hint' : 'omo-palette-item'} data-testid="palette-item" data-command={command.id}
                             onMouseMove={() => setActive(i)} onMouseDown={event => event.preventDefault()} onClick={() => run(command)}>
                             <span className="omo-palette-icon" aria-hidden="true">{command.icon && <Icon name={command.icon} size={16} />}</span>
-                            <span className="omo-palette-label">{command.label}{command.hint && <small>{command.hint}</small>}</span>
+                            <span className="omo-palette-label">{command.keepHint ? <span className="omo-palette-text">{command.label}</span> : command.label}{command.hint && <small>{command.hint}</small>}</span>
                             {command.keys && <kbd>{command.keys}</kbd>}
                         </li>
                     </React.Fragment>;

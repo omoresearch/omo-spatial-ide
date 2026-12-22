@@ -137,7 +137,7 @@ function fixtureSsh(s, mode = 'ok') {
     const remotePath = mode === 'no-tmux' ? '/usr/bin:/bin' : `${tools}:${s.bin}:/usr/bin:/bin`;
     const run = `exec env -i HOME='${remoteHome}' USER=remote SHELL=/bin/bash PATH='${remotePath}' FIXTURE_AGENT_LOG='${s.log}' /bin/sh -c "$1"`;
     // noready: the probe and upload work, but the host command hangs like a .bashrc that execs another shell
-    const noready = `case "$1" in *omo_spatial_host.py*) exec sleep 60;; esac; ${run}`;
+    const noready = `case "$1" in *omo_spatial_host.py*|*omo_helper.py*connect*) exec sleep 60;; esac; ${run}`;
     const body = { ok: run, 'no-tmux': run, noready, auth: `echo "remote@fixture-box: Permission denied (publickey)." >&2; exit 255`, hang: `sleep 30` }[mode];
     fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/bash\nprintf '%s\\n' "$@" >> '${log}'; echo --- >> '${log}'\nenv | sort > '${log}.env'\nwhile [ "$1" != "--" ]; do shift; done; shift; shift\n${body}\n`, { mode: 0o755 });
     return { bin, remoteHome, log, calls: () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('---\n').filter(Boolean).length : 0) };
@@ -150,7 +150,7 @@ function routedService(s, ssh, retryAfterMs = 15000) {
     const env = { ...s.env, PATH: `${ssh.bin}:${s.env.PATH}` };
     const host = new RuntimeHost(discoverRuntime(env, s.home), env);
     const store = new remote.DeskMachineStore(path.join(s.data, 'machines.json'));
-    const router = new remote.DeskRouter(host, store, RUNTIME, env, retryAfterMs, undefined, `t${process.pid}`);
+    const router = new remote.DeskRouter(host, store, RUNTIME, env, retryAfterMs, undefined, `t${process.pid}`, `t${process.pid}`); // follow-you: own share
     return { host, router, store, service: new OmoRuntimeServiceImpl(host, router) };
 }
 
@@ -343,7 +343,7 @@ test('a machine removed while its desk is still connecting never starts there (n
         assert.equal(ws.machine?.remote, false, 'it fell back');
         assert.match(ws.machine.notice, /Racy box was removed from your machines/);
         await new Promise(r => setTimeout(r, 1500));
-        const hostStarts = fs.readFileSync(ssh.log, 'utf8').split('---\n').filter(c => c.includes('omo_spatial_host.py')).length;
+        const hostStarts = fs.readFileSync(ssh.log, 'utf8').split('---\n').filter(c => c.includes('omo_spatial_host.py') || c.includes('omo_helper.py')).length;
         assert.equal(hostStarts, 0, 'no remote host was launched after the machine was removed');
     } finally { await cleanup(s, router, host); }
 });
@@ -359,7 +359,7 @@ test('live: a desk on a second machine over real ssh (prints first-input and key
     const host = new RuntimeHost(discoverRuntime(env, s.home), env);
     const store = new remote.DeskMachineStore(path.join(s.data, 'machines.json'));
     const ide = `live${process.pid}`;
-    const router = new remote.DeskRouter(host, store, RUNTIME, sshEnv, 15000, undefined, ide);
+    const router = new remote.DeskRouter(host, store, RUNTIME, sshEnv, 15000, undefined, ide, ide);
     const service = new OmoRuntimeServiceImpl(host, router);
     const out = { target: LIVE };
     try {

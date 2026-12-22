@@ -1,13 +1,16 @@
 import { BackendApplicationContribution } from '@theia/core/lib/node/backend-application';
 import { StyleKitAssets } from './style-kit-assets'; // sky:merge
+import { OpenLoopsRoute } from './open-loops-route'; // open loops v1
 import { ConnectionHandler, RpcConnectionHandler } from '@theia/core/lib/common/messaging';
 import { ContainerModule, injectable, inject } from '@theia/core/shared/inversify';
 import { OMO_RUNTIME_PATH, OmoRuntimeService } from '../common/runtime-protocol';
 import { OmoRuntimeServiceImpl } from './omo-runtime-service';
 import * as path from 'node:path';
 import { discoverRuntime } from './runtime-discovery';
+import { RoomsPersistStore } from './rooms-persist-store'; // rooms-persist
+import { OMO_ROOMS_PERSIST_PATH } from '../common/rooms-persist-protocol'; // rooms-persist
 import { RuntimeHost } from './runtime-host';
-import { DeskMachineStore, DeskRouter } from './remote-desk';
+import { DeskMachineStore, DeskRouter, SHARED_DESKS } from './remote-desk';
 import { OMO_WEB_PATH } from '../common/web-runtime-protocol';
 import { WebRuntimeService } from './web-runtime-service';
 import { webConnection } from './web-connection';
@@ -49,6 +52,7 @@ const OmoTaskWorkspaceBackend = Symbol('OmoTaskWorkspaceBackend');
 const OmoStandaloneSecurity = Symbol('OmoStandaloneSecurity');
 const OmoRemoteRoomTokens = Symbol('OmoRemoteRoomTokens'); // w2:mp-client
 const OmoVoiceSettingsStore = Symbol('OmoVoiceSettingsStore'); // w2:voice
+const OmoRoomsPersistStore = Symbol('OmoRoomsPersistStore'); // rooms-persist
 const OmoAgentSignals = Symbol('OmoAgentSignals'); // w2:agents
 const OmoPages = Symbol('OmoPages'); // promise-agent
 
@@ -77,7 +81,9 @@ export default new ContainerModule(bind => {
     // ssh-desks: saved machines (no secrets) next to the runtime data; remote hosts start on first use.
     bind(OmoDeskRouter).toDynamicValue(ctx => {
         const host = ctx.container.get<RuntimeHost>(OmoRuntimeHost);
-        return new DeskRouter(host, new DeskMachineStore(path.join(host.locations.dataDir, 'machines.json')), path.dirname(host.locations.hostScript), process.env);
+        // follow-you: desks on a machine are shared by every Omo window ('shared'); tests pin their own share.
+        const share = /^[a-z0-9]{1,24}$/.test(process.env.OMO_SPATIAL_DESK_SHARE || '') ? process.env.OMO_SPATIAL_DESK_SHARE : SHARED_DESKS;
+        return new DeskRouter(host, new DeskMachineStore(path.join(host.locations.dataDir, 'machines.json')), path.dirname(host.locations.hostScript), process.env, 15000, undefined, undefined, share);
     }).inSingletonScope();
     bind(OmoManagedWeb).toDynamicValue(() => new WebRuntimeService()).inSingletonScope();
     bind(OmoRoomPresence).toDynamicValue(() => new RoomPresence()).inSingletonScope();
@@ -152,8 +158,25 @@ export default new ContainerModule(bind => {
         const pages = ctx.container.get<OmoPagesStore>(OmoPages);
         return new RpcConnectionHandler<object>(OMO_PAGES_PATH, () => ({ save: (i: never) => pages.save(i), publishState: (s: never) => pages.publishState(s), list: () => pages.list() }));
     }).inSingletonScope();
+    // rooms-persist: the room list, layouts and desk pointers in <data dir>/omo-rooms.json (atomic writes, .bak, corrupt fallback).
+    bind(OmoRoomsPersistStore).toDynamicValue(() => new RoomsPersistStore(() => discoverRuntime(process.env).dataDir, { log: m => console.warn(`[omo] ${m}`),
+        // team mode: guests share this backend, so the owner's rooms file is not served to anyone
+        disabled: process.env.OMO_SPATIAL_TEAM_MODE === '1' || process.env.OMO_SPATIAL_MODE === 'team' })).inSingletonScope();
+    bind(ConnectionHandler).toDynamicValue(ctx => {
+        const store = ctx.container.get<RoomsPersistStore>(OmoRoomsPersistStore);
+        return new RpcConnectionHandler<object>(OMO_ROOMS_PERSIST_PATH, () => ({ load: () => store.load(), save: (c: never) => store.save(c) }));
+    }).inSingletonScope();
     bind(StyleKitAssets).toSelf().inSingletonScope(); // sky:merge — /omo-kits static assets
     bind(BackendApplicationContribution).toService(StyleKitAssets);
+    // open loops v1 — GET /omo-loops.json: OMO_LOOPS_KANBAN (read-only demo board) or <project>/.omo/loops.json; off in team mode
+    bind(OpenLoopsRoute).toDynamicValue(ctx => new OpenLoopsRoute({ projectRoot: async requested => {
+        // each window asks for its OWN project (never another window's); only a workspace this backend knows is read
+        if (!requested) return undefined;
+        const server = ctx.container.get<WorkspaceServer>(WorkspaceServer);
+        const known = new Set([await server.getMostRecentlyUsedWorkspace(), ...await server.getRecentWorkspaces()].filter((u): u is string => !!u));
+        return known.has(requested) ? FileUri.fsPath(requested) : undefined;
+    } })).inSingletonScope();
+    bind(BackendApplicationContribution).toService(OpenLoopsRoute);
     bind(OmoRuntimeLifecycle).toSelf().inSingletonScope();
     bind(BackendApplicationContribution).toService(OmoRuntimeLifecycle);
     bind(ConnectionHandler).toDynamicValue(ctx => {

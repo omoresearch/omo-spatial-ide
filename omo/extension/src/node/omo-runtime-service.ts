@@ -8,7 +8,7 @@ import {
 import { RuntimeLocations } from './runtime-discovery';
 import { RuntimeHost } from './runtime-host';
 import { assertHermesProfileTurnLeaseFree } from './hermes-profile-lease';
-import { DeskMachine, DeskRouter, probeMachine, ProbeResult, RemoteDeskError, runtimeHash } from './remote-desk';
+import { DeskMachine, DeskRouter, MachineDesks, probeMachine, ProbeResult, RemoteDeskError, runtimeHash, setAutostart } from './remote-desk';
 
 const AGENT_KINDS: readonly AgentKind[] = ['shell', 'hermes', 'claude', 'codex', 'dsh']; // w2:agents
 const INSTALL_TMUX = 'Install tmux (for example: sudo apt install tmux, or brew install tmux) or set OMO_SPATIAL_TMUX to a tmux binary.';
@@ -176,6 +176,34 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
         const machineId = typeof input?.machineId === 'string' ? input.machineId : '';
         this.router.store.setDesk(requireString(input?.stationId, 'stationId', 128), machineId);
         if (machineId) this.router.clearFailure(machineId);
+    }
+
+    // --- follow-you desks: Your machines, shared desks, opt-in autostart ---
+    async listMachineDesks(): Promise<MachineDesks[]> {
+        return this.router ? this.router.machineDesks() : [];
+    }
+
+    async useSharedDesk(input: { stationId: string; projectUri: string; machineId: string; workspaceId: string }): Promise<void> {
+        if (!this.router) throw new Error('machines are not available here');
+        const stationId = requireString(input?.stationId, 'stationId', 128);
+        const projectUri = requireString(input?.projectUri, 'projectUri', 4096);
+        const workspaceId = requireString(input?.workspaceId, 'workspaceId', 64);
+        const machine = this.router.store.get(requireString(input?.machineId, 'machineId', 40));
+        if (!machine) throw new Error('no such machine');
+        const remote = this.router.remoteFor(machine);
+        this.router.clearFailure(machine.id);
+        await remote.start();
+        // Every remote desk's shells start in that machine's home folder, so a shared desk binds there.
+        await remote.request('station_bind', { stationId, projectUri, projectDir: remote.remoteHome || '/', workspaceId });
+        this.router.store.setDesk(stationId, machine.id);
+    }
+
+    async setMachineAutostart(input: { machineId: string; on: boolean }): Promise<{ ok: boolean; on: boolean; message: string }> {
+        if (!this.router) throw new Error('machines are not available here');
+        if (typeof input?.on !== 'boolean') throw new Error('on must be true or false');
+        const machine = this.router.store.get(requireString(input?.machineId, 'machineId', 40));
+        if (!machine) throw new Error('no such machine');
+        return setAutostart(machine, input.on, runtimeHash(this.router.runtimeDir), this.router.sshEnvironment);
     }
 
     async getWorkspace(workspaceId: string): Promise<SessionWorkspace> {

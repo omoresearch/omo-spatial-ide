@@ -3,7 +3,7 @@ import { AgentTaskDrawer } from './agent-task-drawer';
 import { AgentGlyph } from './agent-glyphs';
 import { Icon } from './icons';
 import type { GitReviewSnapshot } from '../common/git-review-protocol';
-import type { SessionTab } from '../common/runtime-protocol';
+import type { MachineDesksInfo, SessionTab } from '../common/runtime-protocol';
 import { terminalLinks } from '../common/terminal-links';
 import { dshWebUrl } from './dsh-web'; // w2:agents
 import { AGENT_LABELS, PASTE_LIMIT_BYTES, RuntimeConsoleController, RuntimeConsoleState, TAB_NAME_MAX, WORKSPACE_NAME_MAX, launcherOptions, launchersLastFirst, readLastTabKind } from './runtime-console-controller';
@@ -182,7 +182,9 @@ function MachinePanel(props: { state: RuntimeConsoleState; controller?: RuntimeC
     const shown = state.machineTest;
     const testing = !!shown?.testing;
     const result = shown?.result;
+    React.useEffect(() => { void controller?.loadMachineDesks(); }, [controller]); // follow-you: check every machine when the panel opens
     return <section className="omo-machine" data-testid="runtime-machine" role="region" aria-label="Where this desk runs">
+        <div className="omo-machine-wide"><YourMachines state={state} controller={controller} locked={locked} /></div>
         <span className="omo-machine-label">Runs on</span>
         <div className="omo-machine-row">
             <select className="omo-machine-field" data-testid="runtime-machine-select" aria-label="Machine for this desk" value={state.deskMachine ?? ''} disabled={locked}
@@ -208,6 +210,63 @@ function MachinePanel(props: { state: RuntimeConsoleState; controller?: RuntimeC
                 <small>tmux{result.tmux ? ` (${result.tmux.replace(/^tmux /, '')})` : ''} ✓ · Python {result.python} ✓{result.agents?.length ? ` · Agents: ${result.agents.join(', ')}` : ''}</small></span>
                 : <span>{result.message}</span>}</p>}
         <p className="omo-machine-note">Uses your own SSH: the key comes from ssh-agent (on a Mac, the Keychain). Omo never asks for or stores a password or key. The other machine needs tmux, Python 3.11+ and bash.</p>
+    </section>;
+}
+
+/** follow-you: how long ago, in plain words. */
+function ago(ms: number): string {
+    const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+    return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 172800 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`;
+}
+
+const MACHINE_STATE: Record<MachineDesksInfo['state'], string> = { awake: 'awake', asleep: 'asleep', offline: 'offline', error: 'needs a fix' };
+
+/**
+ * follow-you desks: "Your machines". This computer first (its desks are the local ones), then every saved machine with
+ * its state (awake / asleep, from a live check), its desk helper version, the desks it shares with every Omo window,
+ * and the opt-in autostart. "Use here" points this desk at a shared desk; nothing starts on its own.
+ */
+export function YourMachines(props: { state: RuntimeConsoleState; controller?: RuntimeConsoleController; locked: boolean }): React.ReactElement {
+    const { state, controller, locked } = props;
+    const list = state.machineDesks;
+    const mine = state.workspace;
+    return <section className="omo-machines" data-testid="your-machines" role="region" aria-label="Your machines">
+        <div className="omo-machines-head"><span className="omo-machine-label">Your machines</span>
+            <button type="button" className="omo-machine-btn" data-testid="your-machines-refresh" disabled={!!state.machineDesksLoading}
+                onClick={() => void controller?.loadMachineDesks()}>{state.machineDesksLoading ? 'Checking…' : 'Check again'}</button></div>
+        <ul className="omo-machines-list">
+            <li className="omo-machines-item" data-testid="your-machine-local" data-state="awake">
+                <div className="omo-machines-row"><i className="omo-machines-dot is-awake" aria-hidden="true" /><b>This computer</b>
+                    <small>{state.deskMachine ? 'not used by this desk' : `this desk runs here${mine ? ` · ${mine.tabs.filter(t => t.state === 'running').length} running` : ''}`}</small></div>
+            </li>
+            {(list ?? []).map(m => <li key={m.machineId} className="omo-machines-item" data-testid={`your-machine-${m.machineId}`} data-state={m.state}>
+                <div className="omo-machines-row"><i className={`omo-machines-dot is-${m.state}`} aria-hidden="true" /><b>{m.label}</b>
+                    <small data-testid="your-machine-state">{MACHINE_STATE[m.state]}{m.state === 'awake' ? ` · ${(m.ms / 1000).toFixed(1)} s` : m.lastSeen ? ` · last seen ${ago(m.lastSeen)}` : ''}
+                        {m.helper ? ` · desk helper up ${Math.round((m.upSeconds ?? 0) / 60)} min` : ''}{state.deskMachine === m.machineId ? ' · this desk runs here' : ''}</small></div>
+                {m.state !== 'awake' && <p className="omo-machines-msg" data-testid="your-machine-message">{m.message}</p>}
+                {m.state === 'awake' && !m.versionOk && <p className="omo-machines-msg is-bad" data-testid="your-machine-version">
+                    {m.label} runs desks for another Omo version. Opening a desk there updates it when no other Omo window uses it; otherwise update Omo on that computer first.</p>}
+                {m.desks.length > 0 && <ul className="omo-machines-desks">{m.desks.map(d => {
+                    const running = d.tabs.filter(t => t.state === 'running').length, busy = d.tabs.filter(t => t.busy).length;
+                    const here = state.deskMachine === m.machineId && mine?.id === d.workspaceId;
+                    return <li key={d.workspaceId} data-testid={`shared-desk-${d.workspaceId}`}>
+                        <span><b>{d.name || 'Desk'}</b><small>{running} running{busy ? ` · ${busy} busy` : ''} · {d.tabs.map(t => t.name).slice(0, 3).join(', ')}</small></span>
+                        {here ? <em>on this desk</em> : <button type="button" className="omo-machine-btn" data-testid="shared-desk-use" disabled={locked || m.state !== 'awake'}
+                            onClick={() => void controller?.useSharedDesk(m.machineId, d.workspaceId)}>Use here</button>}
+                    </li>;
+                })}</ul>}
+                {m.state === 'awake' && !!m.oldDesks && <p className="omo-machines-msg" data-testid="your-machine-old-desks">
+                    {m.oldDesks} desk folder(s) on {m.label} come from an Omo version before shared desks. Their shells may still run there in their own tmux; open them with that version, or end them on {m.label} with: tmux -L omo-desk-&lt;id&gt; kill-server (the id is the folder name after data-).</p>}
+                {m.state === 'awake' && m.desks.length === 0 && <p className="omo-machines-msg">No desks there yet. Pick {m.label} above to start one.</p>}
+                {(m.state === 'awake' || m.autostart) && <label className="omo-machines-auto" title="Opt-in. Uses launchd on a Mac and a systemd user service on Linux. Never asks for an admin password.">
+                    <input type="checkbox" data-testid="your-machine-autostart" checked={m.autostart} disabled={m.state !== 'awake'}
+                        onChange={e => void controller?.setMachineAutostart(m.machineId, e.target.checked)} />
+                    Keep desks ready after a restart of {m.label}</label>}
+                {state.machineNote?.machineId === m.machineId && <p className={`omo-machines-msg ${state.machineNote.ok ? '' : 'is-bad'}`} role="status" data-testid="your-machine-note">{state.machineNote.message}</p>}
+            </li>)}
+        </ul>
+        {list && list.length === 0 && <p className="omo-machine-note">No other machines yet. Add one below (any computer you reach over SSH or Tailscale).</p>}
+        <p className="omo-machine-note">A desk keeps running on the machine that runs it. When that machine sleeps or its lid closes, its desks pause, and it shows as asleep here. Desks on an always-on machine keep running while this computer sleeps.</p>
     </section>;
 }
 
