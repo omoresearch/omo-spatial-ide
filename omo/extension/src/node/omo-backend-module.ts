@@ -6,6 +6,8 @@ import { OMO_RUNTIME_PATH, OmoRuntimeService } from '../common/runtime-protocol'
 import { OmoRuntimeServiceImpl } from './omo-runtime-service';
 import * as path from 'node:path';
 import { discoverRuntime } from './runtime-discovery';
+import { RoomsPersistStore } from './rooms-persist-store'; // rooms-persist
+import { OMO_ROOMS_PERSIST_PATH } from '../common/rooms-persist-protocol'; // rooms-persist
 import { RuntimeHost } from './runtime-host';
 import { DeskMachineStore, DeskRouter } from './remote-desk';
 import { OMO_WEB_PATH } from '../common/web-runtime-protocol';
@@ -49,6 +51,7 @@ const OmoTaskWorkspaceBackend = Symbol('OmoTaskWorkspaceBackend');
 const OmoStandaloneSecurity = Symbol('OmoStandaloneSecurity');
 const OmoRemoteRoomTokens = Symbol('OmoRemoteRoomTokens'); // w2:mp-client
 const OmoVoiceSettingsStore = Symbol('OmoVoiceSettingsStore'); // w2:voice
+const OmoRoomsPersistStore = Symbol('OmoRoomsPersistStore'); // rooms-persist
 const OmoAgentSignals = Symbol('OmoAgentSignals'); // w2:agents
 const OmoPages = Symbol('OmoPages'); // promise-agent
 
@@ -151,6 +154,12 @@ export default new ContainerModule(bind => {
     bind(ConnectionHandler).toDynamicValue(ctx => {
         const pages = ctx.container.get<OmoPagesStore>(OmoPages);
         return new RpcConnectionHandler<object>(OMO_PAGES_PATH, () => ({ save: (i: never) => pages.save(i), publishState: (s: never) => pages.publishState(s), list: () => pages.list() }));
+    }).inSingletonScope();
+    // rooms-persist: the room list, layouts and desk pointers in <data dir>/omo-rooms.json (atomic writes, .bak, corrupt fallback).
+    bind(OmoRoomsPersistStore).toDynamicValue(() => new RoomsPersistStore(() => discoverRuntime(process.env).dataDir, Date.now, m => console.warn(`[omo] ${m}`))).inSingletonScope();
+    bind(ConnectionHandler).toDynamicValue(ctx => {
+        const store = ctx.container.get<RoomsPersistStore>(OmoRoomsPersistStore);
+        return new RpcConnectionHandler<object>(OMO_ROOMS_PERSIST_PATH, () => ({ load: () => store.load(), save: (c: never) => store.save(c) }));
     }).inSingletonScope();
     bind(StyleKitAssets).toSelf().inSingletonScope(); // sky:merge — /omo-kits static assets
     bind(BackendApplicationContribution).toService(StyleKitAssets);

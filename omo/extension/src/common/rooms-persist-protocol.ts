@@ -1,0 +1,124 @@
+/**
+ * rooms-persist (Kaviru's go "1 yes", 22 Dec 2026): the room list, room layouts and per-room desk/agent pointers
+ * are kept in a normal app data file on disk, not only in the window's browser storage.
+ *
+ * The app keeps reading and writing window storage exactly as before (many modules read it synchronously). The
+ * frontend mirrors every write of a tracked key to the backend, which saves one versioned JSON file with crash-safe
+ * writes (temp file + fsync + rename, previous good copy kept as `.bak`). On start the frontend fills any tracked key
+ * missing from window storage from the file, so a wiped/new window profile gets its rooms back, and keys that only
+ * exist in window storage (an upgrade from an older build) are written to the file (migration, nothing lost).
+ *
+ * Pure logic only (no Node or Theia imports): unit-tested in extension/test/rooms-persist.test.cjs.
+ */
+export const OMO_ROOMS_PERSIST_PATH = '/services/omo-rooms-persist';
+export const OmoRoomsPersistService = Symbol('OmoRoomsPersistService');
+export const ROOMS_FILE = 'omo-rooms.json';
+export const ROOMS_FORMAT = 'omo-rooms';
+/** Current file format. Older versions are migrated by `parseRoomsFile`; newer ones are left untouched (read-only). */
+export const ROOMS_VERSION = 1;
+/** Limits that keep one bad value from filling the disk. */
+export const ROOMS_MAX_VALUE_BYTES = 4 * 1024 * 1024;
+export const ROOMS_MAX_FILE_BYTES = 32 * 1024 * 1024;
+export const ROOMS_MAX_KEY_LENGTH = 8192;
+
+/**
+ * Window-storage keys that hold rooms and their layouts, and what each room's desks are attached to.
+ * Device preferences (look, quality, names, voice) and typed drafts are NOT persisted here.
+ */
+export const TRACKED_PREFIXES: readonly string[] = [
+    'omo.rooms.v1',              // the rooms list (every project room this device visited)
+    'omo.world.v2:',             // a room's world/layout (per project)
+    'omo.room.v1:',              // the older v1 room (per project, migrated into v2 on use)
+    'omo.runtime.v1:',           // desk -> tmux workspace/tab pointer (so desks re-attach to running work)
+    'omo.station-setup.v1:',     // per-desk setup
+    'omo.station-recipes.v1:',   // per-desk recipes
+    'omo.station-locks.v1:',     // per-desk locks
+    'omo.station-links.v1:',     // desk links
+    'omo.agent-task-run.v1:',    // running agent task (loop) pointers
+    'omo.agent-task-handoff.v1:',
+    'omo.webwall.v1:',           // a room's web wall
+    'omo.pins.v1:',              // pins in a room
+    'omo.return.v1:',            // where you were standing in a room
+    'omo.home.last'              // the last project opened
+];
+
+export function tracksKey(key: unknown): key is string {
+    return typeof key === 'string' && key.length > 0 && key.length <= ROOMS_MAX_KEY_LENGTH
+        && TRACKED_PREFIXES.some(p => p.endsWith(':') ? key.startsWith(p) && key.length > p.length : key === p);
+}
+
+export interface RoomsFileV1 { format: typeof ROOMS_FORMAT; version: 1; savedAt: number; entries: Record<string, string> }
+export type RoomsFile = RoomsFileV1;
+
+/** How the backend loaded the file (shown to tests and logs; never contains values). */
+export type RoomsLoadState = 'new' | 'ok' | 'migrated' | 'recovered-backup' | 'corrupt-reset' | 'newer-read-only' | 'unavailable';
+
+export interface RoomsSnapshot { state: RoomsLoadState; version: number; file?: string; entries: Record<string, string>; readOnly: boolean }
+export interface RoomsChange { set?: Record<string, string>; remove?: string[] }
+export interface RoomsSaveResult { ok: boolean; state: RoomsLoadState; count: number; error?: string }
+
+export interface OmoRoomsPersistService {
+    load(): Promise<RoomsSnapshot>;
+    save(change: RoomsChange): Promise<RoomsSaveResult>;
+}
+
+export function emptyRoomsFile(now = 0): RoomsFile { return { format: ROOMS_FORMAT, version: ROOMS_VERSION, savedAt: now, entries: {} }; }
+
+function byteLength(s: string): number { let n = 0; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 ? 2 : (c >= 0xd800 && c < 0xdc00) ? (i++, 4) : 3; } return n; }
+
+/** Keep only tracked keys with string values within the limits. */
+export function cleanEntries(raw: unknown): Record<string, string> {
+    const out: Record<string, string> = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+        if (tracksKey(k) && typeof v === 'string' && byteLength(v) <= ROOMS_MAX_VALUE_BYTES) out[k] = v;
+    }
+    return out;
+}
+
+export type ParseResult =
+    | { ok: true; file: RoomsFile; migratedFrom?: number }
+    | { ok: false; reason: 'corrupt' | 'newer'; version?: number };
+
+/**
+ * Validate and migrate a parsed file to the current version.
+ * - version 0 (a bare `{ key: value }` object, the pre-format shape) migrates to v1;
+ * - version 1 is current;
+ * - a newer version is reported as `newer` so the caller keeps it untouched (a downgrade must not wipe it).
+ */
+export function parseRoomsFile(raw: unknown): ParseResult {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, reason: 'corrupt' };
+    const r = raw as Partial<RoomsFile> & Record<string, unknown>;
+    if (r.format === undefined && r.version === undefined) {
+        const entries = cleanEntries(r);
+        return Object.keys(entries).length || !Object.keys(r).length ? { ok: true, file: { ...emptyRoomsFile(), entries }, migratedFrom: 0 } : { ok: false, reason: 'corrupt' };
+    }
+    if (r.format !== ROOMS_FORMAT || typeof r.version !== 'number' || !Number.isInteger(r.version) || r.version < 1) return { ok: false, reason: 'corrupt' };
+    if (r.version > ROOMS_VERSION) return { ok: false, reason: 'newer', version: r.version };
+    if (!r.entries || typeof r.entries !== 'object' || Array.isArray(r.entries)) return { ok: false, reason: 'corrupt' };
+    return { ok: true, file: { format: ROOMS_FORMAT, version: ROOMS_VERSION, savedAt: typeof r.savedAt === 'number' ? r.savedAt : 0, entries: cleanEntries(r.entries) } };
+}
+
+/** Apply one change set; untracked keys and oversized values are ignored. Returns the keys that changed. */
+export function applyRoomsChange(entries: Record<string, string>, change: RoomsChange): number {
+    let changed = 0;
+    for (const [k, v] of Object.entries(change?.set ?? {})) {
+        if (tracksKey(k) && typeof v === 'string' && byteLength(v) <= ROOMS_MAX_VALUE_BYTES && entries[k] !== v) { entries[k] = v; changed++; }
+    }
+    for (const k of Array.isArray(change?.remove) ? change.remove : []) {
+        if (tracksKey(k) && Object.prototype.hasOwnProperty.call(entries, k)) { delete entries[k]; changed++; }
+    }
+    return changed;
+}
+
+/**
+ * Start-up merge between window storage and the file.
+ * Window storage wins for keys it has (it is the live copy this window wrote last); the file fills every tracked key
+ * window storage lacks (wiped profile, new window). Keys only in window storage go to the file (migration).
+ */
+export function mergeOnStart(local: Record<string, string>, disk: Record<string, string>): { restore: Record<string, string>; upload: Record<string, string> } {
+    const restore: Record<string, string> = {}, upload: Record<string, string> = {};
+    for (const [k, v] of Object.entries(disk)) if (tracksKey(k) && !Object.prototype.hasOwnProperty.call(local, k)) restore[k] = v;
+    for (const [k, v] of Object.entries(local)) if (tracksKey(k) && disk[k] !== v) upload[k] = v;
+    return { restore, upload };
+}
