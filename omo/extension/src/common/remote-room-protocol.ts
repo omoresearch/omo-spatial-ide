@@ -10,6 +10,15 @@ import type { PlayerPose } from './player-state';
 import type { ChatMessage, ChatSay, PresenceColour, RoomSnapshot, VoiceSignal, VoiceSignalEnvelope, VoiceStatus } from './presence-protocol';
 import type { AgentStatusSummary, RemoteRoomMember, RoomInviteRole, RoomRole } from './room-wire-protocol';
 import type { WorldOp, WorldSpec } from './world-model';
+import type { DeskStateWord } from './desk-watch'; // presence v1
+import type { DeskShareInfo } from './room-wire-protocol'; // presence v1
+
+/** presence v1 — one of MY shared desks: its state word and who watches it right now. */
+export interface MyDeskShare { desk: string; state: DeskStateWord; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number }
+/** presence v1 — a desk I am watching (read-only screen copy). `ended` = the watch stopped and why. */
+export interface WatchedDesk { member: string; memberName: string; desk: string; cols: number; rows: number; lines: string[]; frames: number; lastAt: number; ended?: 'unshared' | 'removed' | 'left' | 'role' }
+/** presence v1 — everything the UI needs about desk watching. `shares` lists OTHER members' shared desks (state word only). */
+export interface DeskWatchView { seq: number; shares: Array<DeskShareInfo & { memberName: string }>; mine: MyDeskShare[]; watching: WatchedDesk[] }
 
 export const OMO_REMOTE_ROOM_PATH = '/services/omo-remote-room';
 export const OmoRemoteRoomService = Symbol('OmoRemoteRoomService');
@@ -97,4 +106,15 @@ export interface OmoRemoteRoomService {
     world(): Promise<WorldSpec | undefined>;
     refreshWorld(): Promise<WorldSpec>;
     applyWorldOps(baseRevision: number, ops: WorldOp[]): Promise<RemoteWorldResult>;
+    // --- presence v1: read-only desk watching. No method here types into, pastes into or resizes anyone's desk. ---
+    /** Share one of my desks read-only (on), update its state word, or stop (off). */
+    shareDesk(desk: string, on: boolean, state?: DeskStateWord): Promise<DeskWatchView>;
+    /** Start or stop watching another member's shared desk. */
+    watchDesk(member: string, desk: string, on: boolean): Promise<DeskWatchView>;
+    /** Sharer only: remove one watcher from one desk. */
+    removeDeskWatcher(desk: string, member: string): Promise<DeskWatchView>;
+    /** Sharer only: the desk's current screen; sent only while someone watches. Returns frames sent. */
+    pushDeskScreen(desk: string, screen: { lines: string[]; cols: number; rows: number }): Promise<number>;
+    /** The desk-watching view; with waitMs, waits (≤ 2 s) for a change after afterSeq. */
+    desks(afterSeq?: number, waitMs?: number): Promise<DeskWatchView>;
 }

@@ -14,7 +14,7 @@ const IDE_INVITE_PATH = '/omo-room/join/';
 const IDE_PROTO = 1;
 /** Hub close codes -> IDE ROOM_CLOSE codes (4001 auth, 4002 replaced, 4004 removed, 4005 protocol, 4008 rate, 4009 restart). */
 const CLOSE_MAP = { 1000: 1000, 1008: 4005, 1009: 4005, 4001: 4001, 4003: 4005, 4009: 4002, 4029: 4008, 4030: 4008, 4040: 4004, 1001: 4009 };
-const ERROR_CODE = { conflict: 'conflict', forbidden: 'forbidden', rate: 'rate', invalid: 'invalid-ops', 'bad-request': 'bad-frame', secret: 'forbidden', 'voice-off': 'forbidden' };
+const ERROR_CODE = { conflict: 'conflict', forbidden: 'forbidden', rate: 'rate', invalid: 'invalid-ops', 'bad-request': 'bad-frame', secret: 'forbidden', 'voice-off': 'forbidden', 'not-shared': 'not-found' }; // presence v1: not-shared
 /** IDE agent activity <-> hub desk state. */
 const TO_STATE = { working: 'working', background: 'working', idle: 'idle', sleeping: 'idle', interrupted: 'needs-input', exited: 'done' };
 const TO_ACTIVITY = { working: 'working', waiting: 'idle', 'needs-input': 'interrupted', idle: 'idle', done: 'exited', error: 'exited', offline: 'exited' };
@@ -73,6 +73,7 @@ function serveIdeSocket(ws, ctx) {
                     for (const [id, stations] of Object.entries(m.agents || {})) agents.set(id, fromStations(stations));
                     phase = 'joined';
                     raw({ t: 'room', rid: 'join', roomId: m.room.id, roomName: m.room.name, selfId, members: [...presence.values()].map(ideMember), world: m.world });
+                    raw({ t: 'desk-shares', shares: Array.isArray(m.deskShares) ? m.deskShares : [] }); // presence v1
                     return;
                 }
                 case 'presence-join': case 'presence-update': presence.set(m.member.id, ideMember(m.member)); pushPresence(); return;
@@ -86,11 +87,17 @@ function serveIdeSocket(ws, ctx) {
                 case 'signal': raw({ t: 'signal', envelope: { from: m.from, fromSession: m.fromSession, kind: m.kind, data: m.data } }); return;
                 case 'agent-status': { const list = fromStations(m.stations); agents.set(m.member, list); raw({ t: 'agents', memberId: m.member, agents: list }); return; }
                 case 'world': raw({ t: 'world', world: m.world }); return;
+                // presence v1 — read-only desk watching (same frames, `type` -> `t`)
+                case 'desk-shares': raw({ t: 'desk-shares', shares: m.shares }); return;
+                case 'desk-watchers': raw({ t: 'desk-watchers', desk: m.desk, watchers: m.watchers }); return;
+                case 'desk-watch-ended': raw({ t: 'desk-watch-ended', member: m.member, desk: m.desk, reason: m.reason }); return;
+                case 'desk-frame': raw({ t: 'desk-frame', member: m.member, desk: m.desk, cols: m.cols, rows: m.rows, full: m.full, seq: m.seq, lines: m.lines }); return;
                 case 'reply': {
                     const kind = pending.get(m.id); pending.delete(m.id);
                     if (kind === 'world-get') raw({ t: 'world', rid: m.id, world: m.world });
                     else if (kind === 'world-ops') raw({ t: 'world-ack', rid: m.id, revision: m.revision });
                     else if (kind === 'invite-create') raw({ t: 'invite', rid: m.id, link: ideInviteLink(origin, roomId, m.token), expiresAt: m.invite.expiresAt, role: m.invite.role, ...(m.code ? { code: m.code } : {}) }); // promise:share: + room code
+                    else if (kind === 'desk') raw({ t: 'desk-ack', rid: m.id }); // presence v1
                     else if (kind && kind.startsWith('member-role:')) { const [, member, role] = kind.split(':'); raw({ t: 'role-ack', rid: m.id, member, role }); }
                     return;
                 }
@@ -197,6 +204,11 @@ function serveIdeSocket(ws, ctx) {
                 if (rid && typeof f.member === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(f.member) && INVITE_ROLES.includes(f.role)) pending.set(rid, `member-role:${f.member}:${f.role}`);
                 return toHub({ type: 'member-role', id: rid, member: f.member, role: f.role });
             }
+            // presence v1 — read-only desk watching. There is deliberately no frame that types into a desk.
+            case 'desk-share': if (rid) pending.set(rid, 'desk'); return toHub({ type: 'desk-share', id: rid, desk: f.desk, on: f.on === true, state: f.state });
+            case 'desk-watch': if (rid) pending.set(rid, 'desk'); return toHub({ type: 'desk-watch', id: rid, member: f.member, desk: f.desk, on: f.on === true });
+            case 'desk-kick': if (rid) pending.set(rid, 'desk'); return toHub({ type: 'desk-kick', id: rid, member: f.member, desk: f.desk });
+            case 'desk-frame': return toHub({ type: 'desk-frame', desk: f.desk, cols: f.cols, rows: f.rows, full: f.full === true, seq: f.seq, lines: f.lines });
             case 'leave': return closeIde(1000, 'left');
             default: return; // unknown types are ignored (forward compatibility)
         }

@@ -10,6 +10,7 @@ const { issueInvite } = require('./store.cjs');
 const { PROTOCOL_VERSION, LIMITS, MIN_ROLE, parseClient } = require('./protocol.cjs');
 const { Buckets } = require('./rate.cjs');
 const { RoomCodeTable } = require('../vendor/room-code.cjs'); // promise:share: short room codes for invites
+const DW = require('../vendor/desk-watch.cjs'); // presence v1: read-only desk watching
 
 const CLOSE = Object.freeze({ normal: 1000, policy: 1008, tooBig: 1009, auth: 4001, forbidden: 4003, replaced: 4009, rate: 4029, full: 4030, removed: 4040, shutdown: 1001 });
 
@@ -38,7 +39,8 @@ class Hub {
             world: new Buckets({ capacity: 10, perSecond: 1 }),
             admin: new Buckets({ capacity: 20, perSecond: 0.2 }),
             agent: new Buckets({ capacity: 10, perSecond: 2 }),
-            misc: new Buckets({ capacity: 30, perSecond: 10 })
+            misc: new Buckets({ capacity: 30, perSecond: 10 }),
+            deskFrame: new Buckets({ capacity: 40, perSecond: 25 }) // presence v1: 10 fps x a few chunks; extra frames drop quietly
         };
     }
 
@@ -47,7 +49,8 @@ class Hub {
         let r = this.rooms.get(roomId);
         if (r) return r;
         if (!this.data.exists(roomId)) return null;
-        r = { rec: this.data.read(roomId), conns: new Map(), chat: [], agents: new Map(), saveTimer: null };
+        // presence v1: shares = memberId -> Map<desk, { state, kicked: Set<memberId> }> (memory only; gone when the sharer leaves)
+        r = { rec: this.data.read(roomId), conns: new Map(), chat: [], agents: new Map(), saveTimer: null, shares: new Map() };
         this.rooms.set(roomId, r);
         return r;
     }
@@ -134,6 +137,7 @@ class Hub {
             members: Object.values(r.rec.members).map(m => this.publicMember(r, m)),
             chat: r.chat.slice(-LIMITS.chatBacklog),
             agents,
+            deskShares: this.shareList(r), // presence v1: who shares which desk + a state word. Never screen text.
             limits: { maxFrameBytes: LIMITS.maxFrameBytes, chatTextMax: P.CHAT_TEXT_MAX, voiceSignalMax: P.VOICE_SIGNAL_MAX_CHARS }
         };
     }
@@ -165,6 +169,8 @@ class Hub {
         if (r.conns.get(member.id) !== conn) return;
         r.conns.delete(member.id);
         r.agents.delete(member.id);
+        this.dropShares(r, member.id, 'left'); // presence v1: a sharer who leaves stops sharing at once
+        this.stopWatching(r, conn);            // presence v1: a watcher who leaves drops off every sharer's list
         member.lastSeenAt = Date.now(); this.saveSoon(r);
         this.broadcast(r, { type: 'presence-leave', id: member.id });
         // Rooms stay loaded (<= 64 KiB world each) so an in-flight join never writes to a stale copy.
@@ -240,6 +246,62 @@ class Hub {
                 this.broadcast(r, { type: 'agent-status', member: member.id, stations: m.stations });
                 return;
             }
+            // ---- presence v1: read-only desk watching (no message carries keys, paste or resize from a watcher) ----
+            case 'desk-share': {
+                if (this.limited(conn, 'misc', m.id)) return;
+                let mine = r.shares.get(member.id);
+                if (m.on) {
+                    if (!mine) r.shares.set(member.id, mine = new Map());
+                    const had = mine.get(m.desk);
+                    if (!had && mine.size >= DW.DESK_SHARES_MAX) { this.fail(conn, m.id, `Share at most ${DW.DESK_SHARES_MAX} desks at once.`, { code: 'forbidden' }); return; }
+                    mine.set(m.desk, { state: m.state, kicked: had ? had.kicked : new Set() });
+                    if (!had) this.data.audit({ event: 'desk-shared', room: r.rec.id, member: member.id, desk: m.desk });
+                } else if (mine?.has(m.desk)) {
+                    mine.delete(m.desk); if (!mine.size) r.shares.delete(member.id);
+                    this.endWatches(r, member.id, m.desk, 'unshared');
+                    this.data.audit({ event: 'desk-unshared', room: r.rec.id, member: member.id, desk: m.desk });
+                }
+                this.reply(conn, m.id, {});
+                this.broadcast(r, { type: 'desk-shares', shares: this.shareList(r) });
+                if (m.on) this.sendWatchers(r, member.id, m.desk);
+                return;
+            }
+            case 'desk-watch': {
+                if (this.limited(conn, 'misc', m.id)) return;
+                const key = `${m.member}:${m.desk}`;
+                if (m.on) {
+                    if (m.member === member.id) { this.fail(conn, m.id, 'That is your own desk.', { code: 'bad-request' }); return; }
+                    const share = r.shares.get(m.member)?.get(m.desk);
+                    if (!share || !r.conns.has(m.member)) { this.fail(conn, m.id, 'That desk is not shared right now.', { code: 'not-shared' }); return; }
+                    if (share.kicked.has(member.id)) { this.fail(conn, m.id, 'The owner of that desk stopped you watching it. Ask them to share it again.', { code: 'forbidden' }); return; }
+                    conn.watching ||= new Set(); conn.watching.add(key);
+                } else conn.watching?.delete(key);
+                this.reply(conn, m.id, {});
+                this.sendWatchers(r, m.member, m.desk);
+                return;
+            }
+            case 'desk-kick': {
+                if (this.limited(conn, 'misc', m.id)) return;
+                const share = r.shares.get(member.id)?.get(m.desk);
+                if (!share) { this.fail(conn, m.id, 'You are not sharing that desk.', { code: 'not-shared' }); return; }
+                share.kicked.add(m.member);
+                const c = r.conns.get(m.member), key = `${member.id}:${m.desk}`;
+                if (c?.watching?.delete(key)) this.send(c, { type: 'desk-watch-ended', member: member.id, desk: m.desk, reason: 'removed' });
+                this.data.audit({ event: 'desk-watcher-removed', room: r.rec.id, member: member.id, desk: m.desk, watcher: m.member });
+                this.reply(conn, m.id, {});
+                this.sendWatchers(r, member.id, m.desk);
+                return;
+            }
+            case 'desk-frame': {
+                if (!r.shares.get(member.id)?.has(m.desk)) { this.fail(conn, m.id, 'Share this desk first.', { code: 'not-shared' }); return; }
+                if (!this.rate.deskFrame.take(`${r.rec.id}:${member.id}`)) return; // dropped quietly: the next frame carries the screen
+                // Defence in depth: the sharer's IDE already hid key-looking spans; hide them again here.
+                const lines = m.lines.map(([i, t]) => [i, DW.redactDeskLine(t)]);
+                const key = `${member.id}:${m.desk}`;
+                const text = JSON.stringify({ type: 'desk-frame', member: member.id, desk: m.desk, cols: m.cols, rows: m.rows, full: m.full, seq: m.seq, lines });
+                for (const c of r.conns.values()) if (c !== conn && c.watching?.has(key) && c.ws.readyState === 1) c.ws.send(text);
+                return;
+            }
             case 'world-get': this.reply(conn, m.id, { world: r.rec.world }); return;
             case 'world-ops': {
                 if (this.limited(conn, 'world', m.id)) return;
@@ -302,7 +364,7 @@ class Hub {
                 if (c) {
                     c.member = target;
                     if (!U.atLeast(m.role, 'member') && c.voice) { this.broadcast(r, { type: 'signal', from: target.id, fromSession: c.voice.session, kind: 'bye', data: '' }, target.id); c.voice = null; }
-                    if (!U.atLeast(m.role, 'member')) r.agents.delete(target.id);
+                    if (!U.atLeast(m.role, 'member')) { r.agents.delete(target.id); this.dropShares(r, target.id, 'role'); } // presence v1: a viewer cannot share
                     this.send(c, { type: 'self', self: { id: target.id, name: target.name, role: target.role, colour: c.colour } });
                     this.broadcast(r, { type: 'presence-update', member: this.presenceOf(c) });
                 }
@@ -324,6 +386,35 @@ class Hub {
             }
             default: this.fail(conn, m.id, 'Unknown message type.');
         }
+    }
+    // ---------- presence v1: desk watching ----------
+    shareList(r) {
+        const out = [];
+        for (const [mid, desks] of r.shares) if (r.conns.has(mid)) for (const [desk, s] of desks) out.push({ member: mid, desk, state: s.state });
+        return out;
+    }
+    /** Tell watchers of one desk that it ended, and forget their watch. */
+    endWatches(r, memberId, desk, reason) {
+        const key = `${memberId}:${desk}`;
+        for (const c of r.conns.values()) if (c.watching?.delete(key)) this.send(c, { type: 'desk-watch-ended', member: memberId, desk, reason });
+    }
+    dropShares(r, memberId, reason) {
+        const desks = r.shares.get(memberId); if (!desks) return;
+        r.shares.delete(memberId);
+        for (const desk of desks.keys()) this.endWatches(r, memberId, desk, reason);
+        this.broadcast(r, { type: 'desk-shares', shares: this.shareList(r) }, memberId);
+    }
+    stopWatching(r, conn) {
+        if (!conn.watching?.size) return;
+        const keys = [...conn.watching]; conn.watching.clear();
+        for (const k of keys) { const i = k.indexOf(':'); this.sendWatchers(r, k.slice(0, i), k.slice(i + 1)); }
+    }
+    /** The sharer always knows who is watching each desk. */
+    sendWatchers(r, memberId, desk) {
+        const owner = r.conns.get(memberId); if (!owner) return;
+        const key = `${memberId}:${desk}`;
+        const watchers = [...r.conns.values()].filter(c => c.watching?.has(key)).map(c => ({ id: c.member.id, name: c.member.name }));
+        this.send(owner, { type: 'desk-watchers', desk, watchers });
     }
     chatMessage(conn, say) {
         const msg = { id: crypto.randomBytes(8).toString('hex'), from: conn.member.id, fromName: conn.member.name, colour: conn.colour, at: Date.now(), kind: say.kind };

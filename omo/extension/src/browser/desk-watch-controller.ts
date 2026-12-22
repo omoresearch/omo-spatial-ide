@@ -1,0 +1,124 @@
+/**
+ * presence v1 — read-only desk watching, browser side.
+ *
+ * Sharer: the owner of a desk turns "Share read-only" on for ONE desk at a time (off by default). While
+ * someone watches it, this controller hands the desk's current screen (what its own monitor shows) to the
+ * IDE backend at most DESK_FRAME_FPS times a second; the backend sends only changed lines, with
+ * key-looking spans hidden. The owner sees who watches, can remove one watcher, and Stop ends it at once.
+ *
+ * Watcher: picks a shared desk from the room list and sees a read-only copy. There is no input path:
+ * nothing here (or in the backend, or on the server) can type, paste or resize into someone else's desk.
+ *
+ * Everyone else in the room sees only "<name> shares <desk> · working|idle|offline". Never screen text.
+ */
+import type { DeskStateWord } from '../common/desk-watch';
+import { DESK_FRAME_FPS } from '../common/desk-watch';
+import type { DeskWatchView, OmoRemoteRoomService } from '../common/remote-room-protocol';
+import type { RoomRole } from '../common/room-wire-protocol';
+import type { RuntimeConsoleState } from './runtime-console-controller';
+
+export interface DeskWatchHost {
+    /** Joined to a remote room right now? (Desk watching exists only in remote rooms.) */
+    joined(): boolean;
+    role(): RoomRole | undefined;
+    /** My desks in this world (id + display name). */
+    myDesks(): Array<{ id: string; name: string }>;
+    deskState(id: string): RuntimeConsoleState;
+    onChange(): void;
+}
+
+const EMPTY: DeskWatchView = { seq: -1, shares: [], mine: [], watching: [] };
+
+/** The closed word others see for one of my desks. Never a tab name or a command. */
+export function deskWord(state: RuntimeConsoleState): DeskStateWord {
+    if (state.phase !== 'live') return 'offline';
+    const tab = state.workspace?.tabs.find(t => t.id === state.activeTabId);
+    return tab?.busy ? 'working' : 'idle';
+}
+
+export class DeskWatchController {
+    private view: DeskWatchView = EMPTY;
+    private error = '';
+    private running = false;
+    private disposed = false;
+    private pushTimer?: ReturnType<typeof setInterval>;
+    private sentSeq = new Map<string, string>();
+    private sentWord = new Map<string, DeskStateWord>();
+    /** The desk I am looking at in the watch window ("member:desk"). */
+    open?: string;
+
+    constructor(private readonly service: OmoRemoteRoomService, private readonly host: DeskWatchHost) {}
+
+    get state(): { view: DeskWatchView; error: string; open?: string } { return { view: this.view, error: this.error, open: this.open }; }
+
+    /** Call when the room connection changes; starts/stops the long poll and the screen pump. */
+    sync(): void {
+        if (this.disposed) return;
+        if (this.host.joined()) { if (!this.running) { this.running = true; void this.loop(); } this.startPump(); }
+        else { this.running = false; this.stopPump(); if (this.view !== EMPTY) { this.view = EMPTY; this.open = undefined; this.sentSeq.clear(); this.sentWord.clear(); this.host.onChange(); } }
+    }
+
+    private async loop(): Promise<void> {
+        let seq = this.view.seq;
+        while (this.running && !this.disposed) {
+            try {
+                const next = await this.service.desks(seq, 1500);
+                if (!this.running || this.disposed) return;
+                if (next.seq !== seq) { seq = next.seq; this.view = next; this.host.onChange(); }
+            } catch { await new Promise(r => setTimeout(r, 1000)); }
+        }
+    }
+
+    private startPump(): void {
+        if (this.pushTimer) return;
+        this.pushTimer = setInterval(() => this.pump(), Math.round(1000 / DESK_FRAME_FPS));
+    }
+    private stopPump(): void { if (this.pushTimer) clearInterval(this.pushTimer); this.pushTimer = undefined; }
+
+    /** Sharer pump: only desks I share AND someone watches; only when the screen changed. State words follow the desk. */
+    private pump(): void {
+        for (const share of this.view.mine) {
+            const st = this.host.deskState(share.desk);
+            const word = deskWord(st);
+            if (word !== share.state && this.sentWord.get(share.desk) !== word) { this.sentWord.set(share.desk, word); void this.service.shareDesk(share.desk, true, word).catch(() => this.sentWord.delete(share.desk)); }
+            if (!share.watchers.length || st.phase !== 'live') continue;
+            const last = this.sentSeq.get(share.desk);
+            const watchersKey = share.watchers.map(w => w.id).join(',');
+            const mark = `${st.sequence}|${watchersKey}`; // a new watcher forces one push; the backend's differ then sends the full screen
+            if (last === mark) continue;
+            this.sentSeq.set(share.desk, mark);
+            void this.service.pushDeskScreen(share.desk, { lines: st.lines, cols: st.cols ?? 80, rows: st.rows ?? (st.lines.length || 22) }).catch(() => this.sentSeq.delete(share.desk));
+        }
+    }
+
+    // ---- sharer actions ----
+    async share(desk: string, on: boolean): Promise<void> {
+        await this.run(async () => {
+            this.view = await this.service.shareDesk(desk, on, deskWord(this.host.deskState(desk)));
+            this.sentSeq.delete(desk); this.sentWord.delete(desk);
+        });
+    }
+    /** One click: stop sharing every desk now. */
+    async stopAll(): Promise<void> {
+        await this.run(async () => { for (const m of [...this.view.mine]) this.view = await this.service.shareDesk(m.desk, false); });
+    }
+    async removeWatcher(desk: string, member: string): Promise<void> {
+        await this.run(async () => { this.view = await this.service.removeDeskWatcher(desk, member); });
+    }
+
+    // ---- watcher actions ----
+    async watch(member: string, desk: string): Promise<void> {
+        await this.run(async () => { this.view = await this.service.watchDesk(member, desk, true); this.open = `${member}:${desk}`; });
+    }
+    async unwatch(member: string, desk: string): Promise<void> {
+        if (this.open === `${member}:${desk}`) this.open = undefined;
+        await this.run(async () => { this.view = await this.service.watchDesk(member, desk, false); });
+    }
+
+    private async run(fn: () => Promise<void>): Promise<void> {
+        try { await fn(); this.error = ''; } catch (error) { this.error = String((error as Error).message ?? error); }
+        this.host.onChange();
+    }
+
+    dispose(): void { this.disposed = true; this.running = false; this.stopPump(); }
+}

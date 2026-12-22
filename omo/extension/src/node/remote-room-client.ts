@@ -21,6 +21,10 @@ import {
 import type { WorldOp, WorldSpec } from '../common/world-model';
 import { applyWorldOps, readWorld } from '../common/world-model';
 import type { RemoteRoomTokenStore } from './remote-room-token-store';
+import type { DeskStateWord } from '../common/desk-watch'; // presence v1
+import { DeskFrameDiffer, DeskScreen, isDeskId } from '../common/desk-watch'; // presence v1
+import type { DeskShareInfo } from '../common/room-wire-protocol'; // presence v1
+import type { DeskWatchView, MyDeskShare, WatchedDesk } from '../common/remote-room-protocol'; // presence v1
 
 /** Minimal WebSocket surface (WHATWG). Node 22's global WebSocket satisfies it; tests can inject one. */
 export interface RoomSocket {
@@ -89,6 +93,12 @@ export class RemoteRoomClient {
     private colour?: PresenceColour;
     private agents: AgentStatusSummary[] = [];
     private disposed = false;
+    // ---- presence v1: read-only desk watching (memory only; the server forgets it all when we leave) ----
+    private deskShares: DeskShareInfo[] = [];
+    private mine = new Map<string, { state: DeskStateWord; differ: DeskFrameDiffer; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number }>();
+    private watched = new Map<string, { member: string; desk: string; screen: DeskScreen; frames: number; lastAt: number; ended?: WatchedDesk['ended'] }>();
+    private deskSeq = 0;
+    private deskWaiters: Array<() => void> = [];
     /** Identity of this connection for membership claims in the shared token store. */
     private readonly claimId = Symbol('remote-room-connection');
     private readonly now: () => number;
@@ -169,6 +179,7 @@ export class RemoteRoomClient {
         this.target = undefined; this.phase = 'idle'; this.error = ''; this.attempt = 0; this.retryAt = undefined;
         this.members = []; this.worldSpec = undefined; this.selfId = undefined; this.role = undefined; this.roomName = '';
         this.voice = null; this.signals = []; this.chat = [];
+        this.clearDesks(); // presence v1
         this.options.store.release(this.claimId);
     }
 
@@ -179,6 +190,7 @@ export class RemoteRoomClient {
         const ws = this.ws; this.epoch++; this.teardown('Disconnected.');
         try { ws?.close(ROOM_CLOSE.normal, 'client closed'); } catch { /* ignore */ }
         this.target = undefined; this.phase = 'idle';
+        this.clearDesks(); // presence v1
         this.options.store.release(this.claimId);
     }
 
@@ -293,6 +305,79 @@ export class RemoteRoomClient {
         }
     }
 
+    // ------------------------------------------------------------------ public: presence v1 desk watching
+    /** Share one of MY desks read-only (on), update its state word (on again), or stop (off). Member and above. */
+    async shareDesk(desk: string, on: boolean, state: DeskStateWord = 'idle'): Promise<DeskWatchView> {
+        if (!isDeskId(desk)) throw new Error('That desk id is not valid.');
+        this.requireJoined('Join a room before sharing a desk.');
+        if (on && this.role === 'viewer') throw new Error('Your role in this room is “viewer”: you can watch shared desks, but only members can share one. Ask the room owner.');
+        const reply = await this.request({ t: 'desk-share', rid: this.rid(), desk, on, state });
+        if (reply.t !== 'desk-ack') throw new Error('The room server did not confirm.');
+        if (on) { const had = this.mine.get(desk); if (had) had.state = state; else this.mine.set(desk, { state, differ: new DeskFrameDiffer(desk), watchers: [], sentFrames: 0, sentBytes: 0 }); }
+        else this.mine.delete(desk);
+        this.bumpDesks();
+        return this.deskView();
+    }
+    /** Start or stop watching another member's shared desk. Viewer and above. */
+    async watchDesk(member: string, desk: string, on: boolean): Promise<DeskWatchView> {
+        this.requireJoined('Join a room before watching a desk.');
+        const key = `${member}:${desk}`;
+        if (!on) {
+            this.watched.delete(key); this.bumpDesks();
+            await this.request({ t: 'desk-watch', rid: this.rid(), member, desk, on: false }).catch(() => undefined);
+            return this.deskView();
+        }
+        const reply = await this.request({ t: 'desk-watch', rid: this.rid(), member, desk, on: true });
+        if (reply.t !== 'desk-ack') throw new Error('The room server did not confirm.');
+        this.watched.set(key, { member, desk, screen: new DeskScreen(), frames: 0, lastAt: 0 });
+        this.bumpDesks();
+        return this.deskView();
+    }
+    /** The sharer removes one watcher from one desk (they cannot watch it again until it is re-shared). */
+    async removeDeskWatcher(desk: string, member: string): Promise<DeskWatchView> {
+        this.requireJoined('Join a room first.');
+        const reply = await this.request({ t: 'desk-kick', rid: this.rid(), desk, member });
+        if (reply.t !== 'desk-ack') throw new Error('The room server did not confirm.');
+        return this.deskView();
+    }
+    /**
+     * The sharer's IDE hands over the desk's CURRENT screen (what its own monitor shows). Nothing is sent
+     * unless the desk is shared AND someone watches it; only changed lines leave, key-looking spans hidden.
+     */
+    pushDeskScreen(desk: string, screen: { lines: string[]; cols: number; rows: number }): number {
+        const mine = this.mine.get(desk);
+        if (!mine || !mine.watchers.length || this.phase !== 'joined' || !Array.isArray(screen?.lines)) return 0;
+        let sent = 0;
+        for (const body of mine.differ.next({ lines: screen.lines.slice(0, 200).map(l => String(l ?? '')), cols: Number(screen.cols) || 80, rows: Number(screen.rows) || screen.lines.length })) {
+            const frame: RoomClientFrame = { t: 'desk-frame', ...body };
+            if (this.send(frame)) { sent++; mine.sentFrames++; mine.sentBytes += JSON.stringify(frame).length; }
+        }
+        return sent;
+    }
+    deskView(): DeskWatchView {
+        const name = (id: string): string => this.members.find(m => m.id === id)?.name ?? 'Someone';
+        const mine: MyDeskShare[] = [...this.mine].map(([desk, m]) => ({ desk, state: m.state, watchers: m.watchers.map(w => ({ ...w })), sentFrames: m.sentFrames, sentBytes: m.sentBytes }));
+        const watching: WatchedDesk[] = [...this.watched.values()].map(w => ({ member: w.member, memberName: name(w.member), desk: w.desk, cols: w.screen.cols, rows: w.screen.rows, lines: [...w.screen.lines], frames: w.frames, lastAt: w.lastAt, ...(w.ended ? { ended: w.ended } : {}) }));
+        return { seq: this.deskSeq, shares: this.deskShares.filter(s => s.member !== this.selfId).map(s => ({ ...s, memberName: name(s.member) })), mine, watching };
+    }
+    /** Long poll: resolves as soon as anything about desk watching changed after `afterSeq`, or after waitMs (≤ 2 s). */
+    waitDesks(afterSeq: number, waitMs: number): Promise<DeskWatchView> {
+        if (this.deskSeq > afterSeq || !(waitMs > 0)) return Promise.resolve(this.deskView());
+        return new Promise(resolve => {
+            let fired = false;
+            const fire = (): void => { if (fired) return; fired = true; this.cancel(timer); resolve(this.deskView()); };
+            const timer = this.schedule(fire, Math.min(2000, waitMs));
+            this.deskWaiters.push(fire);
+        });
+    }
+    private bumpDesks(): void { this.deskSeq++; const w = this.deskWaiters; this.deskWaiters = []; for (const f of w) f(); }
+    private clearDesks(): void { this.deskShares = []; this.mine.clear(); this.watched.clear(); this.bumpDesks(); }
+    /** After a reconnect the server has forgotten our shares and watches: ask again (no new consent needed, same session). */
+    private replayDesks(): void {
+        for (const [desk, m] of this.mine) { m.differ.reset(); m.watchers = []; void this.request({ t: 'desk-share', rid: this.rid(), desk, on: true, state: m.state }).catch(() => { this.mine.delete(desk); this.bumpDesks(); }); }
+        for (const [key, w] of this.watched) { if (w.ended) continue; void this.request({ t: 'desk-watch', rid: this.rid(), member: w.member, desk: w.desk, on: true }).catch(() => { const e = this.watched.get(key); if (e) { e.ended = 'unshared'; this.bumpDesks(); } }); }
+    }
+
     // ------------------------------------------------------------------ internals
     private cleanJoin(join: RemoteJoinRequest): RemoteJoinRequest {
         const out: RemoteJoinRequest = { name: roomDisplayName(join?.name) };
@@ -400,6 +485,7 @@ export class RemoteRoomClient {
                     if (this.voice) this.send({ t: 'voice-status', status: this.voice });
                     this.startPing(epoch);
                     done();
+                    if (reconnected) this.replayDesks(); // presence v1
                     return;
                 }
                 if (frame.t === 'error' && (frame.rid === 'hello' || frame.rid === 'join' || frame.fatal)) {
@@ -499,6 +585,20 @@ export class RemoteRoomClient {
             }
             case 'chat': if (frame.message.from !== this.selfId) { this.chat.push(frame.message); if (this.chat.length > CHAT_INBOX_MAX) this.chat.splice(0, this.chat.length - CHAT_INBOX_MAX); } break;
             case 'signal': if (this.voice) { if (this.signals.length >= VOICE_INBOX_MAX) this.signals.shift(); this.signals.push(frame.envelope); } break;
+            // presence v1 — read-only desk watching
+            case 'desk-shares': this.deskShares = frame.shares; this.bumpDesks(); break;
+            case 'desk-watchers': {
+                const mine = this.mine.get(frame.desk); if (!mine) break;
+                const before = new Set(mine.watchers.map(w => w.id));
+                mine.watchers = frame.watchers;
+                if (frame.watchers.some(w => !before.has(w.id))) mine.differ.reset(); // a new watcher needs the full screen
+                this.bumpDesks(); break;
+            }
+            case 'desk-frame': {
+                const w = this.watched.get(`${frame.member}:${frame.desk}`); if (!w || w.ended) break;
+                w.screen.apply(frame); w.frames++; w.lastAt = this.now(); this.bumpDesks(); break;
+            }
+            case 'desk-watch-ended': { const w = this.watched.get(`${frame.member}:${frame.desk}`); if (w) { w.ended = frame.reason; this.bumpDesks(); } break; }
             case 'error': if (!rid) { this.error = frame.message; this.log(`remote room error ${frame.code}: ${frame.message}`); } break;
             default: break;
         }
@@ -541,6 +641,12 @@ export function remoteRoomConnection(store: RemoteRoomTokenStore, options: Omit<
         world: async () => client.world(),
         refreshWorld: () => client.refreshWorld(),
         applyWorldOps: (base, ops) => client.applyWorldOps(base, ops),
+        // presence v1 — read-only desk watching
+        shareDesk: (desk, on, state) => client.shareDesk(desk, on, state),
+        watchDesk: (member, desk, on) => client.watchDesk(member, desk, on),
+        removeDeskWatcher: (desk, member) => client.removeDeskWatcher(desk, member),
+        pushDeskScreen: async (desk, screen) => client.pushDeskScreen(desk, screen),
+        desks: (afterSeq, waitMs) => client.waitDesks(afterSeq ?? -1, waitMs ?? 0),
         dispose: () => client.dispose()
     };
 }
