@@ -4,9 +4,10 @@
 # Secrets (owner key, invites) live only in 0600 files under $R and the Mac scratch dir; all removed at the end.
 set -u
 DIR=${DIR:-pc2mac}; MODE=${MODE:-mac}; PORT=${PORT:-8795}; SPORT=${SPORT:-8796}
-OMO=$(cd "$(dirname "$0")/.." && pwd); R=${R:-/home/harry/.hermes/cache/scratch/dwm-$DIR}; OUT=${OUT:-$R}
-export PATH=/data/ide-runs/tools/node-v24.22.3-linux-x64/bin:$PATH
-MAC=intelmac; MS='~/omo-dwm'; MNODE='ELECTRON_RUN_AS_NODE=1 /tmp/omo-dwm-app/mnt/Omo\ Spatial\ IDE.app/Contents/MacOS/Omo\ Spatial\ IDE'
+OMO=$(cd "$(dirname "$0")/.." && pwd); R=${R:-${TMPDIR:-/tmp}/omo-dwm-$DIR}; OUT=${OUT:-$R}
+[ -n "${NODE_DIR:-}" ] && export PATH=$NODE_DIR:$PATH   # optional: a Node 22+ bin dir
+# Mac side: MAC=<ssh alias> and MAC_DMG=<path of an Omo .dmg on the Mac> (its app's own Node runs the script).
+MAC=${MAC:-intelmac}; MAC_DMG=${MAC_DMG:-'~/omo-r2/look4-x64.dmg'}; MS='~/omo-dwm'; MNODE='ELECTRON_RUN_AS_NODE=1 /tmp/omo-dwm-app/mnt/Omo\ Spatial\ IDE.app/Contents/MacOS/Omo\ Spatial\ IDE'
 rm -rf "$R"; mkdir -m 700 -p "$R" "$OUT"
 cleanup() {
   [ -f "$R/server.pid" ] && kill "$(cat $R/server.pid)" 2>/dev/null
@@ -25,7 +26,7 @@ if [ "$MODE" = mac ]; then
   tailscale serve --bg --https=$SPORT http://127.0.0.1:$PORT >/dev/null 2>&1 || { echo "tailscale serve failed"; exit 3; }
   REMOTE=https://$(tailscale status --json | python3 -c 'import sys,json;print(json.load(sys.stdin)["Self"]["DNSName"].rstrip("."))'):$SPORT
   # Mac kit: the IDE's compiled backend libs + runtime + this script; Node = the packaged app's own (ELECTRON_RUN_AS_NODE).
-  ssh $MAC "rm -rf $MS /tmp/omo-dwm-app; mkdir -m 700 -p $MS/extension /tmp/omo-dwm-app/mnt && hdiutil attach -nobrowse -readonly -mountpoint /tmp/omo-dwm-app/mnt ~/omo-r2/look4-x64.dmg >/dev/null" || exit 4
+  ssh $MAC "rm -rf $MS /tmp/omo-dwm-app; mkdir -m 700 -p $MS/extension /tmp/omo-dwm-app/mnt && hdiutil attach -nobrowse -readonly -mountpoint /tmp/omo-dwm-app/mnt $MAC_DMG >/dev/null" || exit 4
   tar -C $OMO -czf - extension/lib/node extension/lib/common runtime scripts/desk-watch-measure.cjs | ssh $MAC "tar -C $MS -xzf -"
   ssh $MAC "curl -s -m 5 $REMOTE/healthz"; echo " <- Mac reaches the room server over Tailscale"
 fi

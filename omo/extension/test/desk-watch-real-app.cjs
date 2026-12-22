@@ -9,7 +9,7 @@
  *  B's window has no input element and B's keys never reach A's shell (proved with a marker file that must NOT
  *  appear). A types a fixture key -> B sees "[hidden by Omo]". A removes Kaviru -> B's window says so.
  *  A promotes B to member, re-shares; B watches again; A presses "Stop sharing all desks" -> B's window ends.
- * Results + screenshots -> $OMO_DW_OUT (default /home/harry/.hermes/cache/scratch/dw-real) — not into the tree.
+ * Results + screenshots -> $OMO_DW_OUT (default: <tmp>/omo-desk-watch-real) — never into the tree.
  * Usage: node extension/test/desk-watch-real-app.cjs   (ports: OMO_DW_PORTS, default 3550,3551,3552)
  */
 'use strict';
@@ -24,7 +24,7 @@ const ROOT = path.resolve(__dirname, '../..');
 const OUT = process.env.OMO_DW_OUT || path.join(process.env.TMPDIR || os.tmpdir(), 'omo-desk-watch-real');
 const CANVAS = 'canvas[data-testid="omo-world-canvas"]';
 const [SRV_PORT, PORT_A, PORT_B] = (process.env.OMO_DW_PORTS || '3550,3551,3552').split(',').map(Number);
-const TMUX = process.env.OMO_SPATIAL_TMUX || '/home/harry/.local/share/omo/bin/tmux';
+const TMUX = process.env.OMO_SPATIAL_TMUX || path.join(os.homedir(), '.local/share/omo/bin/tmux');
 const CHROME = process.env.CHROME_PATH || '/opt/google/chrome/chrome';
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const TMP = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'omo-dw-'));
