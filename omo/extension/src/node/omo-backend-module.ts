@@ -7,7 +7,7 @@ import { OmoRuntimeServiceImpl } from './omo-runtime-service';
 import * as path from 'node:path';
 import { discoverRuntime } from './runtime-discovery';
 import { RuntimeHost } from './runtime-host';
-import { DeskMachineStore, DeskRouter } from './remote-desk';
+import { DeskMachineStore, DeskRouter, SHARED_DESKS } from './remote-desk';
 import { OMO_WEB_PATH } from '../common/web-runtime-protocol';
 import { WebRuntimeService } from './web-runtime-service';
 import { webConnection } from './web-connection';
@@ -77,7 +77,9 @@ export default new ContainerModule(bind => {
     // ssh-desks: saved machines (no secrets) next to the runtime data; remote hosts start on first use.
     bind(OmoDeskRouter).toDynamicValue(ctx => {
         const host = ctx.container.get<RuntimeHost>(OmoRuntimeHost);
-        return new DeskRouter(host, new DeskMachineStore(path.join(host.locations.dataDir, 'machines.json')), path.dirname(host.locations.hostScript), process.env);
+        // follow-you: desks on a machine are shared by every Omo window ('shared'); tests pin their own share.
+        const share = /^[a-z0-9]{1,24}$/.test(process.env.OMO_SPATIAL_DESK_SHARE || '') ? process.env.OMO_SPATIAL_DESK_SHARE : SHARED_DESKS;
+        return new DeskRouter(host, new DeskMachineStore(path.join(host.locations.dataDir, 'machines.json')), path.dirname(host.locations.hostScript), process.env, 15000, undefined, undefined, share);
     }).inSingletonScope();
     bind(OmoManagedWeb).toDynamicValue(() => new WebRuntimeService()).inSingletonScope();
     bind(OmoRoomPresence).toDynamicValue(() => new RoomPresence()).inSingletonScope();

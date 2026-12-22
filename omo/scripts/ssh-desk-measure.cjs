@@ -32,7 +32,7 @@ async function pollUntil(service, viewId, pred, ms) {
     const ide = `m${process.pid}`;
     const local = new RuntimeHost({ dataDir: path.join(scratch, 'data'), tmuxSocket: `omo-sshm-${process.pid}`, hostScript: path.join(RUNTIME, 'omo_spatial_host.py') }, process.env);
     const store = new remote.DeskMachineStore(path.join(scratch, 'machines.json'));
-    const router = new remote.DeskRouter(local, store, RUNTIME, process.env, 15000, undefined, ide);
+    const router = new remote.DeskRouter(local, store, RUNTIME, process.env, 15000, undefined, ide, process.env.OMO_MEASURE_SHARE || ide); // follow-you: own share unless asked
     const service = new OmoRuntimeServiceImpl(local, router);
     const out = { from: `${os.hostname()} (${process.platform} ${process.arch})`, target };
     let code = 1;

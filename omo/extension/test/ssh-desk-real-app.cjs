@@ -49,6 +49,17 @@ const panelOpen = async p => {
         await p.waitForFunction(label => (document.querySelector('[data-testid="runtime-status"]')?.textContent || '').includes(`on ${label}`), { timeout: 60000 }, LIVE ? 'Intel Mac' : 'Fixture box');
         out.switchToLiveMs = Date.now() - t1;
         ok('the desk re-opens on that machine (status line names it)', true, await p.$eval('[data-testid="runtime-status"]', e => e.textContent));
+        // follow-you: Your machines lists the machine as awake, with this desk on it, through its desk helper.
+        await panelOpen(p);
+        const t2 = Date.now();
+        await p.waitForSelector('[data-testid="your-machines"] li[data-state="awake"]:not([data-testid="your-machine-local"]) [data-testid^="shared-desk-"]', { timeout: 30000 });
+        out.yourMachinesMs = Date.now() - t2;
+        const ym = await p.$eval('[data-testid="your-machines"]', e => e.innerText);
+        out.yourMachines = ym.replace(/\/(home|Users)\/[^\s]+/g, '<path>');
+        ok('Your machines shows the machine awake with its desk helper and this desk on it', /awake/.test(ym) && /desk helper up/.test(ym) && /on this desk/.test(ym), ym);
+        ok('the opt-in autostart is offered and off by default', await p.$eval('[data-testid="your-machine-autostart"]', e => e.checked === false && !e.disabled));
+        await shotIfLive(p, 'your-machines');
+        await p.click('[data-testid="runtime-machine-toggle"]');
         // Type on the physical monitor: output comes from the other machine.
         await clickStation(p, 'terminal');
         await p.waitForSelector('[data-testid="in-world-terminal-output"][data-ready="true"]', { timeout: 30000 });
