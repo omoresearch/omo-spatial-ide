@@ -181,7 +181,7 @@ export class WorldStore {
         const raw = this.read(this.key);
         if (raw) {
             const parsed = parseWorld(raw);
-            if (parsed.ok) { this.current = parsed.world; this.rebase(); this.emit('load'); return parsed.world; }
+            if (parsed.ok) { this.current = parsed.world; this.restoreUndo(); this.rebase(); this.emit('load'); return parsed.world; }
             // Keep the unreadable copy; never silently overwrite the user's data.
             this.write(`${this.key}:unreadable`, raw);
             this.loadError = `The saved world could not be read (${parsed.error}) A copy was kept; the room was rebuilt from its v1 settings.`;
@@ -248,7 +248,7 @@ export class WorldStore {
         if (!this.write(this.key, JSON.stringify(result.world))) { const error = 'The world could not be saved. Check browser storage.'; this.fail(error); return { ok: false, error }; }
         this.current = result.world; this.pending = undefined; this.previewWorld = undefined;
         this.push(this.undoStack, { label: pending.summary, before, after: result.world, ops: pending.ops });
-        this.redoStack = [];
+        this.redoStack = []; this.saveUndo();
         this.lastError = '';
         this.emit('apply');
         return result;
@@ -270,7 +270,7 @@ export class WorldStore {
         const result = applyWorldOps(this.world, inverse);
         if (!result.ok) return this.fail(`Could not undo “${entry.label}”: ${result.error}`);
         if (!this.write(this.key, JSON.stringify(result.world))) return this.fail('The world could not be saved. Check browser storage.');
-        this.undoStack.pop(); this.redoStack.push(entry);
+        this.undoStack.pop(); this.redoStack.push(entry); this.saveUndo();
         this.current = result.world; this.lastError = '';
         this.emit('undo');
         return result;
@@ -284,7 +284,7 @@ export class WorldStore {
         const result = applyWorldOps(this.world, entry.ops);
         if (!result.ok) return this.fail(`Could not redo “${entry.label}”: ${result.error}`);
         if (!this.write(this.key, JSON.stringify(result.world))) return this.fail('The world could not be saved. Check browser storage.');
-        this.redoStack.pop(); this.push(this.undoStack, { ...entry, before: this.world, after: result.world });
+        this.redoStack.pop(); this.push(this.undoStack, { ...entry, before: this.world, after: result.world }); this.saveUndo();
         this.current = result.world; this.lastError = '';
         this.emit('redo');
         return result;
@@ -316,6 +316,29 @@ export class WorldStore {
         if (!this.current) return;
         const change: WorldStoreChange = { reason, world: this.current, preview: this.preview, proposal: this.pending, error };
         for (const listener of [...this.listeners]) { try { listener(change); } catch { /* a listener never breaks the store */ } }
+    }
+    /**
+     * look7: going to another room reloads the page, so the undo history was gone when you came back, while every plan
+     * promised "one Undo puts it all back". The newest steps are kept beside the world (window storage, not the rooms
+     * file) and used only when the saved world is still exactly the one the last step made.
+     */
+    private get undoKey(): string { return `omo.undo.v1:${this.options.projectUri}`; }
+    private saveUndo(): void {
+        if (this.remoteOn) return;
+        for (let keep = 8; keep >= 1; keep = Math.floor(keep / 2)) {
+            const text = JSON.stringify(this.undoStack.slice(-keep));
+            if (text.length < 400_000 && this.write(this.undoKey, text)) return;
+        }
+        this.write(this.undoKey, '[]');
+    }
+    private restoreUndo(): void {
+        if (this.remoteOn || this.undoStack.length || !this.current) return;
+        try {
+            const list = JSON.parse(this.read(this.undoKey) ?? '[]') as HistoryEntry[];
+            const last = Array.isArray(list) ? list[list.length - 1] : undefined;
+            if (!last || !list.every(e => typeof e?.label === 'string' && Array.isArray(e.ops) && !!e.before?.entities && !!e.after?.entities) || !sameWorld(last.after, this.current)) return;
+            this.undoStack = list;
+        } catch { /* no history */ }
     }
     private read(key: string): string | null { try { return this.options.storage?.getItem(key) ?? null; } catch { return null; } }
     private write(key: string, value: string): boolean { try { if (!this.options.storage) return false; this.options.storage.setItem(key, value); return true; } catch { return false; } }

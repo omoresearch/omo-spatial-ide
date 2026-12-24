@@ -1,6 +1,6 @@
 /* w2:admin — the in-world World admin console. Values come from design-tokens.css. */
 .omo-admin-panel {
-    position: absolute; z-index: 30; top: var(--omo-wb-top, var(--omo-sp-4)); /* look7: below the top bar */ right: var(--omo-sp-4); bottom: 52px;
+    position: absolute; z-index: 30; top: var(--omo-sp-4); right: var(--omo-sp-4); bottom: 52px;
     width: min(440px, calc(100% - 2 * var(--omo-sp-4))); display: flex; flex-direction: column; gap: var(--omo-sp-2);
     padding: var(--omo-sp-3); background: var(--omo-glass-strong); backdrop-filter: var(--omo-glass-blur);
     border: 1px solid var(--omo-line-2); border-radius: var(--omo-r-lg); box-shadow: var(--omo-shadow-3);
@@ -98,3 +98,6 @@
 .omo-arrange-reasons ul { margin: 2px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }
 .omo-arrange-reasons b { color: var(--omo-text); font-weight: 600; }
 .omo-arrange-by { color: var(--omo-text-3); font-size: var(--omo-fs-2xs); text-transform: uppercase; letter-spacing: .04em; }
+
+/* look7: immersive, the top bar lies over the stage; the panel header (title, Clear, close) was under it. */
+.omo-root[data-immersive="true"] .omo-admin-panel { top: calc(var(--omo-w-bar-h, 44px) + 2 * var(--omo-w-gap, 8px) + 8px); }

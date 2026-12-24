@@ -281,7 +281,7 @@ export class AdminController {
                 const s = this.host.store();
                 const label = s?.undoLabel;
                 const r = s?.undo ? s.undo() : { ok: false as const, error: 'Undo is not available here. Use Ctrl+Z in build mode.' };
-                const explanation = r.ok ? `Undid “${label ?? 'the last change'}”. Everything is back where it was.` : `Nothing to undo: ${r.error}`;
+                const explanation = r.ok ? `Undid “${label ?? 'the last change'}”. Everything is back where it was.` : /^Nothing to undo/.test(r.error) ? 'There is nothing to undo in this room.' : r.error;
                 this.patchEntry(id, { plan: { ...plan, explanation }, status: 'answered' });
                 if (r.ok) this.host.message?.(explanation);
                 return;

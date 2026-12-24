@@ -68,3 +68,20 @@ test('overview beacon: only a room that needs you, never a stale sign', () => {
     assert.equal(wantsBeacon({ state: 'needs-you', grey: false }), true); assert.equal(wantsBeacon({ state: 'needs-you', grey: true }), false);
     for (const state of ['blocked', 'done-check', 'working', 'quiet']) assert.equal(wantsBeacon({ state, grey: false }), false); assert.equal(wantsBeacon(undefined), false);
 });
+test('floors: a thing goes on the floor that was named, without resizing it', () => {
+    let w = kitWorld(); w = applyWorldOps(w, planWithRules(w, 'add a room called Library').ops).world; w = applyWorldOps(w, planWithRules(w, 'make a meeting room').ops).world;
+    for (const [q, name] of [['add 2 desks to the library', 'Library'], ['add a plant to the meeting room', 'Meeting room'], ['put a tv in the meeting room', 'Meeting room']]) {
+        const r = planWithRules(w, q), n = applyWorldOps(w, r.ops); assert.ok(n.ok, q); assert.ok(r.ops.every(o => o.op === 'add'), `${q}: ${r.steps.join('; ')}`);
+        const room = n.world.entities.find(e => e.kind === 'room' && e.label === name);
+        for (const o of r.ops) assert.ok(Math.abs(o.entity.transform.x - room.transform.x) <= room.width / 2 && Math.abs(o.entity.transform.z - room.transform.z) <= room.depth / 2, `${q}: outside ${name}`);
+    }
+    const plain = planWithRules(w, 'add a desk'); assert.ok(Math.abs(plain.ops[0].entity.transform.x) < 30, 'an unnamed desk stays in the room you are in'); assert.doesNotMatch(plain.explanation, /is full/);
+});
+test('undo survives a room change (page reload), and never applies to a world changed elsewhere', () => {
+    const { WorldStore } = lib('browser/world-store.js'), map = new Map(), storage = { getItem: k => map.get(k) ?? null, setItem: (k, v) => void map.set(k, String(v)), removeItem: k => void map.delete(k) };
+    const open = () => { const s = new WorldStore({ projectUri: 'file:///p', storage }); s.load(); return s; };
+    const a = open(), before = a.world.entities.length, r = planWithRules(a.world, 'add a plant'); a.propose({ source: 'admin', summary: r.summary, ops: r.ops }); assert.ok(a.apply().ok);
+    const b = open(); assert.equal(b.canUndo, true); assert.ok(b.undo().ok); assert.equal(b.world.entities.length, before); assert.equal(open().canUndo, false);
+    const c = open(); c.propose({ source: 'admin', summary: 'x', ops: planWithRules(c.world, 'add a lamp').ops }); c.apply();
+    const key = [...map.keys()].find(k => k.startsWith('omo.world.v2:')), other = JSON.parse(map.get(key)); other.name = 'Changed elsewhere'; map.set(key, JSON.stringify(other)); assert.equal(open().canUndo, false);
+});

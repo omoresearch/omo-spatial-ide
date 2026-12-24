@@ -272,7 +272,10 @@ const within = (a: Rect, b: Rect, inset: number): boolean => a.x - a.hx >= b.x -
 function fits(world: WorldSpec, cand: WorldEntity, t: Transform, ignore: ReadonlySet<string>): boolean {
     const r = rectOf(cand, t);
     const W = world.shell.width / 2, D = world.shell.depth / 2;
-    if (Math.abs(r.x) + r.hx > W - 0.1 || Math.abs(r.z) + r.hz > D - 0.1) return false;
+    // look7: HQ floors stand far off the ground, so the ground's edge says nothing about them. Every spot on a floor was
+    // refused: "add a plant to the studio" planned 47 resizes and put the plant outside.
+    const onFloor = cand.kind !== 'room' && world.entities.some(o => o.kind === 'room' && o.floor === true && within(r, rectOf(o), WALL_INSET));
+    if (!onFloor && (Math.abs(r.x) + r.hx > W - 0.1 || Math.abs(r.z) + r.hz > D - 0.1)) return false;
     // Keep the spawn walkway (front centre) free of floor furniture.
     if (!isWallThing(cand) && !isRug(cand) && overlaps(r, { x: 0, z: D - 0.9, hx: 0.7, hz: 0.7 }, 0)) return false;
     const others = world.entities.filter(o => o.id !== cand.id && !ignore.has(o.id));
@@ -493,6 +496,7 @@ class Planner {
         let room = roomId ?? this.targetRoom ?? (e.kind === 'room' ? undefined : this.defaultRoom(e, near));
         const prefer = near ?? this.relatedPoint(e, room);
         let fellOut: string | undefined;
+        const startOps = this.ops.length;
         for (let attempt = 0; attempt < 80; attempt++) {
             const target = room ? this.draft.entities.find((x): x is RoomEntity => x.id === room && x.kind === 'room') : undefined;
             const region = target ? roomRegion(target) : worldRegion(this.draft);
@@ -502,6 +506,7 @@ class Planner {
             }
             if (target) {
                 if (this.growRoom(target, e)) continue;
+                this.rollback(startOps); // look7: resizes that did not make room are not part of the plan
                 fellOut = entityName(target);
                 room = undefined;
                 continue;
@@ -516,6 +521,7 @@ class Planner {
     defaultRoom(e: WorldEntity, near?: { x: number; z: number }): string | undefined {
         const list = rooms(this.draft);
         if (!list.length) return undefined;
+        if (!near && list.every(r => r.floor)) return undefined; // look7: floors only: an unnamed thing goes in the room you are in, not on another floor
         if (near) return this.roomAt(near)?.id;
         const recent = this.lastRefs.map(id => this.draft.entities.find(x => x.id === id)).find((x): x is RoomEntity => x?.kind === 'room');
         if (recent) return recent.id;

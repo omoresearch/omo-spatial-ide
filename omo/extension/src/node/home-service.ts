@@ -234,7 +234,7 @@ export class HomeBackend implements OmoHomeService {
             fs.rmSync(dir, { recursive: true, force: true });
             const text = String(error instanceof Error ? error.message : error);
             throw new Error(/could not read Username|Authentication failed|Permission denied|terminal prompts disabled/i.test(text)
-                ? 'Git needs a login for this repository. Clone it once in a terminal, then use Open folder.'
+                ? 'That repository was not found, or it is private. Check the address for a typing mistake. If it is private, clone it once in a terminal (Git asks you to sign in there), then use Open folder.'
                 : /not found|does not exist/i.test(text) ? 'That repository was not found. Check the address.'
                     : `Clone failed: ${text.split('\n').filter(Boolean).slice(-1)[0] ?? 'unknown error'}`);
         }
