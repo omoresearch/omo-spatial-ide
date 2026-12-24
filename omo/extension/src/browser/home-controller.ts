@@ -141,7 +141,7 @@ export class HomeController {
     /** look7: open a room from the list. A folder that was moved or deleted is said plainly, and never becomes the last project. */
     async openRoom(path: string): Promise<string | undefined> {
         if (!await this.exists(path)) return `The folder for “${path.split('/').pop() || path}” is not there any more. It was moved, renamed or deleted. Put it back, or use Open project… to pick its new place.`;
-        this.open(path); return undefined;
+        return this.openNow(path);
     }
     /** Open a folder as THE project (same window, Theia reloads onto it). */
     open(path: string): void { void this.openNow(path); }
@@ -149,16 +149,20 @@ export class HomeController {
      * look7: ask about unsaved files first. Theia changed the page address before it asked, so after Cancel the next load
      * opened the other project, and this screen stayed on "Opening…" with every button off.
      */
-    private async openNow(path: string): Promise<void> {
-        const name = path.split('/').pop() || 'project', windows = this.deps.windows;
+    private async openNow(path: string): Promise<string | undefined> {
+        const name = path.split('/').pop() || 'project', windows = this.deps.windows, uri = URI.fromFilePath(path);
+        const stop = (text: string): string => { this.busy = ''; this.error = text; this.host.update(); return text; };
         this.busy = `Opening ${name}…`; this.host.update();
-        if (windows && !await windows.isSafeToShutDown(StopReason.Reload)) {
-            this.busy = ''; this.error = `${name} is ready, but it was not opened: you have unsaved changes. Save them, then open it from Recent or Open folder.`;
-            this.host.update(); return;
-        }
-        windows?.setSafeToShutDown();
+        // Everything slow or able to fail comes first. After the "yes" nothing waits: the page reloads at once, so the
+        // unsaved-files warning is never left off in a window that stays open (review 2, R1).
+        const folder = await this.deps.files.resolve(uri).then(s => s.isDirectory, () => false);
+        if (!folder) return stop(`The folder for “${name}” is not there any more. It was moved, renamed or deleted.`);
+        if (!windows) { this.deps.workspace.open(uri, { preserveWindow: true }); return undefined; }
+        if (!await windows.isSafeToShutDown(StopReason.Reload)) return stop(`“${name}” was not opened, because you have unsaved changes. Save them, then open it again.`);
         try { session()?.removeItem(SKIP_REOPEN_KEY); local()?.setItem(LAST_PROJECT_KEY, path); } catch { /* private mode */ }
-        this.deps.workspace.open(URI.fromFilePath(path), { preserveWindow: true });
+        window.location.hash = encodeURI(uri.path.toString()); // the same address Theia's WorkspaceService sets
+        windows.setSafeToShutDown(); windows.reload();
+        return undefined;
     }
     readonly openFolder = (): void => { void (async () => {
         const start = this.info?.home ? await this.deps.files.resolve(URI.fromFilePath(this.info.home)).catch(() => undefined) : undefined;

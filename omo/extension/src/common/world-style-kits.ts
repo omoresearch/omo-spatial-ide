@@ -175,7 +175,7 @@ export const STYLE_KITS: readonly StyleKit[] = [{
     dais: { x: 6.3, z: 3.6, width: 3.2, depth: 2.4, height: 0.18 },
     // Baked EmitScreen0..2: 0.69 x 0.40 m planes at y 1.01..1.41, baked z -5.10 (world 0.9) -> desk-local z -0.1.
     deskScreen: { y: 1.21, z: -0.094, width: 0.69, height: 0.4 },
-    deskBox: { x: 1.1, back: 0.6, front: 1.15, y0: 0.02, y1: 2 }, // look7: the baked desk, chair, lamp and monitor (measured; the rug and ceiling track stay out)
+    deskBox: { x: 1.1, back: 0.6, front: 1.15, y0: -0.01, y1: 2 }, // look7: the baked desk, chair, lamp and monitor (measured; the rug and ceiling track stay out)
     // From the glTF accessor bounds (world = baked + offset). Desks themselves are IDE stations (their own footprint).
     blocks: [
         { x: 7.0, z: 4.65, hx: 1.6, hz: 1.35 },      // bar counter + stools

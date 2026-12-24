@@ -240,7 +240,7 @@ async function choosePort(settings, env = process.env, { free = portFree, leftov
     if (await free(wanted[0])) return wanted[0];
     log(`port ${wanted[0]} is busy`);
     const stopped = leftover(env, log) === true;
-    for (const end = Date.now() + (stopped ? waitMs : 0); Date.now() < end; await new Promise(r => setTimeout(r, 250))) if (await free(wanted[0])) return wanted[0];
+    for (const end = Date.now() + (stopped ? waitMs : Math.min(waitMs, 2000)); Date.now() < end; await new Promise(r => setTimeout(r, 250))) if (await free(wanted[0])) return wanted[0];
     for (const p of [...wanted.slice(1), ...Array.from({ length: FALLBACK_PORTS }, (_, i) => DEFAULT_PORT + 1 + i)]) if (await free(p)) return p;
     return anyFreePort();
 }

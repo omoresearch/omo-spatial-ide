@@ -61,7 +61,7 @@ export function VoiceCheckPanel(props: { state: RoomVoiceState; settings?: OmoVo
         if (prefs.outputId && setSink) void setSink.call(audio, prefs.outputId).catch(() => undefined);
         setRec(r => ({ ...r, phase: 'playing' }));
         audio.onended = () => setRec(r => ({ ...r, phase: 'ready' }));
-        void audio.play().catch(e => { setRec(r => ({ ...r, phase: 'ready' })); setError(`Playback failed: ${plainError(e)}`); });
+        void audio.play().catch(e => { setRec(r => ({ ...r, phase: 'ready' })); setError(/NotAllowed/.test(String((e as Error)?.name)) ? 'The sound was blocked. Press Play again.' : `Playback failed: ${plainError(e)}`); });
     };
 
     return <section className="omo-voice-check-panel" data-testid="voice-check" aria-label="Voice check">

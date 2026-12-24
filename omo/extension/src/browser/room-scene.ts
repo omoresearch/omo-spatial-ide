@@ -899,6 +899,7 @@ export class RoomScene {
     standNearDesk(id: string): void {
         const world = this.world, desk = world?.entities.find(e => e.id === id && e.kind === 'station'); if (!world || !desk || !this.walker) return;
         const at = this.walker.pose, t = desk.transform; if (floorAt(world, at)?.id === floorAt(world, t)?.id) return;
+        if (this.navigation !== 'walk') { (this.host.ownerDocument.querySelector('[data-testid="walk-mode"]') as HTMLElement | null)?.click(); if ((this.navigation as string) !== 'walk') this.setNavigation('walk'); } // as goFloor
         this.standAt({ ...at, x: t.x + Math.sin(t.rotation) * 1.3, z: t.z + Math.cos(t.rotation) * 1.3, yaw: t.rotation, pitch: -0.1 }); this.floorChanged();
     }
     standAt(pose: PlayerPose): void {

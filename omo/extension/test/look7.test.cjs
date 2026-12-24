@@ -176,3 +176,20 @@ test('rooms with a named thing, and "face the window", do what was asked', () =>
     const f = plan(w, 'make the first desk face the window'); assert.ok(!f.ops.some(o => o.op === 'add'), f.steps.join('; '));
     assert.match(plan(w, 'take me to the meeting room').explanation, /Ctrl\+K/); assert.match(plan(w, 'make it bigger').explanation, /built at one size/);
 });
+test('review 2: names, windows, counts, directions and politeness', () => {
+    let w = kitWorld(); const lamp = applyWorldOps(w, planWithRules(w, 'add a lamp').ops); w = lamp.world; const names = q => plan(w, q).ops.filter(o => o.op === 'name').map(o => o.name);
+    assert.deepEqual(names('please rename this to Backend'), ['Backend']); assert.deepEqual(names('rename this desk to Backend'), []); assert.deepEqual(names('name this lamp Bob'), []);
+    let m = applyWorldOps(w, planWithRules(w, 'make a meeting room').ops).world; assert.ok(!plan(m, 'rename this meeting room to War room').ops.some(o => o.op === 'name'));
+    assert.ok(plan(w, 'put the lamp near the window').ops.some(o => o.op === 'move'), plan(w, 'put the lamp near the window').explanation);
+    assert.match(plan(w, 'can you please make it bigger').explanation, /built at one size/);
+    assert.equal(planWithRules(w, 'make a meeting room with 3 plants').ops.filter(o => o.entity?.decor === 'plant').length, 3);
+    assert.ok(planWithRules(w, 'turn desk one to face left').ops.some(o => o.op === 'move')); assert.ok(!plan(w, 'make all the desks face the window').ops.some(o => o.op === 'add'));
+    const two = planWithRules(w, 'make a room with 2 desks for claude and codex').ops.filter(o => o.entity?.kind === 'station').map(o => o.entity.station.tabs[0].kind).sort(); assert.deepEqual(two, ['claude', 'codex']);
+    const ids = w.entities.filter(e => e.kind === 'station').map(e => e.id); for (const [i, label] of ['Код', 'Бэкенд 1', 'Тесты'].entries()) w = applyWorldOps(w, [{ op: 'rename', id: ids[i], label }, { op: 'update-station', id: ids[i], station: { name: label } }]).world;
+    assert.deepEqual(planWithRules(w, 'remove desk 1').ops.map(o => o.id), [ids[0]]); assert.deepEqual(planWithRules(w, 'remove Бэкенд 1').ops.map(o => o.id), [ids[1]]);
+});
+test('review 2 R3: a waiting agent stays in "Needs you" and keeps its first time', () => {
+    const { deskLoopCards } = lib('common/open-loops.js'); const now = 3_600_000;
+    const [c] = deskLoopCards([{ desk: 'd', deskName: 'D', tabId: 't', agent: 'Codex', status: 'waiting-approval', at: now, since: now - 1_800_000, area: 'x' }]);
+    assert.equal(c.blockedAt, (now - 1_800_000) / 1000); assert.equal(c.heartbeatAt, now / 1000);
+});

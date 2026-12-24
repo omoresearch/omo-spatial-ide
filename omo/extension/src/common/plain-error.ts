@@ -11,7 +11,7 @@ const RULES: ReadonlyArray<[RegExp, string]> = [
     [/no such workspace/i, 'this desk was closed. Click it to open it again'],
     [/runtime host (?:is not running|is stopping|exited|could not|did not start)|EPIPE|ECONNRESET/i, 'the desk service stopped. It starts again by itself; if it does not, quit Omo and open it again. Your desks keep running'],
     [/runtime host did not answer|\btimed out\b|ETIMEDOUT/i, 'it took too long to answer. Try again'],
-    [/spawn (?:\S*\/)?git ENOENT/i, 'Git is not installed. On a Mac: run “xcode-select --install” in a terminal, then try again'],
+    [/spawn (?:\S*\/)?git ENOENT/i, 'Git is not installed, or the project folder was moved. On a Mac, run “xcode-select --install” in a terminal, then try again'],
     [/spawn \S+ ENOENT/i, 'a program it needs is not installed'],
     [/project directory does not exist|ENOENT/i, 'the folder or file is not there any more. It was moved, renamed or deleted'],
     [/EACCES|EPERM|operation not permitted|permission denied/i, 'this computer did not allow it. Check the permissions of that folder'],
