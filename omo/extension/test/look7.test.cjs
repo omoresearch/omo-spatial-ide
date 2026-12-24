@@ -407,3 +407,22 @@ test('review 11: a lock with a name, and lines that only talk about a room', () 
     assert.ok(hits('clear the studio, then the desks in the meeting room'));
     assert.ok(!run('make the desk in the meeting room called Captain').some(o => o.op === 'rename' && o.id === meeting.id));
 });
+test('review 12: the saved world is copied to disk before its first overwrite after a start', async () => {
+    const { RoomsPersistStore, KEPT_WORLDS_FILE } = lib('node/rooms-persist-store.js'), dir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'omo-kept-')), k = 'omo.world.v2:file:///p';
+    const kept = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, KEPT_WORLDS_FILE), 'utf8')).worlds.map(w => w.value); } catch { return []; } };
+    try {
+        const a = new RoomsPersistStore(() => dir); await a.load(); await a.save({ set: { [k]: 'New 87' } }); assert.deepEqual(kept(), []);
+        const b = new RoomsPersistStore(() => dir); await b.load(); await b.save({ set: { [k]: 'Old 88' } }); await b.save({ set: { [k]: 'Old 89' } }); assert.deepEqual(kept(), ['New 87']);
+        await b.load(); await b.save({ remove: [k] }); assert.deepEqual(kept(), ['New 87', 'Old 89']);
+        for (let i = 0; i < 5; i++) { await b.save({ set: { [k]: `v${i}` } }); await b.load(); } await b.save({ set: { [k]: 'end' } }); assert.equal(kept().length, 3); assert.equal(kept().at(-1), 'v4');
+        assert.equal(fs.statSync(path.join(dir, KEPT_WORLDS_FILE)).mode & 0o777, 0o600); assert.deepEqual(fs.readdirSync(dir).filter(f => f.endsWith('.tmp')), []);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('review 12: keep lines add nothing, names with “and” work, a lamp is not the room Lamp', () => {
+    const grow = (w, q) => { const r = applyWorldOps(w, planWithRules(w, q).ops); assert.ok(r.ok, q); return r.world; }, w = grow(grow(kitWorld(), 'make a meeting room'), 'add a room called Studio');
+    const run = (x, q) => lib('common/casual-admin.js').planRequest(x, q, { at: { x: 0, z: 0 } });
+    for (const q of ['clear the studio. Keep the meeting room and a lamp', 'clear the studio. Keep the meeting room and two desks']) assert.ok(!run(w, q).ops.some(o => o.op === 'add'), q);
+    const r = run(w, 'make the first desk called Research and Development').ops; assert.ok(!r.some(o => o.op === 'add')); assert.ok(r.some(o => o.op === 'rename' && o.label === 'Research and Development'));
+    assert.deepEqual(run(w, 'make the first desk called Captain face the window').ops, []);
+    const l = grow(grow(kitWorld(), 'add a room called "Lamp"'), 'add a lamp in HQ'), room = l.entities.find(e => e.kind === 'room'); assert.ok(!run(l, 'remove the lamp in HQ').ops.some(o => o.id === room.id));
+});

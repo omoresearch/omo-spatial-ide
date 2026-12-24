@@ -651,14 +651,17 @@ class Planner {
 
     // ----- intents ------------------------------------------------------------------------
     run(prompt: string): void {
-        let inherited: Intent | undefined, clearing = false;
+        let inherited: Intent | undefined, clearing = false, keeping = false;
         for (const raw of this.clauses(prompt)) {
             const clause = raw.replace(/^(?:please|pls|can you|could you|would you|will you|let'?s|ok(?:ay)?|now|and|also|then|hermes,?|admin,?)\s+/i, '').replace(/^(?:please)\s+/i, '');
             let lower = ` ${clause.toLowerCase()} `;
             const call = /^\s*make\s+((?:the|my)\s+.+?)\s+(?:be\s+)?(?:called|named)\s+(.+?)\s*$/.exec(lower), callee = call ? this.lookup(call[1]) : []; // look7 K106: “make the first desk called Captain” added a desk
-            if (call && callee.length === 1 && this.lastScore >= 200 && !/\b(?:in|inside|on|from|with|have|has|include|and)\b/.test(call[1]) && !/\b(?:bigger|larger|smaller|wider|taller|face|facing|with|in|on|next|near|to|and)\b/.test(call[2]) && (callee[0].kind !== 'room' || this.exactRoom(call[1]) === callee[0])) { inherited = undefined; clearing = false; const to = `rename ${call[1]} to ${this.restoreCase(clause, call[2])}`; this.rename(to, ` ${to.toLowerCase()} `); continue; }
+            if (call && callee.length === 1 && this.lastScore >= 200 && !/\b(?:in|inside|on|from|with|have|has|include|and)\b/.test(call[1]) && (callee[0].kind !== 'room' || this.exactRoom(call[1]) === callee[0])) { inherited = undefined; clearing = false;
+                if (/\b(?:bigger|larger|smaller|wider|taller|face|facing|with|in|on|at|by|next|near|to)\b/.test(call[2])) { this.notes.push(`I am not sure where the new name of “${entityName(callee[0])}” ends. Put it in quotes, for example: rename ${call[1]} to "Captain".`); continue; }
+                const to = `rename ${call[1]} to ${this.restoreCase(clause, call[2])}`; this.rename(to, ` ${to.toLowerCase()} `); continue; }
             const bareLine = !detectIntent(lower), keeps = /\b(?:keep|leave|not|never|don'?t|like|love|is|are|stays?|nice|touch|except|must|remain|save|ignore|uses?|using|still|need)\b/.test(lower);
-            if (bareLine && keeps && inherited === 'remove') { clearing = false; inherited = undefined; this.notes.push(`I left this part alone: “${this.restore(clause)}”.`); continue; } // “Keep the meeting room” removed it
+            if (!bareLine) keeping = false;
+            if (bareLine && (keeping || keeps && inherited === 'remove')) { keeping = true; clearing = false; inherited = undefined; this.notes.push(`I left this part alone: “${this.restore(clause)}”.`); continue; } // “Keep the meeting room” removed it
             if (clearing && bareLine && (this.exactRoom(lower) || /^\s*(?:all\s+)?(?:the\s+|my\s+)?[a-z]+\s+(?:in|from)\s+(?:the\s+|my\s+)?[a-z0-9 -]+$/.test(lower) && MANY_WORD.test(lower))) lower = ` clear${lower}`; // look7: “clear the meeting room, then the studio”
             clearing = /^\s*clear\b/.test(lower);
             if (WHOLE_WORLD_RE.test(lower)) { inherited = undefined; this.wholeWorld(clause, lower); continue; } // sky:merge M7
@@ -1206,7 +1209,7 @@ class Planner {
             const ends = /\s\d+$/.test(said) ? here.filter(e => digits(entityName(e)) === said || digits(entityName(e)).endsWith(` ${said}`)) : []; // look7: “desk 1 in the meeting room” is “Meeting room desk 1”
             if (place && /\s\d+$/.test(said) && !ends.length) { const world = this.lookup(inside![1]); if (world.length === 1 && this.lastScore >= 200 && here.includes(world[0]) && !here.some(e => e.kind === 'station' && /\s\d+$/.test(digits(entityName(e))))) ends.push(world[0]); } // “desk one”, when it stands there
             if (place && /\s\d+$/.test(said) && !ends.length) { this.notes.push(`I could not find “${this.restore(inside![1]).trim()}” in ${room ? `“${entityName(room)}”` : 'this place'}. Here: ${here.slice(0, 8).map(e => `“${entityName(e)}”`).join(', ') || 'nothing'}.`); return; } // not the 4th desk of the whole world
-            const one = ends.length === 1 ? ends[0] : main && this.exactRoom(inside![1], 4) ? this.exactRoom(inside![1], 4) : place ? this.one(inside![1], 'thing', e => here.includes(e)) : this.one(stripVerb(lower), 'thing'); targets = one ? [one] : []; // look7: it tried to remove the room
+            const one = ends.length === 1 ? ends[0] : main && this.exactRoom(inside![1], 4) && (/\b(?:room|wing|lounge|office|lab|area)\b/.test(inside![1]) || !this.lookup(inside![1], e => here.includes(e)).length) ? this.exactRoom(inside![1], 4) : place ? this.one(inside![1], 'thing', e => here.includes(e)) : this.one(stripVerb(lower), 'thing'); targets = one ? [one] : []; // look7: it tried to remove the room
         }
         if (clear && targets.some(e => e.kind === 'room')) { // “clear all rooms” empties them
             const ids = new Set(targets.filter(e => e.kind === 'room').map(e => e.id));

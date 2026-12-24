@@ -631,8 +631,16 @@ export class OmoWorldWidget extends ReactWidget {
         // --- w2:admin (mount hook): the admin only plans; Apply goes through the world store. Starts nothing. ---
         this.admin = new AdminController({ service: this.worldAdminService, store: this.adminStore, storage: safeStorage(),
             project: () => this.project?.toString(), at: () => { const p = this.worldScene?.mode === 'walk' ? this.worldScene.getPlayerPose() : undefined; return p ? { x: p.x, z: p.z } : undefined; } /* look7 */, pins: () => [...this.buildMode.pins()], canEdit: () => this.canEditWorld(), // smart-arrange
-            onChange: state => { const closed = this.adminState?.open && !state.open; this.adminState = state; this.update(); if (closed && !this.seat.seated) this.refocusWorld(); /* look7: the keys were dead after closing */ }, message: text => { this.feedback = text; this.update(); } });
+            onChange: state => { const closed = this.adminState?.open && !state.open; this.adminState = state; this.update(); if (closed && !this.seat.seated) this.refocusWorld(); /* look7: the keys were dead after closing */ }, message: text => { this.feedback = text; this.update(); },
+            settled: () => { if (!this.seat.seated) this.refocusWorld(); } }); // look7 K108: WASD, Ctrl+Z and Esc were dead after Apply
         this.adminState = this.admin.state;
+        const adminEsc = (event: KeyboardEvent): void => { // look7 K108: the panel says Esc, also when the world has the keys
+            if (event.key !== 'Escape' || event.defaultPrevented || !this.adminState?.open || this.adminState.embedded || this.paletteOpen || this.seat.seated) return;
+            const c = adminSceneControls(this.worldScene), a = document.activeElement;
+            if (a !== document.body && !(c && a === c.element && !c.typing && !c.cameraOwned)) return;
+            event.preventDefault(); event.stopPropagation(); this.admin?.toggle(false);
+        };
+        window.addEventListener('keydown', adminEsc, true); this.toDispose.push({ dispose: () => window.removeEventListener('keydown', adminEsc, true) });
         const adminToggle = (): void => { if (this.room && !this.configuring) { this.worldScene?.releaseTyping(); this.admin?.toggle(); } };
         window.addEventListener(ADMIN_TOGGLE_EVENT, adminToggle);
         const offAdminKeys = bindAdminKeys(() => { const c = adminSceneControls(this.worldScene); return !!c && document.activeElement === c.element && !c.typing && !c.cameraOwned; }, // t3:polish2: H works in overview too (canvas focused, not typing)

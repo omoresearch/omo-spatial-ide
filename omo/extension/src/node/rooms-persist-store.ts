@@ -9,6 +9,10 @@ import {
 const MAX_CORRUPT_COPIES = 3;
 /** Refresh the `.bak` copy at most this often (the file is rewritten often; the backup only needs to be recent). */
 const BACKUP_EVERY_MS = 60_000;
+/** look7: worlds as they were before the first overwrite after a start (newest last). */
+export const KEPT_WORLDS_FILE = 'omo-rooms-kept.json';
+const KEPT_PER_WORLD = 3, KEPT_TOTAL = 60, KEPT_MAX_BYTES = 16 * 1024 * 1024;
+interface KeptWorld { key: string; at: number; value: string }
 
 export interface RoomsStoreOptions { now?: () => number; log?: (m: string) => void; disabled?: boolean; ownerOnly?: boolean }
 
@@ -29,6 +33,7 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
     private readOnly = false;
     private chain: Promise<unknown> = Promise.resolve();
     private lastBackup = 0;
+    private keptSinceLoad = new Set<string>(); // look7
     private readonly now: () => number;
     private readonly log: (m: string) => void;
 
@@ -118,6 +123,32 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
         try { const d = await fs.promises.open(dir, 'r'); try { await d.sync(); } finally { await d.close(); } } catch { /* some platforms cannot fsync a dir */ }
     }
 
+    /**
+     * look7: a stale window copy can carry a higher number than the saved world (a hard kill, a slow load, full window
+     * storage), and then replaces it. The saved world is copied to a side file before its first overwrite after each load.
+     */
+    private async keepWorlds(before: Record<string, string>, after: Record<string, string>): Promise<void> {
+        const lost = Object.keys(before).filter(k => k.startsWith('omo.world.v2:') && before[k] !== after[k] && !this.keptSinceLoad.has(k));
+        if (!lost.length) return;
+        const file = path.join(path.dirname(this.file()), KEPT_WORLDS_FILE), temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+        try {
+            let list: KeptWorld[] = [];
+            try { const raw = JSON.parse(await this.readText(file)) as { worlds?: unknown }; if (Array.isArray(raw?.worlds)) list = (raw.worlds as KeptWorld[]).filter(w => typeof w?.key === 'string' && typeof w.value === 'string'); } catch { /* none yet, or unreadable */ }
+            for (const key of lost) {
+                list = list.filter(w => w.key !== key || w.value !== before[key]);
+                list.push({ key, at: this.now(), value: before[key] });
+                const mine = list.filter(w => w.key === key); for (const w of mine.slice(0, -KEPT_PER_WORLD)) list.splice(list.indexOf(w), 1);
+            }
+            list = list.slice(-KEPT_TOTAL);
+            let body = JSON.stringify({ format: 'omo-rooms-kept', version: 1, worlds: list });
+            while (Buffer.byteLength(body) > KEPT_MAX_BYTES && list.length > lost.length) { list.shift(); body = JSON.stringify({ format: 'omo-rooms-kept', version: 1, worlds: list }); }
+            const handle = await fs.promises.open(temp, 'w', 0o600);
+            try { await handle.writeFile(body, 'utf8'); await handle.sync(); } finally { await handle.close(); }
+            await fs.promises.rename(temp, file);
+            for (const key of lost) this.keptSinceLoad.add(key);
+        } catch (e) { await fs.promises.rm(temp, { force: true }).catch(() => undefined); this.log(`the earlier world could not be kept: ${e}`); }
+    }
+
     private queue<T>(fn: () => Promise<T>): Promise<T> {
         const task = this.chain.then(fn);
         this.chain = task.catch(() => undefined);
@@ -126,7 +157,7 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
 
     load(): Promise<RoomsSnapshot> {
         return this.queue(async () => {
-            const data = await this.ensure();
+            const data = await this.ensure(); this.keptSinceLoad.clear(); // a window starts: keep again before its first overwrite
             let file: string | undefined; try { file = this.state === 'disabled' ? undefined : this.file(); } catch { file = undefined; }
             return { state: this.state, version: ROOMS_VERSION, file, entries: { ...data.entries }, readOnly: this.readOnly || this.state === 'unavailable' };
         });
@@ -143,6 +174,7 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
             const done = { ok: true, state: this.state, count: Object.keys(entries).length, ...(dropped.length ? { dropped } : {}) };
             if (!changed) return done;
             const next: RoomsFile = { ...data, entries };
+            await this.keepWorlds(data.entries, entries);
             try { await this.write(next); this.data = next; return done; }
             catch (e) { this.log(`rooms file write failed: ${e}`); return { ok: false, state: this.state, count: Object.keys(data.entries).length, error: String((e as Error)?.message ?? e) }; }
         });

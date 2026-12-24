@@ -129,6 +129,8 @@ export interface AdminControllerHost {
     project?: () => string | undefined;
     /** smart-arrange — ids pinned on this device (never moved by an arrange). */
     pins?: () => readonly string[];
+    /** look7 K108: Apply or Discard was pressed and its button is gone: give the keys back. */
+    settled?(): void;
     /** smart-arrange — false for a guest in a shared room: only a builder or owner may arrange or apply. */
     canEdit?: () => boolean;
     /** look7: where the person stands. */
@@ -328,6 +330,7 @@ export class AdminController {
             this.patchEntry(entryId, { status: /changed since/.test(result.error) ? 'stale' : 'failed', outcome: `Not applied: ${result.error}` });
         }
         this.showPreview();
+        if (!this.state.embedded) this.host.settled?.();
     }
 
     discard(entryId: string): void {
@@ -336,6 +339,7 @@ export class AdminController {
         if (entry.plan?.proposal) this.host.store()?.discard(entry.plan.proposal.id);
         this.patchEntry(entryId, { status: 'discarded', outcome: 'Discarded. The world was not changed.' });
         this.showPreview();
+        if (!this.state.embedded) this.host.settled?.();
     }
 
     clear(): void {

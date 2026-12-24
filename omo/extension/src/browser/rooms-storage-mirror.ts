@@ -122,7 +122,7 @@ export class RoomsStorageMirror {
             const otherWindow = now !== this.startLocal[k] && !this.sessionWrites.has(k); // a window that had already read the file
             if (now !== null && k in this.startLocal && (otherWindow || snap.state === 'recovered-backup') && fileWorldIsNewer(k, now, v)) { this.keepCopy(k, v); delete restore[k]; upload[k] = now; continue; }
             const put = (): boolean => { try { this.rawSet(k, v); return true; } catch { return false; } };
-            if (!put()) { this.dropCopy(k); if (!put()) continue; /* storage full: stays on disk */ }
+            if (!put()) { const copy = this.get(k.replace('omo.world.v2:', 'omo.world.kept.v1:')); this.dropCopy(k); if (!put()) { if (copy !== null) this.keepCopy(k, copy); continue; } /* storage full: stays on disk */ }
             this.status.restored++; if (late) this.status.reloadSuggested = true;
             if (now !== null) this.keepCopy(k, now); // after the restore, so the copy never takes its space
         }
