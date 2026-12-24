@@ -42,11 +42,12 @@ const ASSIGN = /\b((?:[A-Za-z0-9]+_)*(?:password|passwd|secret|token|api[_-]?key
 
 /** Hide key/token-looking spans in one terminal line. */
 export function redactDeskLine(line: string): string {
-    let out = String(line);
-    out = out.replace(ASSIGN, (_m, name: string, sep: string, value: string) => (/^(bearer)$/i.test(name) && /^[a-z]+$/i.test(value) && value.length < 12) ? _m : `${name}${sep}${DESK_HIDDEN}`);
+    let out = String(line).split(DESK_HIDDEN).join('\u0001'); // look7: a line hidden once stays as it is (the marker was hidden again and printed twice)
+    out = out.replace(ASSIGN, (_m, name: string, sep: string, value: string) => (/^(bearer)$/i.test(name) && /^[a-z]+$/i.test(value) && value.length < 12) || value.startsWith('\u0001') ? _m : `${name}${sep}${DESK_HIDDEN}`);
     for (const re of KEYISH) out = out.replace(re, DESK_HIDDEN);
     // Long mixed letter+digit runs (API keys, hashes): one linear scan, no backtracking lookaheads.
     out = out.replace(/[A-Za-z0-9+/_=-]{32,}/g, run => /\d/.test(run) && /[A-Za-z]/.test(run) ? DESK_HIDDEN : run);
+    out = out.split('\u0001').join(DESK_HIDDEN);
     return out;
 }
 export function deskLineLooksKeyish(line: string): boolean { return redactDeskLine(line) !== line; }

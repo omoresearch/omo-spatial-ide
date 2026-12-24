@@ -1,3 +1,4 @@
+import { looksLikeApproval } from './notifications-hub'; // look7
 import { plainSentence } from '../common/plain-error'; // look7
 import { MessageService } from '@theia/core/lib/common/message-service';
 import { starterTheme } from './starter-world'; // world-ui (g)
@@ -293,7 +294,10 @@ export class OmoWorldWidget extends ReactWidget {
             for (const tab of ws.tabs) {
                 if (tab.kind === 'shell') continue;
                 tabRefs.push(`${ws.id}:${tab.id}:${tab.kind}`);
-                const readings = this.agentSignalPoller?.get(`${info.id}:${tab.id}`) ?? []; if (!readings.length) continue;
+                const readings = [...(this.agentSignalPoller?.get(`${info.id}:${tab.id}`) ?? [])], st = this.deskState(info.id);
+                // look7: without the opt-in Claude hook nothing said "needs you"; the approval question on the screen does
+                if (st.phase === 'live' && st.activeTabId === tab.id && looksLikeApproval(st.lines)) readings.push({ status: 'waiting-approval', source: 'screen', at: now });
+                if (!readings.length) continue;
                 const m = mergeStatus(readings, now);
                 out.push({ desk: info.id, deskName: info.name, tabId: tab.id, agent: tab.name || tab.kind, status: m.status, at: m.at, area });
             }
@@ -359,6 +363,8 @@ export class OmoWorldWidget extends ReactWidget {
     }
     private goToLoop(l: Loop): void {
         this.closePalette();
+        const desk = l.kind === 'desk' ? this.stationList.find(i => l.id.startsWith(`desk:${i.id}:`)) : undefined; // look7: a waiting agent opens its desk, not a door
+        if (desk) { if (this.seat.seated) this.seat.stand(false); this.closeWorkspacePanels(); this.chooseStation(desk.id); this.focusMode.attachTo(desk.id as TerminalWorkstation); return; }
         if (l.state === 'done-check') this.acknowledgeLoops([l.id]);
         const room = this.loopRoomId(l.area); if (room) this.worldScene?.goToRoomDoor(room);
     }
@@ -910,7 +916,7 @@ export class OmoWorldWidget extends ReactWidget {
             { id: 'view-tasks', group: 'Go to', label: 'Tasks', hint: 'Task overview', icon: 'check', run: () => this.chooseView('tasks') },
             { id: 'view-task-workspaces', group: 'Go to', label: 'Task workspaces', icon: 'split', disabled: !this.project, run: () => this.openTaskWorkspaces() },
             { id: 'view-code', group: 'Go to', label: 'Code review', hint: 'Review project changes', icon: 'terminal', run: () => this.chooseView('code') });
-        for (const info of this.stationList) out.push({ id: `desk-${info.id}`, group: 'Desks', label: info.name, hint: this.stations.locked(info.id) ? 'Locked' : 'Walk to its screen',
+        for (const info of this.stationList) out.push({ id: `desk-${info.id}`, group: 'Desks', label: info.name, hint: this.loopList.some(l => l.kind === 'desk' && l.state === 'needs-you' && l.id.startsWith(`desk:${info.id}:`)) ? 'Needs you: waiting for your approval' /* look7 */ : this.stations.locked(info.id) ? 'Locked' : 'Walk to its screen',
             keys: info.slot <= 9 && !this.worldHasFloors() ? `Ctrl+${info.slot}` : undefined, icon: 'monitor', // r3: with floors, Ctrl+n is the floor
             run: () => { if (this.seat.seated) this.seat.stand(false); /* look7: seated, the desk took the keys behind the IDE and typing was lost */ this.closeWorkspacePanels(); this.chooseStation(info.id); this.focusMode.attachTo(info.id as TerminalWorkstation); } });
         if (ROOM_KITS[this.room?.kit ?? 'hermes-desk'].webWall) out.push({ id: 'desk-web', group: 'Desks', label: 'Web wall', icon: 'window', run: () => this.chooseStation('web') });
@@ -930,7 +936,7 @@ export class OmoWorldWidget extends ReactWidget {
             for (const p of this.worldPacks) out.push({ id: `world-pack-${p.id}`, group: 'World', label: `Open generated world: ${p.prompt.slice(0, 48)}`, hint: why ?? `${p.walkable ? `${Math.round(p.walkable)} m² walkable, ` : ''}baked on this PC (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => { void this.openWorldPack(p.id); } }); /* World Director */ }
         /* open loops v1: every loop that needs you, oldest first (loop + age + one-line why); then each area's one loop */
         for (const r of paletteLoopRows(this.loopList, this.loopViews, this.loopsShared(), Date.now())) { const room = this.loopRoomId(r.loop.area); // look5: shared rooms get the state word only
-            out.push({ id: r.id, group: r.group, label: r.label, hint: r.hint, keepHint: true, icon: room ? 'walk' : 'window', disabled: !room, run: () => this.goToLoop(r.loop) }); }
+            out.push({ id: r.id, group: r.group, label: r.label, hint: r.hint, keepHint: true, icon: room ? 'walk' : 'window', disabled: !room && r.loop.kind !== 'desk', run: () => this.goToLoop(r.loop) }); }
         /* rooms spike: one room per project — every room this device visited, with what is still running there */
         for (const r of roomEntries(readRooms(safeStorage()), this.project?.path.fsPath(), this.roomActivity, Date.now())) out.push({ id: `project-room-${r.path}`, group: 'Rooms', label: r.label, hint: r.hint, icon: r.running ? 'terminal' : 'walk', disabled: r.current, run: () => this.goToRoom(r.path) });
         if (this.homeService) out.push({ id: 'new-project-room', group: 'Rooms', label: 'New project room…', hint: 'A new project folder with its room ready: desks, a live shell, agents one click away', icon: 'plus', run: this.newProjectRoom });

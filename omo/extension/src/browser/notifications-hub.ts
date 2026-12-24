@@ -96,12 +96,12 @@ export class NotificationsHub {
             const label = `${agentLabel(agent.kind, agent.tabName)} (${DESK_NAME[agent.desk] ?? agent.desk})`;
             const quiet = watching === agent.desk;
             if (real && old.ready !== false) { // t2:agents: the first real reading after load is history, not news
-                if (old.real === 'working' && real.status === 'idle' && now - (old.realSince ?? now) >= FINISH_MIN_MS && !quiet) this.add('finished', agent.desk, label, tab?.id);
+                if (old.real === 'working' && real.status === 'idle' && now - (old.realSince ?? now) >= FINISH_MIN_MS && !quiet && !approval) this.add('finished', agent.desk, label, tab?.id);
                 if (real.status === 'waiting-approval' && old.real !== 'waiting-approval') this.add('approval', agent.desk, label, tab?.id, SOURCE_TEXT[real.source]);
                 if (real.status === 'exited' && old.real !== 'exited' && old.state === 'running' && tab?.state === 'running') this.add('ended', agent.desk, label, tab?.id, SOURCE_TEXT[real.source]);
             } else if (!real) {
                 // t2:agents: the screen guess needs one quiet moment first: a start-up banner is not a finished run.
-                if (old.activity === 'working' && agent.activity === 'idle' && now - old.since >= FINISH_MIN_MS && !quiet && old.idleSeen) this.add('finished', agent.desk, label, tab?.id);
+                if (old.activity === 'working' && agent.activity === 'idle' && now - old.since >= FINISH_MIN_MS && !quiet && old.idleSeen && !approval /* look7: quiet because it asks you something is not finished */) this.add('finished', agent.desk, label, tab?.id);
                 if (approval && !old.approval && (this.inputs.signalsReady?.() ?? true)) this.add('approval', agent.desk, label, tab?.id, 'check the screen'); // t2:agents: a stale prompt of an ended agent is not news before its process reading arrives
             }
             if (old.state === 'running' && tab?.state === 'interrupted') this.add('interrupted', agent.desk, label, tab.id);

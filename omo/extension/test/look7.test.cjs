@@ -93,3 +93,21 @@ test('plain errors: no class names, pids, errno, paths or protocol words', () =>
     assert.equal(plainError(new Error('Only a builder can change this room.')), 'Only a builder can change this room');
     assert.equal(plainSentence(undefined), 'Something went wrong. Try again.');
 });
+test('bell: an agent that stops to ask for approval has not finished', () => {
+    const { NotificationsHub } = lib('browser/notifications-hub.js');
+    const run = lines => {
+        let now = 0, activity = 'idle', screen = ['$']; const got = [];
+        const tab = { id: 't1', name: 'Claude', kind: 'claude', state: 'running' };
+        const hub = new NotificationsHub({ desk: d => d === 'terminal' ? { workspace: { tabs: [tab] }, activeTabId: 't1', phase: 'live', lines: screen, unreadBells: 0 } : { lines: [], unreadBells: 0 },
+            agents: () => [{ key: 'terminal:t1', desk: 'terminal', kind: 'claude', tabName: 'Claude', activity }], watching: () => undefined, now: () => now }, n => got.push(n.kind));
+        const step = (ms, a, l) => { now += ms; activity = a; screen = l; hub.tick(); };
+        step(0, 'idle', ['$']); step(250, 'idle', ['$']); step(250, 'working', ['thinking']); step(6000, 'working', ['thinking']); step(250, 'idle', lines); return got;
+    };
+    assert.deepEqual(run(['Do you want to make this edit to calc.js?', '1. Yes']), ['approval']);
+    assert.deepEqual(run(['All done.']), ['finished']);
+});
+test('shared desk: a hidden value is marked once, however often the line is cleaned', () => {
+    const { redactDeskLine, DESK_HIDDEN } = lib('common/desk-watch.js');
+    const once = redactDeskLine('API_TOKEN=abc123secret'); assert.equal(once, `API_TOKEN=${DESK_HIDDEN}`); assert.equal(redactDeskLine(once), once);
+    assert.doesNotMatch(redactDeskLine('password: hunter2hunter2'), /hunter2/);
+});
