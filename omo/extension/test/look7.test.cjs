@@ -382,3 +382,28 @@ test('K106: “make the first desk called Captain” renames it', () => {
     assert.equal(applyWorldOps(w, ops).world.entities.find(e => e.id === 'terminal').label, 'Captain');
     assert.ok(lib('common/casual-admin.js').planRequest(w, 'make a desk called Captain').ops.some(o => o.op === 'add'));
 });
+test('review 11: edits on a stale world never overwrite the newer saved one, and both are kept', async () => {
+    const { RoomsStorageMirror } = lib('browser/rooms-storage-mirror.js'), { ROOMS_DIRTY_KEY } = lib('common/rooms-persist-protocol.js');
+    const k = 'omo.world.v2:file:///p', kept = 'omo.world.kept.v1:file:///p', w = (name, revision) => JSON.stringify({ version: 3, name, revision, entities: [] });
+    class Mem { constructor(o) { Object.defineProperty(this, 'm', { value: new Map(Object.entries(o)) }); } get length() { return this.m.size; } key(i) { return [...this.m.keys()][i] ?? null; } getItem(x) { return this.m.get(x) ?? null; } setItem(x, v) { this.m.set(x, String(v)); } removeItem(x) { this.m.delete(x); } }
+    const go = async ({ start, dirty, disk, during }) => {
+        const s = new Mem({ [k]: start, ...(dirty ? { [ROOMS_DIRTY_KEY]: JSON.stringify([k]) } : {}) }); let give; const file = { [k]: disk };
+        const m = new RoomsStorageMirror({ load: () => new Promise(r => { give = r; }), save: async c => { Object.assign(file, c.set); return { ok: true }; } }, s);
+        await m.start(5, 5); if (during) s.setItem(k, during); give({ entries: { [k]: disk }, state: 'ok', file: 'f', readOnly: false });
+        await new Promise(r => setTimeout(r, 10)); await m.flush(); m.dispose(); return { now: s.getItem(k), kept: s.getItem(kept), file: file[k] };
+    };
+    const a = await go({ start: w('Old', 86), dirty: true, disk: w('New', 87), during: w('Old', 88) }); assert.deepEqual([a.now, a.file, a.kept], [w('New', 87), w('New', 87), w('Old', 88)]);
+    const b = await go({ start: w('p', 86), dirty: false, disk: w('p', 86), during: w('p', 88) }); assert.deepEqual([b.now, b.file], [w('p', 88), w('p', 88)]);
+    const c = await go({ start: w('Old', 86), dirty: false, disk: w('New', 3) }); assert.deepEqual([c.now, c.file], [w('New', 3), w('New', 3)]);
+    const d = await go({ start: w('p', 87), dirty: true, disk: w('p', 86) }); assert.deepEqual([d.now, d.file], [w('p', 87), w('p', 87)]);
+});
+test('review 11: a lock with a name, and lines that only talk about a room', () => {
+    const { checkHermesAnswer } = lib('node/world-admin-service.js'), w0 = kitWorld();
+    const n = applyWorldOps(w0, checkHermesAnswer(w0, { summary: 'x', ops: [{ op: 'update-station', id: 'terminal', station: { name: 'Chief', locked: true } }] }).ops); assert.ok(n.ok); assert.equal(n.world.entities.find(e => e.id === 'terminal').label, 'Chief');
+    const grow = (w, q) => { const r = applyWorldOps(w, planWithRules(w, q).ops); assert.ok(r.ok, q); return r.world; }, w = grow(grow(w0, 'make a meeting room'), 'add a room called Studio');
+    const meeting = w.entities.find(e => /meeting/i.test(e.label ?? '') && e.kind === 'room'), run = q => lib('common/casual-admin.js').planRequest(w, q, { at: { x: 0, z: 0 } }).ops;
+    const hits = q => run(q).filter(o => o.op === 'remove').some(o => { const e = w.entities.find(x => x.id === o.id); return e.id === meeting.id || Math.abs(e.transform.x - meeting.transform.x) < meeting.width / 2; });
+    for (const q of ['We still use the desks in the meeting room', 'The desks in the meeting room must remain', 'Save the meeting room', 'The meeting room must remain']) assert.ok(!hits(`clear the studio. ${q}`), q);
+    assert.ok(hits('clear the studio, then the desks in the meeting room'));
+    assert.ok(!run('make the desk in the meeting room called Captain').some(o => o.op === 'rename' && o.id === meeting.id));
+});

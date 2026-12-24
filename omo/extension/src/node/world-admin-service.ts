@@ -264,7 +264,7 @@ export function checkHermesAnswer(world: WorldSpec, answer: unknown): CheckedHer
         const desk = world.entities.find(e => e.id === op.id) ?? ops.flatMap(o => o.op === 'add' ? [o.entity] : []).find(e => e.id === op.id);
         if (desk?.kind !== 'station') continue;
         if (op.op === 'rename' && !ops.some(o => o.op === 'update-station' && o.id === op.id && o.station?.name !== undefined)) ops.splice(i + 1, 0, { op: 'update-station', id: op.id, station: { name: op.label } });
-        else if (op.op === 'update-station' && typeof op.station?.name === 'string' && !ops.some(o => o.op === 'rename' && o.id === op.id)) ops.splice(i + 1, 0, { op: 'rename', id: op.id, label: op.station.name });
+        else if (op.op === 'update-station' && typeof op.station?.name === 'string' && !ops.some(o => o.op === 'rename' && o.id === op.id)) { if (op.station.name !== desk.station.name || desk.label === undefined) ops.splice(i, 0, { op: 'rename', id: op.id, label: op.station.name }); } // before it: the same change may lock the desk
     }
     // Validate op by op for a precise error, then the whole list atomically.
     let draft = world;
