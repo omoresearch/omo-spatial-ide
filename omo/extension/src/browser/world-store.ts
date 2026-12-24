@@ -426,6 +426,12 @@ export function diffWorlds(a: WorldSpec, b: WorldSpec): WorldOp[] {
     if (!deepEqual(a.site, b.site)) { edits.push({ op: 'site', site: null }); if (b.site) edits.push({ op: 'site', site: clone(b.site) }); }
     const inB = new Map(b.entities.map(e => [e.id, e]));
     const inA = new Map(a.entities.map(e => [e.id, e]));
+    // look7 K111: the next entity in `b` that stays in place while the ops run; none = the end of the list
+    const addTo = (list: WorldOp[], eb: WorldEntity, stays: (e: WorldEntity) => boolean): void => {
+        const next = b.entities.slice(b.entities.indexOf(eb) + 1).find(stays);
+        list.push({ op: 'add', entity: clone(eb), ...(next ? { before: next.id } : {}) });
+    };
+    const kept = (e: WorldEntity): boolean => { const ea = inA.get(e.id); return !!ea && (deepEqual(ea, e) || editable(ea, e)); };
     for (const ea of a.entities) {
         const eb = inB.get(ea.id);
         if (!eb) {
@@ -435,7 +441,7 @@ export function diffWorlds(a: WorldSpec, b: WorldSpec): WorldOp[] {
         if (deepEqual(ea, eb)) continue;
         if (!editable(ea, eb)) {
             if (ea.kind === 'station' && ea.station.locked) unlocks.push({ op: 'update-station', id: ea.id, station: { locked: false } });
-            replaceRemoves.push({ op: 'remove', id: ea.id }); adds.push({ op: 'add', entity: clone(eb) }); continue;
+            replaceRemoves.push({ op: 'remove', id: ea.id }); continue;
         }
         if (ea.kind === 'station' && eb.kind === 'station') {
             if (ea.station.locked && !eb.station.locked) unlocks.push({ op: 'update-station', id: ea.id, station: { locked: false } });
@@ -458,7 +464,7 @@ export function diffWorlds(a: WorldSpec, b: WorldSpec): WorldOp[] {
             edits.push(reshape);
         }
     }
-    for (const eb of b.entities) if (!inA.has(eb.id)) adds.push({ op: 'add', entity: clone(eb) });
+    for (const eb of b.entities) if (!kept(eb)) addTo(adds, eb, kept);
     // Edits on a station that is locked in both worlds are refused by applyWorldOps — that is the lock working.
     const ops = [...unlocks, ...replaceRemoves, ...adds, ...edits, ...removes, ...stationRemoves, ...locks];
     const check = applyWorldOps(a, ops);
@@ -469,7 +475,7 @@ export function diffWorlds(a: WorldSpec, b: WorldSpec): WorldOp[] {
     if (!deepEqual(a.shell, b.shell)) rebuild.push({ op: 'shell', shell: { ...clone(b.shell), open: !!b.shell.open } }); // w3:build
     if (!deepEqual(a.site, b.site)) { rebuild.push({ op: 'site', site: null }); if (b.site) rebuild.push({ op: 'site', site: clone(b.site) }); } // r4
     for (const ea of a.entities) if (!deepEqual(ea, inB.get(ea.id)) && !(ea.kind === 'mirror' && inB.get(ea.id) === undefined && removedWithStation(ea, b))) rebuild.push({ op: 'remove', id: ea.id });
-    for (const eb of b.entities) if (!deepEqual(eb, inA.get(eb.id))) rebuild.push({ op: 'add', entity: clone(eb) });
+    for (const eb of b.entities) if (!deepEqual(eb, inA.get(eb.id))) addTo(rebuild, eb, e => deepEqual(e, inA.get(e.id)));
     return rebuild;
 }
 function removedWithStation(mirror: WorldEntity, b: WorldSpec): boolean { return mirror.kind === 'mirror' && !b.entities.some(e => e.id === mirror.link); }

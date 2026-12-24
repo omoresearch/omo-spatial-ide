@@ -10,7 +10,7 @@ const { looksSecret } = require('./util.cjs');
 const MAX_OPS = 64;
 const MAX_OPS_BYTES = 192 * 1024; // w3:expand (worlds up to WORLD_MAX_BYTES)
 const OP_KEYS = {
-    add: ['entity'], remove: ['id'], move: ['id', 'transform'], 'update-station': ['id', 'station'],
+    add: ['entity', 'before'], remove: ['id'], move: ['id', 'transform'], 'update-station': ['id', 'station'],
     resize: ['id', 'width', 'height', 'elevation'], link: ['id', 'to'], rename: ['id', 'label'], shell: ['shell'], name: ['name'], reshape: ['id', 'width', 'depth', 'doors', 'theme'], // w3:expand
     site: ['site'] // foundation:v3
 };
@@ -76,6 +76,7 @@ function sanitizeOps(raw) {
         const op = { op: o.op, ...pick(o, OP_KEYS[o.op]) };
         if (OP_KEYS[o.op].includes('id') && typeof op.id !== 'string') throw new Error(`${o.op} needs an id.`);
         if (o.op === 'add' && !isObj(op.entity)) throw new Error('add needs an entity.');
+        if (o.op === 'add' && op.before !== undefined && typeof op.before !== 'string') throw new Error('add before must be an id.'); // look7 K111
         if (o.op === 'move' && !isObj(op.transform)) throw new Error('move needs a transform.');
         if (o.op === 'update-station' && !isObj(op.station)) throw new Error('update-station needs station fields.');
         if (o.op === 'shell' && !isObj(op.shell)) throw new Error('shell needs fields.');

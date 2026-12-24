@@ -1,4 +1,4 @@
-// GENERATED from omo/extension/src/common/world-model.ts (sha256 462907f9e43f0c9bac3f488c8780860c0839f46793c5a87db1c7418c85a5038d). Do not edit.
+// GENERATED from omo/extension/src/common/world-model.ts (sha256 c7619d4f4d33dbbcd1e2273c7ca1496c7f49bbd74b8f426289e68561295d2bf6). Do not edit.
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.worldStorageKey = exports.SLOT_RE = exports.PURPOSE_RE = exports.ASSET_ID_RE = exports.SITE_VISTAS = exports.SITE_WEATHERS = exports.SITE_TIMES = exports.WORLD_ID_RE = exports.WALL_SIDES = exports.ROOM_MAX = exports.ROOM_MIN = exports.SHELL_MAX = exports.SHELL_MIN = exports.WORLD_MAX_BYTES = exports.WORLD_MAX_STATIONS = exports.WORLD_MAX_ENTITIES = exports.WORLD_VERSION_V2 = exports.WORLD_VERSION = void 0;
@@ -184,7 +184,10 @@ function applyWorldOps(world, ops) {
             case 'add':
                 if (find(o.entity.id))
                     return { ok: false, error: `${o.entity.id} already exists.` };
-                next.entities.push(JSON.parse(JSON.stringify(o.entity)));
+                {
+                    const at = typeof o.before === 'string' ? next.entities.findIndex(e => e.id === o.before) : -1;
+                    next.entities.splice(at < 0 ? next.entities.length : at, 0, JSON.parse(JSON.stringify(o.entity)));
+                }
                 break;
             case 'remove': {
                 const e = find(o.id);

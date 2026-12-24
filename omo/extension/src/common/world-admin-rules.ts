@@ -716,6 +716,11 @@ class Planner {
             this.notes.push(`I do not have ${thing ? `“${this.restore(thing)}”` : 'that'} to add. I can add desks, screens, web walls, sofas, plants, lamps, rugs, bookshelves and whiteboards.`); return;
         }
         if (!kind) { this.notes.push(`I could not tell what to add in “${this.restore(clause)}”.`); return; }
+        // look7 K113: a desk that is only the place or the subject is not the thing to add (“a cat on desk 2”, “make the desks closer together”)
+        if (/^\s*make\s+(?:the|my|our|all|both|these|those)\s+(?:\S+\s+)?(?:desks?|stations?|workstations?|terminals?)\b/.test(lower)) { this.notes.push(`I could not tell what to change in “${this.restore(clause)}”.`); return; }
+        const placed = /^(.*?)\s(?:between|on|onto|on top of|next to|near|beside|behind|in front of|under|over|above|around|against|to|by|at)\s/.exec(` ${stripVerb(lower).trim()} `);
+        const wanted = placed ? placed[1].replace(/^\s*(?:(?:a|an|the|another|one more|some|more|few|\d+|two|three|four|five|six|seven|eight)\s+)*/, '').trim() : '';
+        if (wanted && !kitProp && !addKind(` ${wanted} `) && !/\u0001/.test(wanted) && !/^(?:one|ones|codex|claude(?: code)?|hermes|shell|bash|agents?)$/.test(wanted)) { this.notes.push(`I do not have “${this.restore(wanted)}” to add. I can add desks, screens, web walls, sofas, plants, lamps, rugs, bookshelves and whiteboards.`); return; }
         if (kitProp?.prop.category === 'table') { const extra = /\swith\s+(.+)$/.exec(lower)?.[1]; if (extra) this.notes.push(`This adds the table only. For the rest, say “add ${this.restore(extra).trim()} next to the table”.`); } // look7: the table was dropped without a word
         const kindIndex = kitProp ? kitProp.index : kindPosition(lower, kind);
         const count = Math.max(1, Math.min(8, countBefore(lower, kindIndex)));
@@ -1255,7 +1260,10 @@ class Planner {
     }
 
     destination(e: WorldEntity, dest: string): Transform | undefined {
-        const W = this.draft.shell.width / 2, D = this.draft.shell.depth / 2;
+        // look7 K110: walls, middle and limits are those of the floor the thing stands on; a desk was thrown 207 m into HQ
+        const floor = e.kind === 'room' ? undefined : floorAt(this.draft, e.transform), area = floor && roomRect(floor);
+        const W = area ? (area.maxX - area.minX) / 2 : this.draft.shell.width / 2, D = area ? (area.maxZ - area.minZ) / 2 : this.draft.shell.depth / 2;
+        const cx = area ? (area.minX + area.maxX) / 2 : 0, cz = area ? (area.minZ + area.maxZ) / 2 : 0;
         const r = rectOf(e);
         const t: Transform = { ...e.transform };
         const dist = /(\d+(?:\.\d+)?)\s*(?:m|metres?|meters?)\b/.exec(dest);
@@ -1271,11 +1279,11 @@ class Planner {
         }
         let changed = false;
         const corner = /\bcorner\b/.test(dest);
-        if (/\b(cent(?:er|re)|middle)\b/.test(dest)) { t.x = 0; t.z = 0; changed = true; }
-        if (/\b(back|far|rear)\b/.test(dest) && (/\bwall\b/.test(dest) || corner)) { t.z = -D + r.hz + 0.2; changed = true; }
-        else if (/\bfront\b/.test(dest) && (/\bwall\b/.test(dest) || corner || /\bto the front\b/.test(dest))) { t.z = D - r.hz - 1.6; changed = true; }
-        if (/\bleft\b/.test(dest) && (/\b(wall|side|corner)\b/.test(dest) || /\bto the left\b/.test(dest) && !dist)) { t.x = -W + r.hx + 0.2; changed = true; }
-        else if (/\bright\b/.test(dest) && (/\b(wall|side|corner)\b/.test(dest) || /\bto the right\b/.test(dest) && !dist)) { t.x = W - r.hx - 0.2; changed = true; }
+        if (/\b(cent(?:er|re)|middle)\b/.test(dest)) { t.x = cx; t.z = cz; changed = true; }
+        if (/\b(back|far|rear)\b/.test(dest) && (/\bwall\b/.test(dest) || corner)) { t.z = cz - D + r.hz + 0.2; changed = true; }
+        else if (/\bfront\b/.test(dest) && (/\bwall\b/.test(dest) || corner || /\bto the front\b/.test(dest))) { t.z = cz + D - r.hz - 1.6; changed = true; }
+        if (/\bleft\b/.test(dest) && /\b(wall|side|corner)\b/.test(dest)) { t.x = cx - W + r.hx + 0.2; changed = true; }
+        else if (/\bright\b/.test(dest) && /\b(wall|side|corner)\b/.test(dest)) { t.x = cx + W - r.hx - 0.2; changed = true; }
         if (!changed) {
             if (/\bleft\b/.test(dest)) { t.x -= d; changed = true; }
             if (/\bright\b/.test(dest)) { t.x += d; changed = true; }
@@ -1283,8 +1291,8 @@ class Planner {
             if (/\b(back|backwards?|away|towards? the back|up)\b/.test(dest)) { t.z -= d; changed = true; }
         }
         if (!changed) return undefined;
-        t.x = round(clamp(t.x, -W + r.hx + 0.1, W - r.hx - 0.1));
-        t.z = round(clamp(t.z, -D + r.hz + 0.1, D - r.hz - 0.1));
+        t.x = round(clamp(t.x, cx - W + r.hx + 0.1, cx + W - r.hx - 0.1));
+        t.z = round(clamp(t.z, cz - D + r.hz + 0.1, cz + D - r.hz - 0.1));
         return t;
     }
 

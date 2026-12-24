@@ -83,6 +83,8 @@ export interface WorldAdminPlan {
     consent?: WorldAdminConsent;
     /** smart-arrange — the plan is an undo of the last change; the client undoes instead of applying ops. */
     undo?: boolean;
+    /** look7: bring back the change that was just undone. 'put-back' = only when the last step was an undo, else it means undo. */
+    redo?: 'redo' | 'put-back';
     /** smart-arrange — milliseconds the plan took (read + agent + planning). */
     ms?: number;
 }

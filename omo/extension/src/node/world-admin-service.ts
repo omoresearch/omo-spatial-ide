@@ -43,7 +43,7 @@ import type { LocalAgentId, WorldAdminConsent } from '../common/world-admin-prot
 import { LOCAL_AGENT_IDS, LOCAL_AGENT_TITLE } from '../common/world-admin-protocol';
 import type { Layout, LayoutPlan, ProjectFacts } from '../common/project-arrange';
 import { roomRect, type RoomEntity } from '../common/world-model'; // look7
-import { buildLayoutPrompt, checkLayout, closerRequest, isSmartArrangeRequest, isUndoRequest, layoutFromFacts, planCloser, planLayout, scrubText, scrubWorld } from '../common/project-arrange'; // smart-arrange
+import { buildLayoutPrompt, checkLayout, closerRequest, isSmartArrangeRequest, isUndoRequest, redoRequest, layoutFromFacts, planCloser, planLayout, scrubText, scrubWorld } from '../common/project-arrange'; // smart-arrange
 import { readProjectFacts } from './project-facts'; // smart-arrange
 import { AGENT_PLAN_TIMEOUT_MS, agentArgv, agentFailure, findLocalAgent, installedAgents, spawnAgent, tempCwd, unknownCodexFeature } from './local-agents'; // smart-arrange
 import type { AgentRunner, AgentRunResult } from './local-agents';
@@ -390,6 +390,7 @@ export class WorldAdminBackend implements WorldAdminService {
     private async smartPlan(world: WorldSpec, prompt: string, input: WorldAdminRequest): Promise<WorldAdminPlan | undefined> {
         const t0 = Date.now();
         const pinned = new Set((Array.isArray(input.pinned) ? input.pinned : []).filter((id): id is string => typeof id === 'string').slice(0, 512));
+        const redo = redoRequest(prompt); if (redo) return { proposal: null, undo: true, redo, explanation: redo === 'redo' ? 'Redo the last undone change.' : 'Put it back.', planner: 'rules', steps: [], notes: [] }; // look7 K112
         if (isUndoRequest(prompt)) return { proposal: null, undo: true, explanation: 'Undo the last change.', planner: 'rules', steps: [], notes: [] };
         const closer = closerRequest(prompt);
         if (closer) {

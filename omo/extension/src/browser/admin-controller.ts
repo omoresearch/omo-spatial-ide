@@ -39,6 +39,9 @@ export interface AdminWorldStore {
     undo?(): WorldResult;
     /** smart-arrange — optional: the label of the change Undo would take back. */
     readonly undoLabel?: string;
+    /** look7: the change that was just undone (undefined = nothing to bring back). */
+    redo?(): WorldResult;
+    readonly redoLabel?: string;
 }
 
 /** STUB until the build lane's WorldStore lands: world v2 kept in localStorage, v1 room migrated. */
@@ -284,6 +287,11 @@ export class AdminController {
             if (plan.planner === 'agent') this.patchEntry(id, { planner: 'agent' });
             if (plan.undo) { // smart-arrange — "undo that": the store's one undo step
                 const s = this.host.store();
+                if (plan.redo && (plan.redo === 'redo' || s?.redoLabel !== undefined)) { // look7 K112: it took back one more change
+                    const label = s?.redoLabel, r = s?.redo ? s.redo() : { ok: false as const, error: 'Redo is not available here. Use Ctrl+Shift+Z.' };
+                    const explanation = r.ok ? `“${label ?? 'The last undone change'}” is back.` : /^Nothing to redo/.test(r.error) ? 'There is nothing to redo in this room.' : r.error;
+                    this.patchEntry(id, { plan: { ...plan, explanation }, status: 'answered' }); if (r.ok) this.host.message?.(explanation); return;
+                }
                 const label = s?.undoLabel;
                 const r = s?.undo ? s.undo() : { ok: false as const, error: 'Undo is not available here. Use Ctrl+Z in build mode.' };
                 const explanation = r.ok ? `Undid “${label ?? 'the last change'}”. Everything is back where it was.` : /^Nothing to undo/.test(r.error) ? 'There is nothing to undo in this room.' : r.error;

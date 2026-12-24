@@ -223,12 +223,13 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
     const controls = focus.controls;
     const station = state.screen?.id as TerminalWorkstation | undefined;
     const attached = state.phase === 'attaching' || state.phase === 'attached';
-    const shown = attached && !!station;
+    const exists = !!station && (focus.stationIds() as readonly string[]).includes(station); // look7 K114: the desk in view was removed; drawing it blanked the whole world
+    const shown = attached && exists;
     const box = React.useRef<HTMLDivElement>(null);
 
     // Another desk took the keys (station switch, mirror, task panel): leave this screen.
     React.useEffect(() => {
-        if (shown && station && focus.activeStation() !== station) focus.exit();
+        if (attached && station && (!exists || focus.activeStation() !== station)) focus.exit();
     });
 
     // Full screen copies its own DOM selection with Ctrl+Shift+C.
@@ -302,7 +303,7 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
     // One bar says it all: project, desk, tabs, live state and bell. Text only when not plainly live.
     const live = desk.state.phase === 'live';
     const status = live ? '' : desk.state.statusText;
-    const bells = props.frames[station].unreadBells ?? 0;
+    const bells = props.frames[station]?.unreadBells ?? 0;
     // A click on the layer's own margin must not take focus away from the terminal.
     const keepFocus = (event: React.MouseEvent): void => { if (event.target === event.currentTarget) event.preventDefault(); };
     const layer = <div ref={box} className={`omo-focus-layer ${state.full ? 'is-full' : 'is-screen'} ${settled ? 'is-settled' : ''} ${split ? 'is-split' : ''}`}
@@ -330,7 +331,7 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
             <span className="omo-focus-sep is-end" aria-hidden="true" />
         </div>
         <div className="omo-focus-panes" onMouseDown={keepFocus}>
-            {panes.map(s => <FocusPane key={s} station={s} frame={props.frames[s]} desk={props.desk(s)} active={s === station} split={split}
+            {panes.map(s => <FocusPane key={s} station={s} frame={props.frames[s] ?? { lines: [] }} desk={props.desk(s)} active={s === station} split={split}
                 comfort={focus.comfort} typing={controls.typing} refocus={refocus} activate={() => focus.switchTo(s)} />)}
         </div>
     </div>;

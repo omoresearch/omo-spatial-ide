@@ -427,3 +427,31 @@ test('review 12: keep lines add nothing, names with “and” work, a lamp is no
     assert.deepEqual(run(w, 'make the first desk called Captain face the window').ops, []);
     const l = grow(grow(kitWorld(), 'add a room called "Lamp"'), 'add a lamp in HQ'), room = l.entities.find(e => e.kind === 'room'); assert.ok(!run(l, 'remove the lamp in HQ').ops.some(o => o.id === room.id));
 });
+test('K110: a desk on another floor moves inside its own room', () => {
+    const grow = (w, q) => { const r = applyWorldOps(w, planWithRules(w, q).ops); assert.ok(r.ok, q); return r.world; }, w = grow(kitWorld(), 'make a meeting room');
+    const room = w.entities.find(e => e.kind === 'room'), desk = w.entities.filter(e => e.kind === 'station' && Math.abs(e.transform.x - room.transform.x) < room.width / 2)[1];
+    for (const q of ['to the left', 'to the right', 'left 2 m', 'to the back wall', 'to the left wall', 'to the middle']) {
+        const ops = lib('common/casual-admin.js').planRequest(w, `move ${desk.label} ${q}`, { at: { x: room.transform.x, z: room.transform.z } }).ops;
+        for (const o of ops) { assert.equal(o.op, 'move', q); assert.ok(Math.abs(o.transform.x - room.transform.x) <= room.width / 2 && Math.abs(o.transform.z - room.transform.z) <= room.depth / 2, `${q}: ${JSON.stringify(o.transform)}`); }
+        if (q === 'to the left') assert.ok(ops.length === 1 && Math.abs(desk.transform.x - ops[0].transform.x - 1) < 0.02, JSON.stringify(ops));
+    }
+});
+test('K111: undo puts a removed desk back in its old place, so desk numbers stay', () => {
+    const { diffWorlds } = lib('browser/world-store.js'), w = kitWorld(), order = x => x.entities.map(e => e.id);
+    for (const ids of [['terminal'], ['terminal', 'terminal-2'], [w.entities.at(-1).id], w.entities.filter(e => e.kind === 'station').map(e => e.id)]) {
+        const gone = applyWorldOps(w, ids.map(id => ({ op: 'remove', id }))); assert.ok(gone.ok); const back = applyWorldOps(gone.world, diffWorlds(gone.world, w)); assert.ok(back.ok); assert.deepEqual(order(back.world), order(w), ids.join());
+    }
+});
+test('K112: “put that back” after an undo is a redo, “redo” works, otherwise it is an undo', () => {
+    const { redoRequest } = lib('common/project-arrange.js');
+    for (const q of ['redo', 'redo that', 'pls redo', 'undo the undo']) assert.equal(redoRequest(q), 'redo', q);
+    for (const q of ['put that back', 'ok put it back', 'bring it back']) assert.equal(redoRequest(q), 'put-back', q);
+    for (const q of ['undo', 'put it back how it was', 'bring back the desk', 'put the desk back', 'go back']) assert.equal(redoRequest(q), undefined, q);
+});
+test('K113: a desk that is only the place is not added', () => {
+    const run = q => lib('common/casual-admin.js').planRequest(kitWorld(), q), adds = q => run(q).ops.filter(o => o.op === 'add');
+    for (const q of ['make the desks closer together', 'add a wall between desk 1 and desk 2', 'put a cat on desk 2', 'add a name to desk 1', 'make the desks nicer']) assert.ok(!adds(q).some(o => o.entity.kind === 'station'), `${q}: ${JSON.stringify(run(q).ops)}`);
+    assert.match(run('put a cat on desk 2').explanation, /do not have .*cat/);
+    for (const q of ['add a desk next to desk one', 'add 2 more desks', 'add a codex desk near the window', 'make a desk called Captain', 'give me another desk by desk two']) assert.ok(adds(q).some(o => o.entity.kind === 'station'), q);
+    assert.ok(adds('add a lamp next to desk two').every(o => o.entity.kind === 'decor')); assert.ok(adds('put a tv on the wall').some(o => o.entity.kind === 'monitor-wall'));
+});

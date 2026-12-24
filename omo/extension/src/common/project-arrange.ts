@@ -67,6 +67,12 @@ export function isSmartArrangeRequest(prompt: string): boolean {
 export function isUndoRequest(prompt: string): boolean {
     return /^\s*(?:pls\s+|please\s+|ok\s+|now\s+)?(?:undo|revert|roll ?back|go back|take (?:that|it) back|put (?:it|everything|them|that) back)\b(?:\s+(?:that|it|this|the last (?:one|change)|please|pls|how it was|to how it was|as it was))*\s*[.!]*\s*$/i.test(String(prompt ?? ''));
 }
+/** look7 K112: "redo" always; "put that back" / "bring it back" only right after an undo (then it is not one more undo). */
+export function redoRequest(prompt: string): 'redo' | 'put-back' | undefined {
+    const s = String(prompt ?? '').trim().replace(/^(?:(?:pls|please|ok|okay|no|now|wait)[, ]+)+/i, '').replace(/(?:[, ]+(?:pls|please|again))*\s*[.!]*$/i, '');
+    if (/^(?:re-?do|undo (?:the|that|my|last) undo)(?: (?:that|it|this|the last (?:one|change)))?$/i.test(s)) return 'redo';
+    return /^(?:put|bring) (?:it|that|them|this|everything) back$/i.test(s) ? 'put-back' : undefined;
+}
 /** "move the tests closer", "bring the api a bit nearer to web". */
 export function closerRequest(prompt: string): { what: string; to?: string } | undefined {
     const m = /^\s*(?:pls\s+|please\s+|can you\s+|could you\s+)?(?:move|bring|put|pull|shift|slide)\s+(.+?)\s+(?:a (?:bit|little|lot)\s+|much\s+|way\s+)?(?:closer|nearer)(?:\s+(?:to|towards?)\s+(.+?))?\s*(?:please|pls)?\s*[.!?]*\s*$/i.exec(String(prompt ?? ''));
