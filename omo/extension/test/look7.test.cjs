@@ -414,7 +414,8 @@ test('review 12: the saved world is copied to disk before its first overwrite af
         const a = new RoomsPersistStore(() => dir); await a.load(); await a.save({ set: { [k]: 'New 87' } }); assert.deepEqual(kept(), []);
         const b = new RoomsPersistStore(() => dir); await b.load(); await b.save({ set: { [k]: 'Old 88' } }); await b.save({ set: { [k]: 'Old 89' } }); assert.deepEqual(kept(), ['New 87']);
         await b.load(); await b.save({ remove: [k] }); assert.deepEqual(kept(), ['New 87', 'Old 89']);
-        for (let i = 0; i < 5; i++) { await b.save({ set: { [k]: `v${i}` } }); await b.load(); } await b.save({ set: { [k]: 'end' } }); assert.equal(kept().length, 3); assert.equal(kept().at(-1), 'v4');
+        for (let i = 0; i < 5; i++) { await b.save({ set: { [k]: `v${i}` } }); await b.load(); } await b.save({ set: { [k]: 'end' } }); assert.deepEqual(kept(), ['New 87', 'Old 89', 'v0', 'v1', 'v2', 'v3', 'v4']); // nothing young is dropped
+        const later = new RoomsPersistStore(() => dir, { now: () => Date.now() + 31 * 86_400_000 }); await later.load(); await later.save({ set: { [k]: 'late' } }); assert.deepEqual(kept(), ['v3', 'v4', 'end']);
         assert.equal(fs.statSync(path.join(dir, KEPT_WORLDS_FILE)).mode & 0o777, 0o600); assert.deepEqual(fs.readdirSync(dir).filter(f => f.endsWith('.tmp')), []);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

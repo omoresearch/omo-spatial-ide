@@ -632,13 +632,13 @@ export class OmoWorldWidget extends ReactWidget {
         this.admin = new AdminController({ service: this.worldAdminService, store: this.adminStore, storage: safeStorage(),
             project: () => this.project?.toString(), at: () => { const p = this.worldScene?.mode === 'walk' ? this.worldScene.getPlayerPose() : undefined; return p ? { x: p.x, z: p.z } : undefined; } /* look7 */, pins: () => [...this.buildMode.pins()], canEdit: () => this.canEditWorld(), // smart-arrange
             onChange: state => { const closed = this.adminState?.open && !state.open; this.adminState = state; this.update(); if (closed && !this.seat.seated) this.refocusWorld(); /* look7: the keys were dead after closing */ }, message: text => { this.feedback = text; this.update(); },
-            settled: () => { if (!this.seat.seated) this.refocusWorld(); } }); // look7 K108: WASD, Ctrl+Z and Esc were dead after Apply
+            settled: () => { if (this.seat.seated) return; this.worldScene?.releaseTyping(); /* else the next words ran in a desk's shell */ this.refocusWorld(); } }); // look7 K108: WASD, Ctrl+Z and Esc were dead after Apply
         this.adminState = this.admin.state;
         const adminEsc = (event: KeyboardEvent): void => { // look7 K108: the panel says Esc, also when the world has the keys
-            if (event.key !== 'Escape' || event.defaultPrevented || !this.adminState?.open || this.adminState.embedded || this.paletteOpen || this.seat.seated) return;
+            if (event.key !== 'Escape' || event.defaultPrevented || !this.isVisible || !this.room || document.querySelector('.dialogOverlay') || !this.adminState?.open || this.adminState.embedded || this.paletteOpen || this.seat.seated) return;
             const c = adminSceneControls(this.worldScene), a = document.activeElement;
             if (a !== document.body && !(c && a === c.element && !c.typing && !c.cameraOwned)) return;
-            event.preventDefault(); event.stopPropagation(); this.admin?.toggle(false);
+            event.preventDefault(); event.stopImmediatePropagation(); this.admin?.toggle(false); // only this: the same Esc reached the desk
         };
         window.addEventListener('keydown', adminEsc, true); this.toDispose.push({ dispose: () => window.removeEventListener('keydown', adminEsc, true) });
         const adminToggle = (): void => { if (this.room && !this.configuring) { this.worldScene?.releaseTyping(); this.admin?.toggle(); } };

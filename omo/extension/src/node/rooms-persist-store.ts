@@ -11,7 +11,7 @@ const MAX_CORRUPT_COPIES = 3;
 const BACKUP_EVERY_MS = 60_000;
 /** look7: worlds as they were before the first overwrite after a start (newest last). */
 export const KEPT_WORLDS_FILE = 'omo-rooms-kept.json';
-const KEPT_PER_WORLD = 3, KEPT_TOTAL = 60, KEPT_MAX_BYTES = 16 * 1024 * 1024;
+const KEPT_PER_WORLD = 3, KEPT_MS = 30 * 86_400_000, KEPT_MAX_BYTES = 16 * 1024 * 1024; // every copy for 30 days, then the newest 3 per world
 interface KeptWorld { key: string; at: number; value: string }
 
 export interface RoomsStoreOptions { now?: () => number; log?: (m: string) => void; disabled?: boolean; ownerOnly?: boolean }
@@ -34,6 +34,7 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
     private chain: Promise<unknown> = Promise.resolve();
     private lastBackup = 0;
     private keptSinceLoad = new Set<string>(); // look7
+    private backupFrozen = false; // look7: .bak holds a world that could not be kept elsewhere
     private readonly now: () => number;
     private readonly log: (m: string) => void;
 
@@ -109,7 +110,7 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
         const body = JSON.stringify({ ...next, savedAt: this.now() }) + '\n';
         if (Buffer.byteLength(body) > ROOMS_MAX_FILE_BYTES) throw new Error('The rooms file would be too large.');
         // The file on disk was written by this store (a bad one was moved aside at load), so a plain copy is a good backup.
-        if (this.now() - this.lastBackup >= BACKUP_EVERY_MS) {
+        if (!this.backupFrozen && this.now() - this.lastBackup >= BACKUP_EVERY_MS) {
             const bakTemp = `${file}.bak.${process.pid}.tmp`; // copy then rename: a crash mid-copy never tears the backup
             try { await fs.promises.copyFile(file, bakTemp); await fs.promises.chmod(bakTemp, 0o600).catch(() => undefined); await fs.promises.rename(bakTemp, `${file}.bak`); this.lastBackup = this.now(); }
             catch { await fs.promises.rm(bakTemp, { force: true }).catch(() => undefined); /* nothing to keep yet */ }
@@ -127,26 +128,29 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
      * look7: a stale window copy can carry a higher number than the saved world (a hard kill, a slow load, full window
      * storage), and then replaces it. The saved world is copied to a side file before its first overwrite after each load.
      */
-    private async keepWorlds(before: Record<string, string>, after: Record<string, string>): Promise<void> {
+    private async keepWorlds(before: Record<string, string>, after: Record<string, string>): Promise<boolean> {
         const lost = Object.keys(before).filter(k => k.startsWith('omo.world.v2:') && before[k] !== after[k] && !this.keptSinceLoad.has(k));
-        if (!lost.length) return;
-        const file = path.join(path.dirname(this.file()), KEPT_WORLDS_FILE), temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
+        if (!lost.length) return true;
+        let file = path.join(path.dirname(this.file()), KEPT_WORLDS_FILE); const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 8)}.tmp`;
         try {
             let list: KeptWorld[] = [];
-            try { const raw = JSON.parse(await this.readText(file)) as { worlds?: unknown }; if (Array.isArray(raw?.worlds)) list = (raw.worlds as KeptWorld[]).filter(w => typeof w?.key === 'string' && typeof w.value === 'string'); } catch { /* none yet, or unreadable */ }
+            try { const raw = JSON.parse(await this.readText(file)) as { worlds?: unknown }; if (Array.isArray(raw?.worlds)) list = (raw.worlds as KeptWorld[]).filter(w => typeof w?.key === 'string' && typeof w.value === 'string'); } catch (e) { const code = (e as NodeJS.ErrnoException).code; if (code && code !== 'ENOENT') file = file.replace(/\.json$/, `-${this.now()}.json`); /* cannot be read now: never replace it */ }
             for (const key of lost) {
                 list = list.filter(w => w.key !== key || w.value !== before[key]);
                 list.push({ key, at: this.now(), value: before[key] });
-                const mine = list.filter(w => w.key === key); for (const w of mine.slice(0, -KEPT_PER_WORLD)) list.splice(list.indexOf(w), 1);
+                const mine = list.filter(w => w.key === key); for (const w of mine.slice(0, -KEPT_PER_WORLD)) if (!(this.now() - w.at < KEPT_MS)) list.splice(list.indexOf(w), 1);
             }
-            list = list.slice(-KEPT_TOTAL);
             let body = JSON.stringify({ format: 'omo-rooms-kept', version: 1, worlds: list });
-            while (Buffer.byteLength(body) > KEPT_MAX_BYTES && list.length > lost.length) { list.shift(); body = JSON.stringify({ format: 'omo-rooms-kept', version: 1, worlds: list }); }
+            while (Buffer.byteLength(body) > KEPT_MAX_BYTES && list.length > lost.length) {
+                const day = (w: KeptWorld): string => `${w.key} ${Math.floor(w.at / 86_400_000)}`, seen = new Set<string>(); // too large: first drop later copies of the same world and day, then the oldest
+                const extra = list.slice(0, -lost.length).findIndex(w => { const d = day(w); if (seen.has(d)) return true; seen.add(d); return false; });
+                list.splice(extra < 0 ? 0 : extra, 1); body = JSON.stringify({ format: 'omo-rooms-kept', version: 1, worlds: list }); }
             const handle = await fs.promises.open(temp, 'w', 0o600);
             try { await handle.writeFile(body, 'utf8'); await handle.sync(); } finally { await handle.close(); }
             await fs.promises.rename(temp, file);
             for (const key of lost) this.keptSinceLoad.add(key);
-        } catch (e) { await fs.promises.rm(temp, { force: true }).catch(() => undefined); this.log(`the earlier world could not be kept: ${e}`); }
+        } catch (e) { await fs.promises.rm(temp, { force: true }).catch(() => undefined); this.log(`the earlier world could not be kept: ${e}`); return false; }
+        return true;
     }
 
     private queue<T>(fn: () => Promise<T>): Promise<T> {
@@ -174,8 +178,8 @@ export class RoomsPersistStore implements OmoRoomsPersistService {
             const done = { ok: true, state: this.state, count: Object.keys(entries).length, ...(dropped.length ? { dropped } : {}) };
             if (!changed) return done;
             const next: RoomsFile = { ...data, entries };
-            await this.keepWorlds(data.entries, entries);
-            try { await this.write(next); this.data = next; return done; }
+            const kept = await this.keepWorlds(data.entries, entries); if (!kept && !this.backupFrozen) this.lastBackup = 0; // then .bak takes the earlier world now and stays
+            try { await this.write(next); if (!kept) this.backupFrozen = true; this.data = next; return done; }
             catch (e) { this.log(`rooms file write failed: ${e}`); return { ok: false, state: this.state, count: Object.keys(data.entries).length, error: String((e as Error)?.message ?? e) }; }
         });
     }
