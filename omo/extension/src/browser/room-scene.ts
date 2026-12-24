@@ -59,7 +59,7 @@ import { LIGHT_RIG } from './world-look'; // beauty:foundation
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'; // beauty:foundation
 import type { StyleKit } from '../common/world-style-kits'; // sky:merge M1
 import { watchContextLoss } from './context-loss'; // agent-devs fix 1
-import { paintLoopSign, repaintSign } from './world-scene-loops'; // open loops v1
+import { buildBeacon, paintLoopSign, repaintSign, wantsBeacon } from './world-scene-loops'; // open loops v1
 import { viewKey, type AreaView } from '../common/open-loops'; // open loops v1
 import { installGpuKeepAwake, keepAwakeEnabled } from './gpu-keep-awake'; // look2b
 export type { CodeReviewFrame } from '../common/code-review-preview';
@@ -813,10 +813,13 @@ export class RoomScene {
             const name = String(sign.userData.roomName ?? item.entity.label ?? ''), view = views.get(name.toLowerCase());
             const key = view ? viewKey(view) : '';
             if (view) shown[id] = { state: view.state, sign: view.sign, grey: view.grey };
+            const root = item.built.root, beacon = root.getObjectByName('loop-beacon') as THREE.Mesh | undefined; // look7
+            if (wantsBeacon(view) && !beacon) { const b = buildBeacon(item.entity.width, item.entity.depth); b.visible = this.navigation === 'overview'; root.add(b); this.invalidate(); }
+            else if (!wantsBeacon(view) && beacon) { root.remove(beacon); beacon.geometry.dispose(); (beacon.material as THREE.Material).dispose(); this.invalidate(); }
             if (this.loopKeys.get(id) === key && sign.userData.loopKey === key) continue;
             if (repaintSign(sign, paintLoopSign(name, view))) { this.loopKeys.set(id, key); sign.userData.loopKey = key; this.loopRepaints++; this.invalidate(); }
         }
-        this.setData('roomLoops', JSON.stringify(shown)); this.setData('loopRepaints', String(this.loopRepaints));
+        this.setData('roomBeacons', JSON.stringify([...this.entities].filter(([, i]) => i.built.root.getObjectByName('loop-beacon')).map(([id]) => id))); this.setData('roomLoops', JSON.stringify(shown)); this.setData('loopRepaints', String(this.loopRepaints));
     }
     /** open loops v1: glide to just outside a room's main door, facing its sign. */
     goToRoomDoor(id: string): void {
@@ -996,6 +999,8 @@ export class RoomScene {
         this.worldLook = id; this.setData('worldLookWanted', id);
         if (this.world && !this.disposed) this.applyWorld(this.world);
     }
+    /** look7: false when the world on screen is not the bright hall (looks A/B/C only restyle that hall). */
+    worldLookApplies(): boolean { return this.hallActive; }
     getWorldLook(): { wanted: WorldLookId; shown: WorldLookId; light: boolean; failed: boolean } {
         const shown = (this.hallShownKey?.split('#')[1] ?? 'C') as WorldLookId; // review nit 3: what is drawn, not what is loading
         return { wanted: this.worldLook, shown, light: !!this.renderer && this.quality().tier === 'low', failed: this.kitMissing.has(`office-hall#${this.worldLook}`) };
@@ -1441,6 +1446,7 @@ export class RoomScene {
         if (changed && this.renderer) this.renderer.shadowMap.needsUpdate = true;
     }
     setNavigation(mode: 'walk' | 'overview'): void {
+        for (const item of this.entities.values()) { const b = item.built.root.getObjectByName('loop-beacon'); if (b) b.visible = mode === 'overview'; } // look7
         this.navigation = mode; this.camera.fov = mode === 'walk' ? (this.hallActive ? CALM_FOV : 65) : 38; this.camera.updateProjectionMatrix(); // look-dev: calmer FOV in the hall
         this.walker?.setEnabled(mode === 'walk' && !this.contextLost); // agent-devs: no keys to a lost view
         this.cutRooms(); this.applyKitView(); // w3:render — rooms: full walls when walking, low cutaway walls in the overview; world-ui (3) kit cut-away + bloom

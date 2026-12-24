@@ -1,0 +1,38 @@
+/**
+ * look7: the way people really type to the world admin ("make it bigger", "where is my terminal", "hi", "rename this to
+ * Backend"). In look6 half of 32 such requests got "I did not understand". Pure rules, no agent: a line becomes either a
+ * request the planner already knows (`rewrite`) or a plain answer that says what works instead (`answer`).
+ */
+import type { WorldSpec } from './world-model';
+import { activeKit } from './world-style-kits';
+import { answerQuestion, worldSnapshot } from './omo-agent';
+
+export type Casual = { rewrite: string } | { answer: string };
+const CAN = 'I can add, move, rename or remove desks, rooms, screens, sofas, plants and lamps, and tidy the room. For example: “add 2 desks”, “add a meeting room”, “move desk two left”, “arrange it based on the code base”, “undo”.';
+
+export function casualRequest(world: WorldSpec, prompt: string): Casual | undefined {
+    const text = String(prompt ?? '').trim().replace(/\s+/g, ' ');
+    const s = text.toLowerCase().replace(/[’']/g, '').replace(/[.!?]+$/, '')
+        .replace(/^(?:(?:pls|please|plz|ok|okay|hey|omo|now|can (?:u|you|we)|could (?:u|you|we)|i want (?:u|you) to)[, ]+)+/, '').replace(/[, ]+(?:pls|please|plz|thanks|thx)$/, '').trim();
+    if (/^(?:hi+|hello|hey|yo|sup|good (?:morning|evening|afternoon))(?: there)?$/.test(s)) return { answer: `Hi. ${CAN}` };
+    if (/^(?:help|what (?:can|do) (?:u|you) do|what can i (?:say|ask|do)|how does this work|examples?)$/.test(s)) return { answer: CAN };
+    if (/^(?:thanks?|thank (?:u|you)|thx|nice|cool|great|good)$/.test(s)) return { answer: 'You are welcome. Tell me when you want something changed.' };
+    if (/^(?:where|find|locate|whats|what is|list|how many|what do i have)\b/.test(s)) {
+        const a = answerQuestion(worldSnapshot(world), s.replace(/^whats/, 'what is').replace(/^where(?:s| is| are| r) my (?:terminals?|desks?|shells?)$/, 'where is the desk'));
+        if (a) return { answer: a.text.replace(/, highlighted\.$/, '. Press Ctrl+K and type its name to go there.') };
+    }
+    const named = /^(?:re-?name|call|name) (?:this|it|this (?:place|office|room|world|project))(?: (?:to|as))? (.+)$/.exec(s);
+    if (named) return { rewrite: `rename the world to ${text.replace(/[.!?]+$/, '').slice(-named[1].length)}` };
+    const size = /^(?:make|get) (?:it|this|this place|everything|the place|the office)(?: a (?:bit|little|lot))?(?: much| way)? (bigger|larger|smaller)$/.exec(s);
+    if (size) return { rewrite: `make the room ${size[1]}` };
+    if (/^(?:clean|tidy)\b.*(?:up|room|place|desks?|it|this)?$/.test(s) || /^(?:move|put|bring) (?:the |all |my )*desks (?:closer|nearer)(?: together)?$/.test(s)) return { rewrite: 'arrange the desks in a grid' };
+    if (/\b(?:library|reading room)\b/.test(s) && /^(?:have|add|make|build|give me|i want|i need|we need|create)\b/.test(s)) return { rewrite: 'add a room called Library' };
+    if (/^(?:start over|start again|reset|bring back the old (?:room|one|world)|put it back)\b/.test(s)) return { answer: 'I can take back one change at a time: say “undo”. To begin with a fresh room, press Ctrl+K and type “starter world”. You see it first, and Apply keeps it.' };
+    if (/\b(?:night|dark|darker|brighter|bright|lighting|sunset|evening|day ?time|morning)\b/.test(s) && !/\b(?:lamps?|desks?|theme)\b/.test(s)) {
+        const more = 'Say “add 2 lamps” for more light inside.';
+        return { answer: activeKit(world)?.hall ? `The daylight is part of the room. Press Ctrl+K and type “World look” to pick Bright, Warm painterly or Realistic. ${more}` : `I cannot change the time of day: this room's light is part of its design. ${more}` };
+    }
+    if (/\b(?:ugly|boring|nicer|prettier|beautiful|cozy|cosy|cafe|coffee shop|look (?:better|nice|good|like))\b/.test(s)) return { rewrite: 'add a sofa and 2 plants and a lamp' };
+    if (/\b(?:floor|walls?|ceiling)\b.*\b(?:wood|wooden|white|black|marble|colou?r|red|blue|green|brick|concrete)\b/.test(s)) return { answer: 'I cannot change the floor or wall material: it is part of the room design. A rug or a different starter world changes the feel: say “add a rug”, or press Ctrl+K and type “starter world”.' };
+    return undefined;
+}

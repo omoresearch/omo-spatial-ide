@@ -1,3 +1,4 @@
+import { MessageService } from '@theia/core/lib/common/message-service';
 import { starterTheme } from './starter-world'; // world-ui (g)
 import { worldLoadGate } from './world-load-gate'; // r6
 import * as React from 'react';
@@ -233,6 +234,7 @@ export class OmoWorldWidget extends ReactWidget {
     // --- ide-home: start in your project (home screen / seated at desk 1). See home-controller.ts. ---
     @inject(OmoHomeService) @optional() protected readonly homeService?: OmoHomeService;
     @inject(OmoSeatService) protected readonly seat!: OmoSeatService;
+    @inject(MessageService) protected readonly messages!: MessageService; // look7
     @inject(OmoClaudePanel) @optional() protected readonly claudePanel?: OmoClaudePanel;
     private home?: HomeController;
     private homeController(): HomeController {
@@ -255,7 +257,7 @@ export class OmoWorldWidget extends ReactWidget {
         try { const list = await this.runtime.listWorkspaces(); this.roomActivity = list.map(w => ({ projectUri: w.projectUri, tabs: w.tabs.map(t => ({ busy: t.busy, state: t.state, kind: t.kind })) })); if (this.paletteOpen) this.update(); } catch { /* runtime not ready */ }
     }
     /** Leave this room for another project's room. Desks here keep running (tmux); the other room's desks re-attach. */
-    private goToRoom(path: string): void { this.closePalette(); this.homeController().open(path); }
+    private goToRoom(path: string): void { this.closePalette(); void this.homeController().openRoom(path).then(gone => { if (gone) { if (this.seat.seated) void this.messages.warn(gone); else this.note(gone, 12000, true); this.update(); } }); }
     private newProjectRoom = (): void => { this.closePalette(); void (async () => {
         const { SingleTextInputDialog } = await import('@theia/core/lib/browser/dialogs');
         const name = await new SingleTextInputDialog({ title: 'New project room', placeholder: 'Project name', initialValue: '', validate: v => v.trim() ? '' : 'Type a name' }).open();
@@ -909,7 +911,7 @@ export class OmoWorldWidget extends ReactWidget {
             { id: 'view-code', group: 'Go to', label: 'Code review', hint: 'Review project changes', icon: 'terminal', run: () => this.chooseView('code') });
         for (const info of this.stationList) out.push({ id: `desk-${info.id}`, group: 'Desks', label: info.name, hint: this.stations.locked(info.id) ? 'Locked' : 'Walk to its screen',
             keys: info.slot <= 9 && !this.worldHasFloors() ? `Ctrl+${info.slot}` : undefined, icon: 'monitor', // r3: with floors, Ctrl+n is the floor
-            run: () => { this.closeWorkspacePanels(); this.chooseStation(info.id); this.focusMode.attachTo(info.id as TerminalWorkstation); } });
+            run: () => { if (this.seat.seated) this.seat.stand(false); /* look7: seated, the desk took the keys behind the IDE and typing was lost */ this.closeWorkspacePanels(); this.chooseStation(info.id); this.focusMode.attachTo(info.id as TerminalWorkstation); } });
         if (ROOM_KITS[this.room?.kit ?? 'hermes-desk'].webWall) out.push({ id: 'desk-web', group: 'Desks', label: 'Web wall', icon: 'window', run: () => this.chooseStation('web') });
         out.push(
             { id: 'desk-mirror', group: 'Desks', label: `Mirror · ${this.stationName(this.mirrorTarget)}`, icon: 'split', run: () => this.selectStation('mirror') },
@@ -979,7 +981,10 @@ export class OmoWorldWidget extends ReactWidget {
     }
     // --- look3 (Kaviru): Settings > World look — C (default) / A warm painterly / B realistic. Instant, saved on this device. ---
     private chooseWorldLook = (id: WorldLookId): void => {
-        saveWorldLook(id); this.worldScene?.setWorldLook(id); this.update();
+        saveWorldLook(id); this.worldScene?.setWorldLook(id);
+        const label = WORLD_LOOKS.find(l => l.id === id)?.label ?? id; // look7: outside the bright hall nothing changed and nothing said why
+        if (this.worldScene && !this.worldScene.worldLookApplies()) this.note(`World look “${label}” is saved. It changes the bright office hall only; this world keeps its own style.`, 9000, true);
+        this.update();
     };
     private worldLookPicker(): React.ReactNode {
         const now = this.worldScene?.getWorldLook() ?? { wanted: readWorldLook(), shown: readWorldLook(), light: false, failed: false };

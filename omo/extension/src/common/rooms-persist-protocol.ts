@@ -28,7 +28,8 @@ export const ROOMS_PERSIST_PREF = 'omo.test.roomsPersistOff';
 
 /**
  * Window-storage keys that hold rooms and their layouts, and what each room's desks are attached to.
- * Device preferences (look, quality, names, voice) and typed drafts are NOT persisted here.
+ * look7: the few choices a person would notice losing are kept too (window storage belongs to the port, so one crash that
+ * moved the port reset them). Quality, voice and typed drafts are still NOT persisted here.
  */
 export const TRACKED_PREFIXES: readonly string[] = [
     'omo.rooms.v1',              // the rooms list (every project room this device visited)
@@ -45,7 +46,8 @@ export const TRACKED_PREFIXES: readonly string[] = [
     'omo.pins.v1:',              // pins in a room
     'omo.return.v1:',            // where you were standing in a room
     'omo.home.last',             // the last project opened
-    'omo.loops.ack.v1'           // open loops v1: done-check acknowledgements (loop id -> when)
+    'omo.loops.ack.v1',          // open loops v1: done-check acknowledgements (loop id -> when)
+    'omo.worldLook', 'omo.displayName', 'omo.seated', 'omo.coach.v1', 'omo.walkTipSeen', 'omo.admin.agent.v1' // look7: choices
 ];
 
 export function tracksKey(key: unknown): key is string {

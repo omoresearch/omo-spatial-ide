@@ -1,6 +1,6 @@
 /* w2:admin — the in-world World admin console. Values come from design-tokens.css. */
 .omo-admin-panel {
-    position: absolute; z-index: 30; top: var(--omo-sp-4); right: var(--omo-sp-4); bottom: 52px;
+    position: absolute; z-index: 30; top: var(--omo-wb-top, var(--omo-sp-4)); /* look7: below the top bar */ right: var(--omo-sp-4); bottom: 52px;
     width: min(440px, calc(100% - 2 * var(--omo-sp-4))); display: flex; flex-direction: column; gap: var(--omo-sp-2);
     padding: var(--omo-sp-3); background: var(--omo-glass-strong); backdrop-filter: var(--omo-glass-blur);
     border: 1px solid var(--omo-line-2); border-radius: var(--omo-r-lg); box-shadow: var(--omo-shadow-3);

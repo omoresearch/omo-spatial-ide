@@ -1,0 +1,70 @@
+// look7: found by using look6 the way Kaviru does (goal-outputs/2026-12-24/kaviru/look7/FINDINGS.md).
+const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const ROOT = path.resolve(__dirname, '../..'), lib = p => require(path.join(ROOT, 'extension/lib', p));
+const { planWithRules } = lib('common/world-admin-rules.js'), { casualRequest } = lib('common/casual-admin.js');
+const { applyWorldOps } = lib('common/world-model.js'), { activeKit } = lib('common/world-style-kits.js'), { WORLD_TEMPLATES } = lib('common/world-templates.js');
+const kitWorld = () => { const t = WORLD_TEMPLATES.find(x => activeKit(x.world)); assert.ok(t, 'a template with a finished kit room'); return { ...JSON.parse(JSON.stringify(t.world)), revision: 0 }; };
+const plan = (w, q) => { const c = casualRequest(w, q); if (c && 'answer' in c) return { explanation: c.answer, ops: [], notes: [], answered: true }; return planWithRules(w, c ? c.rewrite : q); };
+
+test('casual requests get a change or a useful answer, never "I did not understand"', () => {
+    for (const q of ['can u make it bigger', 'this room is ugly make it nicer', 'where is my terminal', 'rename this to Backend', 'make it night', 'its too dark in here', 'clean this place up', 'can we have a library',
+        'what can u do', 'hi', 'start over', 'make it look like a cafe', 'change the floor to wood', 'move the desks closer together', 'bring back the old room', 'add a big screen on the wall']) {
+        const r = plan(kitWorld(), q);
+        assert.doesNotMatch(`${r.explanation} ${r.notes.join(' ')}`, /did not understand|could not tell what|Entity |\bJSON\b|schema/i, `${q} -> ${r.explanation}`);
+    }
+});
+test('casual rules leave ordinary requests alone', () => {
+    for (const q of ['add 2 desks', 'move desk two left 2 m', 'rename desk one to Build', 'add a plant and a lamp', 'arrange the desks in a U-shape', 'remove the mirror']) assert.equal(casualRequest(kitWorld(), q), undefined, q);
+});
+test('"rename this to Backend" renames the world and keeps the case', () => {
+    const w = kitWorld(), r = plan(w, 'rename this to Backend'), n = applyWorldOps(w, r.ops);
+    assert.ok(n.ok); assert.equal(n.world.name, 'Backend');
+});
+test('a new room next to a finished room is a floor: the room keeps its look', () => {
+    const w = kitWorld(), kit = activeKit(w).id, r = planWithRules(w, 'make a meeting room'), n = applyWorldOps(w, r.ops);
+    assert.ok(r.proposal, r.explanation); assert.ok(n.ok); assert.equal(activeKit(n.world)?.id, kit);
+    assert.ok(n.world.entities.some(e => e.kind === 'room' && e.floor && /meeting/i.test(e.label)));
+});
+test('"add a test desk" is called Test desk, and can then be found', () => {
+    const w = kitWorld(), r = planWithRules(w, 'add a test desk'), n = applyWorldOps(w, r.ops);
+    assert.ok(n.ok); const d = n.world.entities.find(e => e.label === 'Test desk'); assert.ok(d, r.explanation);
+    assert.ok(!/could not find/.test(planWithRules(n.world, 'move the test desk left 1 m').explanation));
+    const plain = applyWorldOps(w, planWithRules(w, 'add a new desk').ops); assert.ok(plain.world.entities.some(e => /^Desk /.test(e.label ?? '')));
+});
+test('"put a table in the meeting room" never builds a second meeting room', () => {
+    let w = kitWorld(); w = applyWorldOps(w, planWithRules(w, 'make a meeting room').ops).world;
+    const rooms = w.entities.filter(e => e.kind === 'room').length, r = planWithRules(w, 'put a table in the meeting room');
+    const n = r.ops.length ? applyWorldOps(w, r.ops).world : w; assert.equal(n.entities.filter(e => e.kind === 'room').length, rooms, r.explanation);
+});
+test('PATH from the login shell: noisy profile, slow profile, other shells', async () => {
+    const L = require(path.join(ROOT, 'packaging/desktop/main-logic.cjs')), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'l7-'));
+    const sh = (name, body) => { const p = path.join(dir, name, 'bash'); fs.mkdirSync(path.dirname(p)); fs.writeFileSync(p, `#!/bin/bash\n${body}\n`, { mode: 0o755 }); return p; };
+    try {
+        const run = 'eval "$2"';
+        assert.equal(await L.loginShellPath(sh('noisy', `echo "Welcome!"; export PATH="/x/nvm/bin:/usr/bin:/bin"; ${run}`), process.env), '/x/nvm/bin:/usr/bin:/bin');
+        const t = Date.now(); assert.equal(await L.loginShellPath(sh('slow', 'sleep 30'), process.env, 400), ''); assert.ok(Date.now() - t < 3000);
+        assert.equal(await L.loginShellPath('/usr/bin/fish', process.env), '');
+        assert.equal(await L.loginShellPath('/nope/zsh', process.env), '');
+        assert.equal(L.mergePath('/a:/b', '/b:/c', ''), '/a:/b:/c');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+test('port: the usual port is waited for after a leftover check, and the second choice is steady', async () => {
+    const { choosePort } = require(path.join(ROOT, 'packaging/desktop-launch.cjs'));
+    let busy = 3, checks = 0; const free = async p => p !== 3290 || --busy < 0;
+    assert.equal(await choosePort({}, {}, { free, leftover: () => { checks++; }, waitMs: 3000 }), 3290); assert.equal(checks, 1);
+    assert.equal(await choosePort({}, {}, { free: async p => p > 3291, leftover: () => {}, waitMs: 10 }), 3292);
+});
+test('code-base arrange: everything in a room moves with it (a coffee table stayed behind)', () => {
+    const { planLayout } = lib('common/project-arrange.js'); let w = kitWorld();
+    for (const q of ['add a sofa and 2 plants and a lamp', 'add a coffee table']) w = applyWorldOps(w, planWithRules(w, q).ops).world;
+    const desk = name => [{ name, tabs: [{ name: 'Shell', kind: 'shell' }] }];
+    const p = planLayout(w, { summary: 's', zones: [{ name: 'Backend', why: 'a', desks: desk('Api') }, { name: 'Frontend', why: 'b', desks: desk('Web') }] });
+    assert.ok(p.proposal, p.explanation); const n = applyWorldOps(w, p.proposal.ops).world, rooms = n.entities.filter(e => e.kind === 'room');
+    const out = n.entities.filter(e => e.kind !== 'room' && !rooms.some(r => Math.abs(e.transform.x - r.transform.x) <= r.width / 2 + 0.3 && Math.abs(e.transform.z - r.transform.z) <= r.depth / 2 + 0.3));
+    assert.deepEqual(out.map(e => e.label ?? e.id), []);
+});
+test('overview beacon: only a room that needs you, never a stale sign', () => {
+    const { wantsBeacon } = lib('browser/world-scene-loops.js');
+    assert.equal(wantsBeacon({ state: 'needs-you', grey: false }), true); assert.equal(wantsBeacon({ state: 'needs-you', grey: true }), false);
+    for (const state of ['blocked', 'done-check', 'working', 'quiet']) assert.equal(wantsBeacon({ state, grey: false }), false); assert.equal(wantsBeacon(undefined), false);
+});

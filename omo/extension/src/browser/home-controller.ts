@@ -88,7 +88,7 @@ export class HomeController {
         const decision = decideHome({ enabled: true, isHome: this.info.isHome, hasRoom: this.host.hasRoom(), lastProject: last, currentProject: project?.path.fsPath(),
             skipReopen: session()?.getItem(SKIP_REOPEN_KEY) === '1' });
         if (decision === 'reopen' && last && await this.exists(last)) { this.open(last); return; }
-        if (decision === 'reopen' || decision === 'home') { this.phase = 'home'; worldLoadGate.open('home'); this.host.update(); return; }
+        if (decision === 'reopen' || decision === 'home') { if (decision === 'reopen' && last) this.error = `Your last project, “${last.split('/').pop() || last}”, is not there any more. It was moved, renamed or deleted.`; /* look7 */ this.phase = 'home'; worldLoadGate.open('home'); this.host.update(); return; }
         if (decision === 'legacy') { this.phase = 'legacy'; worldLoadGate.open('legacy'); this.host.update(); return; }
         this.phase = 'seat';
         try { local()?.setItem(LAST_PROJECT_KEY, project!.path.fsPath()); } catch { /* private mode */ }
@@ -134,11 +134,24 @@ export class HomeController {
 
     private async exists(path: string): Promise<boolean> { try { return !!(await this.deps.files.exists(URI.fromFilePath(path))); } catch { return false; } }
 
+    /** look7: open a room from the list. A folder that was moved or deleted is said plainly, and never becomes the last project. */
+    async openRoom(path: string): Promise<string | undefined> {
+        if (!await this.exists(path)) return `The folder for “${path.split('/').pop() || path}” is not there any more. It was moved, renamed or deleted. Put it back, or use Open project… to pick its new place.`;
+        this.open(path); return undefined;
+    }
     /** Open a folder as THE project (same window, Theia reloads onto it). */
     open(path: string): void {
         try { session()?.removeItem(SKIP_REOPEN_KEY); local()?.setItem(LAST_PROJECT_KEY, path); } catch { /* private mode */ }
         this.busy = `Opening ${path.split('/').pop() ?? 'project'}…`; this.host.update();
+        const before = this.host.project()?.path.fsPath();
         this.deps.workspace.open(URI.fromFilePath(path), { preserveWindow: true });
+        // look7: "You have unsaved changes" > Cancel keeps this page. The screen stayed on "Opening…" with every button off.
+        window.setTimeout(() => {
+            if (!this.busy) return;
+            this.busy = ''; this.error = `${path.split('/').pop() ?? 'The project'} was not opened. If you have unsaved changes, save them (Cmd+S or Ctrl+S) and try again.`;
+            try { if (before) local()?.setItem(LAST_PROJECT_KEY, before); } catch { /* private mode */ }
+            this.host.update();
+        }, 6000);
     }
     readonly openFolder = (): void => { void (async () => {
         const start = this.info?.home ? await this.deps.files.resolve(URI.fromFilePath(this.info.home)).catch(() => undefined) : undefined;

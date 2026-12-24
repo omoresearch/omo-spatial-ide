@@ -22,6 +22,7 @@
  *           - the answer must be JSON {summary, explanation, ops}; ops are checked with
  *             applyWorldOps against the sent world plus a no-secrets / no-host-paths scan.
  */
+import { casualRequest } from '../common/casual-admin'; // look7
 import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -318,7 +319,9 @@ export class WorldAdminBackend implements WorldAdminService {
             // smart-arrange — "undo that", "move the tests closer", "arrange it based on the code base" come first.
             const smart = await this.smartPlan(world, prompt, input);
             if (smart) return smart;
-            const result = planWithRules(world, prompt, input.wallSpot ? { wallSpot: input.wallSpot } : {});
+            const casual = casualRequest(world, prompt); // look7: how people really type
+            if (casual && 'answer' in casual) return { proposal: null, explanation: casual.answer, planner, steps: [], notes: [] };
+            const result = planWithRules(world, casual ? casual.rewrite : prompt, input.wallSpot ? { wallSpot: input.wallSpot } : {});
             // smart-arrange — the rules did not understand: the user's own agent may plan it (asked once), never a bare "did not understand".
             if (!result.proposal && /did not understand|could not tell what/.test(`${result.explanation} ${result.notes.join(' ')}`)) {
                 const free = await this.freeFormPlan(world, prompt, input);
@@ -424,7 +427,7 @@ export class WorldAdminBackend implements WorldAdminService {
         if (!consent.agents.length || input.agent === 'none') return undefined;
         if (input.agentForThis !== true) {
             return { proposal: null, consent: { ...consent, freeForm: true }, planner: 'rules', steps: [], notes: [],
-                explanation: `The built-in planner only knows fixed phrases, and this is not one of them. Your own agent can plan it instead (${consent.agents.map(a => a.title).join(', ')}): it gets the world and these words only, with no tools, and you still press Apply.` };
+                explanation: `The built-in planner only knows fixed phrases, and this is not one of them. Your own agent can plan it instead (${consent.agents.map(a => a.title).join(', ')}): it gets the world and these words only, with no tools, and you still press Apply. I ask each time, because your words go to the agent.` };
         }
         if (input.confirmedAgent !== true || !input.agent || !LOCAL_AGENT_IDS.includes(input.agent)) return undefined;
         const id = input.agent;

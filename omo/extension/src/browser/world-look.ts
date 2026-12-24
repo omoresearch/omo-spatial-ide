@@ -638,3 +638,8 @@ let hitMat: THREE.Material | undefined;
 export function lookHitBox(): THREE.Material { return hitMat ??= tag(new THREE.MeshBasicMaterial({ visible: false }), 'hit'); }
 /** A dark "off" screen inside the baked monitors (the IDE screen draws over it). */
 export function lookScreenOff(): THREE.Material { return look('screen.off'); }
+
+/** look7: the overview's light column over a room that needs you (world-scene-loops.ts). Vertex colours carry the fade. */
+export function beaconMaterial(): THREE.Material {
+    return new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
+}

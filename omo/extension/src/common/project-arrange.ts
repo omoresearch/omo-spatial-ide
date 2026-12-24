@@ -225,7 +225,7 @@ export function planLayout(world: WorldSpec, layout: Layout, opts: LayoutPlanOpt
     }
     const reasons = layout.zones.map(z => `${z.name}: ${z.why}`);
     if (!clauses.length) return { ...none('The world already follows this layout. Nothing to change.'), reasons };
-    const rules = planWithRules(world, clauses.join('. '), { makeId: () => 'tmp' });
+    const rules = planWithRules(world, clauses.join('. '), { makeId: () => 'tmp', openGround: true });
     notes.push(...rules.notes.filter(n => !/^I did not understand/.test(n)));
     if (!rules.ops.length) return none(`I could not lay out the areas: ${rules.notes.join(' ') || rules.explanation}`);
     const ops: WorldOp[] = [...rules.ops];

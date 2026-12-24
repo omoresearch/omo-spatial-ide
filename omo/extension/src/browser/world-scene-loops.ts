@@ -6,7 +6,7 @@
  * the world look's own muted accents. Repaints only when the words change (viewKey).
  */
 import * as THREE from 'three';
-import { INK, LOOK_TYPE, LOOP_INK as INKS, plateCanvas } from './world-look';
+import { INK, LOOK_TYPE, LOOP_INK as INKS, beaconMaterial, plateCanvas } from './world-look';
 import type { AreaView, LoopState } from '../common/open-loops';
 
 /** Calm state accents (the plate's own brass for "needs you"; nothing alarm-red). */
@@ -48,4 +48,22 @@ export function repaintSign(sign: THREE.Mesh, map: THREE.Texture | undefined): b
     if (mats[5] !== face) { mats[5].map = map; mats[5].needsUpdate = true; }
     if (old && old !== map) old.dispose();
     return true;
+}
+
+/**
+ * look7 (known gap of open loops v1: "which room needs me?" could not be answered from the overview): a soft, still
+ * column of light over each room that needs you. Seen from the overview only; no motion, no red, never over a greyed
+ * (stale) sign. One small open cylinder per room, faded to nothing at the top.
+ */
+export const BEACON_HEIGHT = 7;
+export function wantsBeacon(view: Pick<AreaView, 'state' | 'grey'> | undefined): boolean { return !!view && view.state === 'needs-you' && !view.grey; }
+export function buildBeacon(width: number, depth: number): THREE.Mesh {
+    const radius = Math.max(0.9, Math.min(width, depth) * 0.22);
+    const geometry = new THREE.CylinderGeometry(radius, radius, BEACON_HEIGHT, 28, 1, true);
+    const color = new THREE.Color(LOOP_INK['needs-you']), at = geometry.getAttribute('position'), rgba = new Float32Array(at.count * 4);
+    for (let i = 0; i < at.count; i++) { color.toArray(rgba, i * 4); rgba[i * 4 + 3] = at.getY(i) > 0 ? 0 : 0.6; }
+    geometry.setAttribute('color', new THREE.BufferAttribute(rgba, 4));
+    const mesh = new THREE.Mesh(geometry, beaconMaterial());
+    mesh.name = 'loop-beacon'; mesh.position.y = BEACON_HEIGHT / 2; mesh.renderOrder = 5; mesh.raycast = () => undefined; // never catches a click
+    return mesh;
 }
