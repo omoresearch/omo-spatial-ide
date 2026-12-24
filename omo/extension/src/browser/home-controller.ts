@@ -30,6 +30,8 @@ export interface HomeHost {
     world(): WorldSpec | undefined;
     /** Put the walker at a standing pose (instant) — the seat at desk 1. */
     placeAt(pose: { x: number; z: number; yaw: number; pitch: number }): void;
+    /** look7 K105: standing after a start, give the world the keys when nothing else has them. */
+    focusWorld?(): void;
     /** Leave the old first-run screens alone (legacy) or hide them (home handles the first run). */
     update(): void;
 }
@@ -116,7 +118,7 @@ export class HomeController {
         const pose = seatPose(this.host.world());
         if (pose) this.host.placeAt(pose);
         if (fresh || this.deps.seat.preferSeated) { this.deps.seat.sit(false); void this.openStartFile(); }
-        else { this.deps.seat.startStanding(); worldLoadGate.open('standing'); void this.deps.claude?.reveal(false); } // r6: standing = the world is the view
+        else { this.deps.seat.startStanding(); worldLoadGate.open('standing'); this.host.focusWorld?.(); void this.deps.claude?.reveal(false); } // r6: standing = the world is the view
     }
 
     private async openStartFile(): Promise<void> {

@@ -248,6 +248,14 @@ export class OmoWorldWidget extends ReactWidget {
         return this.home ??= new HomeController({
             project: () => this.project, hasRoom: () => !!this.room, world: () => this.currentWorldStore()?.world ?? this.savedWorld(),
             createStarterRoom: async () => { if (this.room || !this.project) return; const w = starterWorld(this.draftName || this.project.path.base); if (w) await this.onboardingCreate(w); else this.createRoom(); this.feedback = ''; this.update(); this.readyRoom(); },
+            focusWorld: () => { // look7 K105: after a reopen WASD did nothing until a click
+                let tries = 0; const go = (): void => {
+                    if (this.isDisposed || this.seat.seated || this.paletteOpen || ++tries > 80) return;
+                    const a = document.activeElement, el = this.focusMode.controls?.element;
+                    if (a && a !== document.body && a !== this.node && a !== el) return; // a person or a dialog has the keys
+                    if (el?.isConnected) { this.refocusWorld(); if (document.activeElement === el && tries > 12) return; }
+                    window.setTimeout(go, 250);
+                }; go(); },
             placeAt: pose => { // the scene and its world load after the room: retry for a few seconds, then place once
                 let tries = 0; const go = (): void => { const c = adminSceneControls(this.worldScene), canvas = this.node.querySelector<HTMLCanvasElement>('canvas[data-testid="omo-world-canvas"]');
                     if (c && canvas?.dataset.worldName) { if (canvas.dataset.styleKit) { canvas.dataset.seatPose = 'kit-arrival'; return; } /* a kit's arrival is already the seat behind the desk row, facing the view */
@@ -406,6 +414,7 @@ export class OmoWorldWidget extends ReactWidget {
     };
     private onboardingCreate = async (world: WorldSpec): Promise<void> => {
         if (!this.project) throw new Error('Choose a project folder first.');
+        const old = this.savedWorld(); if (old) world = { ...world, revision: Math.max(world.revision, old.revision + 1) }; // look7: at revision 0 the old world in the file won after a crash
         const saved = await saveOnboardingWorld(world, this.project.toString(), this.onboardingSink, safeStorage());
         this.onboardingPreview(world); this.draftName = world.name;
         this.createRoom();

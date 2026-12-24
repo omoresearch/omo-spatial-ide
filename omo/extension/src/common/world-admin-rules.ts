@@ -527,7 +527,8 @@ class Planner {
         for (let attempt = 0; attempt < 80; attempt++) {
             const target = room ? this.draft.entities.find((x): x is RoomEntity => x.id === room && x.kind === 'room') : undefined;
             const region = target ? roomRegion(target) : worldRegion(this.draft);
-            const free = candidates(this.draft, e, mode, prefer, region).filter(t => fits(this.draft, e, t, new Set())), spot = free.find(t => !this.inTheWay(e, t)) ?? free[0];
+            let spot: Transform | undefined;
+            for (const t of candidates(this.draft, e, mode, prefer, region)) { if (spot && this.inTheWay(e, t) || !fits(this.draft, e, t, new Set())) continue; if (!this.inTheWay(e, t)) { spot = t; break; } spot = t; }
             for (const t of spot ? [spot] : []) {
                 if (fellOut && !this.roomAt(t)) this.notes.push(`“${fellOut}” is full and cannot grow, so the new ${KIND_NAME[e.kind]} stands just outside it.`);
                 return t;
@@ -654,7 +655,11 @@ class Planner {
         for (const raw of this.clauses(prompt)) {
             const clause = raw.replace(/^(?:please|pls|can you|could you|would you|will you|let'?s|ok(?:ay)?|now|and|also|then|hermes,?|admin,?)\s+/i, '').replace(/^(?:please)\s+/i, '');
             let lower = ` ${clause.toLowerCase()} `;
-            if (clearing && !detectIntent(lower) && this.exactRoom(lower)) lower = ` clear${lower}`; // look7: “clear the meeting room, then the studio”
+            const call = /^\s*make\s+((?:the|my)\s+.+?)\s+(?:be\s+)?(?:called|named)\s+(.+?)\s*$/.exec(lower), callee = call ? this.lookup(call[1]) : []; // look7 K106: “make the first desk called Captain” added a desk
+            if (call && callee.length === 1 && this.lastScore >= 200) { inherited = undefined; clearing = false; const to = `rename ${call[1]} to ${this.restoreCase(clause, call[2])}`; this.rename(to, ` ${to.toLowerCase()} `); continue; }
+            const bareLine = !detectIntent(lower), keeps = /\b(?:keep|leave|not|never|don'?t|like|love|is|are|stays?|nice|touch|except)\b/.test(lower);
+            if (bareLine && keeps && inherited === 'remove') { clearing = false; this.notes.push(`I left this part alone: “${this.restore(clause)}”.`); continue; } // “Keep the meeting room” removed it
+            if (clearing && bareLine && (this.exactRoom(lower) || MANY_WORD.test(lower) && /\s(?:in|from)\s+\S/.test(lower))) lower = ` clear${lower}`; // look7: “clear the meeting room, then the studio”
             clearing = /^\s*clear\b/.test(lower);
             if (WHOLE_WORLD_RE.test(lower)) { inherited = undefined; this.wholeWorld(clause, lower); continue; } // sky:merge M7
             const look = detectIntent(lower) === 'add' ? CHANGE_ONE.exec(lower) : null, thing = look ? this.lookup(look[1]) : []; // look7 K88: “make desk five red” added a desk
@@ -892,9 +897,9 @@ class Planner {
     }
 
     /** look7: the text is exactly one room's name (“the studio”), nothing more. */
-    exactRoom(text: string): RoomEntity | undefined {
+    exactRoom(text: string, min = 2): RoomEntity | undefined {
         const said = plainWords(this.restore(text)).replace(/^(?:the|my)\s+/, '').replace(/\s+(?:please|pls|too|as well)$/, '');
-        const hit = rooms(this.draft).filter(r => this.aliases(r).some(([a, weight]) => weight >= 2 && plainWords(a) === said));
+        const hit = rooms(this.draft).filter(r => this.aliases(r).some(([a, weight]) => weight >= min && plainWords(a) === said));
         return hit.length === 1 ? hit[0] : undefined;
     }
 
@@ -1140,6 +1145,7 @@ class Planner {
     nearRef(lower: string): { x: number; z: number } | undefined {
         const m = /\b(?:next to|beside|near|by|close to|behind|in front of|opposite|around|under)\s+(.+)$/.exec(lower);
         if (!m) return undefined;
+        if (/^(?:the|this|my|our)\s+(?:room|office|place|floor|space)\s*$/.test(m[1])) return undefined; // look7: the place you stand in, not another floor
         const found = this.lookup(m[1]);
         if (found.length === 1) return { x: found[0].transform.x, z: found[0].transform.z };
         if (found.length > 1) { // look7: several match: one in the room you are in, else the first; say which
@@ -1200,7 +1206,7 @@ class Planner {
             const ends = /\s\d+$/.test(said) ? here.filter(e => digits(entityName(e)) === said || digits(entityName(e)).endsWith(` ${said}`)) : []; // look7: “desk 1 in the meeting room” is “Meeting room desk 1”
             if (place && /\s\d+$/.test(said) && !ends.length) { const world = this.lookup(inside![1]); if (world.length === 1 && this.lastScore >= 200 && here.includes(world[0]) && !here.some(e => e.kind === 'station' && /\s\d+$/.test(digits(entityName(e))))) ends.push(world[0]); } // “desk one”, when it stands there
             if (place && /\s\d+$/.test(said) && !ends.length) { this.notes.push(`I could not find “${this.restore(inside![1]).trim()}” in ${room ? `“${entityName(room)}”` : 'this place'}. Here: ${here.slice(0, 8).map(e => `“${entityName(e)}”`).join(', ') || 'nothing'}.`); return; } // not the 4th desk of the whole world
-            const one = ends.length === 1 ? ends[0] : main && this.exactRoom(inside![1]) ? this.exactRoom(inside![1]) : place ? this.one(inside![1], 'thing', e => here.includes(e)) : this.one(stripVerb(lower), 'thing'); targets = one ? [one] : []; // look7: it tried to remove the room
+            const one = ends.length === 1 ? ends[0] : main && !this.lookup(inside![1], e => here.includes(e)).length && this.exactRoom(inside![1], 4) ? this.exactRoom(inside![1], 4) : place ? this.one(inside![1], 'thing', e => here.includes(e)) : this.one(stripVerb(lower), 'thing'); targets = one ? [one] : []; // look7: it tried to remove the room
         }
         if (clear && targets.some(e => e.kind === 'room')) { // “clear all rooms” empties them
             const ids = new Set(targets.filter(e => e.kind === 'room').map(e => e.id));
@@ -1526,7 +1532,7 @@ function detectIntent(lower: string): Intent | undefined {
     if (/^(make|resize|enlarge|shrink|grow|set|expand)\b.*\b(room|world|floor|wing|lounge|office|lab)\b.*\b(bigger|larger|smaller|wider|narrower|deeper|longer|shorter|huge|giant|massive|enormous|vast|gigantic|as big as (?:possible|it gets)|max(?:imum)?|biggest|largest|endless|infinite|minecraft|\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d+)/.test(s) || /^(enlarge|grow|shrink|expand)\s+(?:the |this |my )?(room|world)\b/.test(s)) return 'room-size';
     if (/^(resize|enlarge|shrink)\b/.test(s)) return 'resize';
     if (/^(make|set)\s+(?:the|my|that|this|it|its|both)\b/.test(s) && /\b(bigger|larger|smaller|wider|taller|huge|giant|tiny|\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d+)/.test(s)) return 'resize';
-    if (/^(turn|rotate|spin)\b/.test(s) || /^(?:make|have|let)\s+(?!(?:a|an|another|some|me|us|new|\d+|two|three|four|five|six|seven|eight)\b).+\bfac(?:e|ing)\b/.test(s) || /^(?:make|have|let)\s+(?:all|both|every|each|the|my|this|that)\b.*\bfac(?:e|ing)\b/.test(s)) return 'rotate';
+    if (/^(turn|rotate|spin)\b/.test(s) || /^(?:make|have|let)\s+(?!(?:a|an|another|some|more|me|us|new|desks|\d+|two|three|four|five|six|seven|eight|nine|ten)\b).+\bfac(?:e|ing)\b/.test(s) || /^(?:make|have|let)\s+(?:all|both|every|each|the|my|this|that)\b.*\bfac(?:e|ing)\b/.test(s)) return 'rotate';
     if (/^(put|place|set)\s+(?:a|an|another|one more|some|a few|\d+|two|three|four|five)\b/.test(s)) return 'add';
     if (/^(move|shift|slide|push|bring|put|place)\b/.test(s)) return 'move';
     if (/^(add|create|build|make|give(?: me| us)?|install|set ?up|spawn|i want|i need|we need|i'?d like|id like|insert|include)\b/.test(s)) return 'add';

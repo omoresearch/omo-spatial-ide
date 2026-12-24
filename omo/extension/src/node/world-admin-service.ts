@@ -258,6 +258,14 @@ export function checkHermesAnswer(world: WorldSpec, answer: unknown): CheckedHer
         const prop = op.op === 'add' && op.entity && op.entity.kind === 'decor' ? (op.entity as { prop?: unknown }).prop : undefined;
         if (prop !== undefined && !kitProp(String(prop))) throw new Error(`Change ${index + 1} uses “${String(prop).slice(0, 48)}”, which is not in the style-kit catalogue.`);
     }
+    // look7 K104: a desk has a label (the plate) and a station name (Ctrl+K, desk bar). An agent often changes only one.
+    for (let i = ops.length - 1; i >= 0; i--) {
+        const op = ops[i]; if (op.op !== 'rename' && op.op !== 'update-station') continue;
+        const desk = world.entities.find(e => e.id === op.id) ?? ops.flatMap(o => o.op === 'add' ? [o.entity] : []).find(e => e.id === op.id);
+        if (desk?.kind !== 'station') continue;
+        if (op.op === 'rename' && !ops.some(o => o.op === 'update-station' && o.id === op.id && o.station?.name !== undefined)) ops.splice(i + 1, 0, { op: 'update-station', id: op.id, station: { name: op.label } });
+        else if (op.op === 'update-station' && typeof op.station?.name === 'string' && !ops.some(o => o.op === 'rename' && o.id === op.id)) ops.splice(i + 1, 0, { op: 'rename', id: op.id, label: op.station.name });
+    }
     // Validate op by op for a precise error, then the whole list atomically.
     let draft = world;
     const steps: string[] = [];

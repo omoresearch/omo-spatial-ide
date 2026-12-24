@@ -362,3 +362,23 @@ test('K101: after a hard kill the later world wins, whatever the journal says', 
 test('K102: “make desk 2 face the window” turns that desk and adds nothing', () => {
     const ops = lib('common/casual-admin.js').planRequest(kitWorld(), 'make desk 2 face the window').ops; assert.ok(!ops.some(o => o.op === 'add'));
 });
+test('review 10: “keep” is kept, a plant is not the Plant room, “the room” is where you stand', () => {
+    const run = (w, q, at) => lib('common/casual-admin.js').planRequest(w, q, at ? { at } : {}), gone = (w, q, at) => run(w, q, at).ops.filter(o => o.op === 'remove').map(o => o.id);
+    const grow = (w, q) => { const n = applyWorldOps(w, planWithRules(w, q).ops); assert.ok(n.ok, q); return n.world; };
+    const w = grow(grow(grow(kitWorld(), 'make a meeting room'), 'add a room called Studio'), 'add a room called Plant room'), rooms = w.entities.filter(e => e.kind === 'room'), hq = { x: 0, z: 0 };
+    const roomOf = e => rooms.find(r => Math.abs(e.transform.x - r.transform.x) <= r.width / 2 && Math.abs(e.transform.z - r.transform.z) <= r.depth / 2)?.label;
+    for (const q of ['clear the studio. Keep the meeting room', 'clear the studio. Not the meeting room', 'clear the studio. I like the meeting room']) { const g = gone(w, q); assert.ok(g.length && g.every(id => roomOf(w.entities.find(e => e.id === id)) === 'Studio'), `${q}: ${g}`); }
+    for (const q of ['remove the plant in HQ', 'remove the plant from HQ']) assert.ok(!gone(w, q, hq).some(id => rooms.some(r => r.id === id)), q);
+    for (const o of run(w, 'add 2 plants around the room', hq).ops) if (o.op === 'add') assert.equal(roomOf(o.entity), undefined);
+});
+test('K104: a desk renamed by an agent has one name everywhere', () => {
+    const { checkHermesAnswer } = lib('node/world-admin-service.js'), w = kitWorld();
+    for (const ops of [[{ op: 'rename', id: 'terminal', label: 'Chief' }], [{ op: 'update-station', id: 'terminal', station: { name: 'Chief' } }]]) {
+        const n = applyWorldOps(w, checkHermesAnswer(w, { summary: 'x', ops }).ops); assert.ok(n.ok); const d = n.world.entities.find(e => e.id === 'terminal'); assert.deepEqual([d.label, d.station.name], ['Chief', 'Chief']);
+    }
+});
+test('K106: “make the first desk called Captain” renames it', () => {
+    const w = kitWorld(), ops = lib('common/casual-admin.js').planRequest(w, 'make the first desk called Captain').ops; assert.ok(!ops.some(o => o.op === 'add'));
+    assert.equal(applyWorldOps(w, ops).world.entities.find(e => e.id === 'terminal').label, 'Captain');
+    assert.ok(lib('common/casual-admin.js').planRequest(w, 'make a desk called Captain').ops.some(o => o.op === 'add'));
+});

@@ -91,6 +91,11 @@ export class RoomsStorageMirror {
     /** Stop retries and timers (tests; the app keeps one mirror for its lifetime). */
     dispose(): void { this.disposed = true; if (this.timer) clearTimeout(this.timer); this.timer = undefined; }
 
+    /** look7: the world that lost a merge stays readable under its own key (one per project). */
+    private keepCopy(key: string, value: string): void {
+        if (!key.startsWith('omo.world.v2:')) return;
+        try { this.rawSet(key.replace('omo.world.v2:', 'omo.world.kept.v1:'), value); } catch { /* storage full: best effort */ }
+    }
     private merge(snap: RoomsSnapshot, late: boolean): void {
         if (this.status.merged || this.disposed) return;
         this.status.state = snap.state; this.status.file = snap.file; this.status.readOnly = snap.readOnly;
@@ -100,7 +105,7 @@ export class RoomsStorageMirror {
         // 2. keys this window wrote before the merge: the saved file wins (they are fresh defaults written while the
         //    file was still loading); the rooms list keeps both sides; keys the file lacks are uploaded
         //    except for keys journaled at start (changed here and never saved): their current local value is newer
-        const ownedAtStart = (k: string): boolean => this.startDirty.includes(k) && !fileWorldIsNewer(k, disk[k], this.startLocal[k]); // changed here last session and never saved
+        const ownedAtStart = (k: string): boolean => this.startDirty.includes(k) && !fileWorldIsNewer(k, disk[k], this.get(k)); // changed here last session and never saved
         for (const k of this.sessionWrites) {
             delete restore[k]; delete upload[k];
             const now = this.get(k), has = Object.prototype.hasOwnProperty.call(disk, k);
@@ -110,7 +115,10 @@ export class RoomsStorageMirror {
             else if (!has && now !== null) upload[k] = now;
         }
         for (const [k, v] of Object.entries(restore)) {
-            if (this.get(k) === v) continue;
+            const now = this.get(k);
+            if (now === v) continue;
+            if (now !== null && k in this.startLocal && fileWorldIsNewer(k, now, v)) { this.keepCopy(k, v); delete restore[k]; upload[k] = now; continue; } // look7: changed here (or in another window) while the file was loading
+            if (now !== null) this.keepCopy(k, now);
             try { this.rawSet(k, v); this.status.restored++; if (late) this.status.reloadSuggested = true; } catch { /* quota: stays on disk */ }
         }
         // a late restore changed what the open views hold in memory: stop writing (their next save would carry the
