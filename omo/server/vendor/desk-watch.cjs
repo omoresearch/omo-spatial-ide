@@ -1,4 +1,4 @@
-// GENERATED from omo/extension/src/common/desk-watch.ts (sha256 6d4b27060027a48c46c216f3761ba554798c0911a3ea447222f485b795252fd9). Do not edit.
+// GENERATED from omo/extension/src/common/desk-watch.ts (sha256 ae754af9eb7e6f55c8f92d8ee294c87d0d8de8e770d2fef11b370d68e71f096c). Do not edit.
 "use strict";
 /**
  * presence v1 — read-only desk watching (Kaviru's go, 22 Dec 2026). The shared contract between the IDE
@@ -60,7 +60,7 @@ function secretMask(text) {
             names.fill(1, m.index, m.index + all.length - value.length);
     }
     // postgres://user:password@host, up to the LAST @ (a password can contain one)
-    for (const m of text.matchAll(/(\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:@/]*:)[^\s/]+(?=@)/gi))
+    for (const m of text.matchAll(/([a-z0-9+.-]:\/\/[^\s:@/]*:)[^\s/]+(?=@)/gi))
         hide(m.index + m[1].length, m.index + m[0].length);
     for (const re of KEYISH)
         for (const m of text.matchAll(re))
@@ -71,6 +71,22 @@ function secretMask(text) {
             for (let i = m.index; i < m.index + m[0].length; i++)
                 if (!names[i])
                     mask[i] = 1;
+    return mask;
+}
+/** look7: the rule again on the row with its secrets blanked, because a hidden value can uncover the next name. */
+function rowMask(row) {
+    const mask = secretMask(row);
+    for (let pass = 0; pass < 3 && mask.includes(1); pass++) {
+        const next = secretMask(Array.from(row.split(''), (c, i) => mask[i] ? MARK : c).join(''));
+        let more = false;
+        for (let i = 0; i < next.length; i++)
+            if (next[i] && !mask[i]) {
+                mask[i] = 1;
+                more = true;
+            }
+        if (!more)
+            break;
+    }
     return mask;
 }
 /** `text` (already-hidden parts as MARK) with every secret part replaced by one visible marker. */
@@ -104,7 +120,7 @@ function redactDeskScreen(rows, cols) {
             end++;
         const block = text.slice(i, end + 1);
         // review 4 U1: joining may only hide MORE. Each row alone, the rows joined, and joined with the space a row lost at its end.
-        const masks = block.map(row => secretMask(row));
+        const masks = block.map(row => rowMask(row));
         if (block.length > 1)
             for (const gap of ['', ' ']) {
                 const seps = block.map((row, k) => k < block.length - 1 && columnsOf(row) < cols ? gap : ''), mask = secretMask(block.map((row, k) => row + seps[k]).join(''));

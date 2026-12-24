@@ -225,21 +225,26 @@ const anyFreePort = () => new Promise((resolve, reject) => {
  * look, name, tips) belong to the address, so moving to another port looked like a reset. First let the leftover check
  * (runtime/host_takeover.py: only a provably unused Omo server is stopped) free the port, then wait briefly.
  */
-function clearLeftover(env, log) {
+function clearLeftover(env, log, port) {
     const script = path.join(APP_ROOT, 'runtime', 'host_takeover.py');
     const python = env.OMO_SPATIAL_PYTHON || which('python3', env.PATH);
     const data = path.resolve(env.OMO_SPATIAL_DATA || path.join(env.HOME || os.homedir(), '.local', 'share', 'omo-spatial-ide'));
     if (!python || !fs.existsSync(script) || !fs.existsSync(data)) return;
     const r = spawnSync(python, ['-I', '-B', script, data], { encoding: 'utf8', timeout: 25000 });
     log(`leftover check: ${(r.stdout || '').trim() || `exit ${r.status}`}`);
-    return /"stopped"/.test(r.stdout || '');
+    if (/"stopped"/.test(r.stdout || '')) return true;
+    if (!port || !/"free"/.test(r.stdout || '')) return false;
+    // The desks are free but the port is not: the old server let go of its desks and still listens (seen on macOS).
+    const p = spawnSync(python, ['-I', '-B', script, data, 'port', String(port), path.join(fs.realpathSync(APP_ROOT), 'browser-app', 'lib', 'backend', 'main.js')], { encoding: 'utf8', timeout: 25000 });
+    log(`leftover port check: ${(p.stdout || '').trim() || `exit ${p.status}`}`);
+    return /"stopped"/.test(p.stdout || '');
 }
 const FALLBACK_PORTS = 9; // DEFAULT_PORT + 1 .. + 9, in order, so a busy usual port gives the same second choice every time
 async function choosePort(settings, env = process.env, { free = portFree, leftover = clearLeftover, log = () => undefined, waitMs = 8000 } = {}) {
     const wanted = [...new Set([env.OMO_SPATIAL_PORT, settings.port, DEFAULT_PORT].map(Number).filter(p => Number.isInteger(p) && p > 0 && p < 65536))];
     if (await free(wanted[0])) return wanted[0];
     log(`port ${wanted[0]} is busy`);
-    const stopped = leftover(env, log) === true;
+    const stopped = leftover(env, log, wanted[0]) === true;
     for (const end = Date.now() + (stopped ? waitMs : Math.min(waitMs, 2000)); Date.now() < end; await new Promise(r => setTimeout(r, 250))) if (await free(wanted[0])) return wanted[0];
     for (const p of [...wanted.slice(1), ...Array.from({ length: FALLBACK_PORTS }, (_, i) => DEFAULT_PORT + 1 + i)]) if (await free(p)) return p;
     return anyFreePort();

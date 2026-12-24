@@ -242,3 +242,22 @@ test('review 4 U6-U8: rooms named in a request, and every thing of a list, go wh
     assert.ok(go('arrange all the desks in HQ in a grid', at).filter(o => o.op === 'move').every(o => !on(o.transform)));
     const both = go('add a plant and a desk', at).filter(o => o.op === 'add'); assert.equal(both.length, 2); assert.ok(both.every(o => on(o.entity.transform)));
 });
+test('review 5: joined text, broken quotes and room names', () => {
+    const { redactDeskLine, redactDeskScreen } = lib('common/desk-watch.js'), S = require(path.join(ROOT, 'server/vendor/desk-watch.cjs'));
+    for (const n of [0, 21, 22, 40, 90]) for (const f of [redactDeskLine, S.redactDeskLine]) assert.doesNotMatch(f('b'.repeat(n) + 'postgres://app:hunter2@db/x'), /hunter2/, String(n));
+    assert.doesNotMatch(redactDeskScreen(['x'.repeat(80), 'token="abcAPI_KEY="qwertyhunter2"', ''], 80).join('\n'), /hunter2/);
+    const w = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'make a meeting room').ops).world, f = w.entities.find(e => e.kind === 'room' && e.floor), at = { x: f.transform.x, z: f.transform.z }, on = id => Math.abs(w.entities.find(e => e.id === id).transform.x - at.x) <= f.width / 2;
+    const go = (q, p) => lib('common/casual-admin.js').planRequest(w, q, p ? { at: p } : {}).ops;
+    assert.equal(go('clear meeting room desk 1').filter(o => o.op === 'remove').length, 1);
+    const main = go('remove all the desks in the main room'); assert.ok(main.length && main.every(o => !on(o.id)), 'main desks only');
+    assert.ok(go('arrange the desks in this room in a grid', { x: 0, z: 0 }).filter(o => o.op === 'move').every(o => !on(o.id)));
+    const t = planWithRules(w, 'add a big table with 6 chairs'); assert.ok(t.ops.some(o => /table/.test(o.entity?.id ?? '')), t.steps.join('; ')); assert.match(t.notes.join(' '), /table only/);
+});
+test('Ctrl+K: "HQ" goes to HQ, it does not build floors', () => {
+    const { filterCommands } = lib('browser/command-palette-core.js'), c = (id, label) => ({ id, label, group: 'x', run() {} });
+    assert.equal(filterCommands([c('build', 'Make HQ floors'), c('go', 'Go to HQ')], 'hq')[0].id, 'go');
+});
+test('the agent planner is told where the person stands', () => {
+    const { buildHermesPrompt } = lib('node/world-admin-service.js'), w = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'make a meeting room').ops).world, f = w.entities.find(e => e.kind === 'room' && e.floor);
+    assert.match(buildHermesPrompt(w, 'add a table here', { x: f.transform.x, z: f.transform.z }), /in the room "Meeting room"/); assert.match(buildHermesPrompt(w, 'x', { x: 0, z: 0 }), /main place \(HQ\)/); assert.doesNotMatch(buildHermesPrompt(w, 'x'), /STANDS AT/);
+});

@@ -111,6 +111,7 @@ import { HomeController } from './home-controller'; // ide-home
 import { HomeScreen } from './home-screen'; // ide-home
 import { OmoSeatService } from './seat-service'; // ide-home
 import { CLAUDE_PANEL_DESK } from './notifications-hub'; // look7
+import { normaliseRoomCode } from '../common/room-code'; // look7
 import { OmoClaudePanel } from './claude-panel'; // ide-home
 import { starterWorld } from './starter-world'; // ide-home
 import { HOME_SHOW_EVENT } from './home-contribution'; // ide-home
@@ -662,7 +663,16 @@ export class OmoWorldWidget extends ReactWidget {
         // --- end omo parity2 lane ---
         // --- w2:mp-client (mount hook): remote rooms reuse the same presence path; terminals stay local. Starts nothing. ---
         this.remoteRoom=new RemoteRoomController(this.remoteRoomService,this.presenceRouter,{joinPresence:(roomId,name)=>this.joinPresence(roomId,name),leavePresence:()=>this.leavePresence(),
-            dropped:room=>{const text='The page was reloaded, so you are no longer in the shared room and none of your desks are shared.';this.note(`${text} To go back in, open Remote room.`,20000,true);void this.messages.info(text,{timeout:0},'Go back in').then(a=>{if(a)void this.remoteRoom?.rejoin(room);});}/* look7 */,
+            dropped:room=>{const text='The page was reloaded, so this tab is no longer in the shared room. Desks you shared from this tab are not shared any more.';
+                void this.messages.info(text,{timeout:0},'Go back in').then(async a=>{
+                    const r=this.remoteRoom;if(!a||!r)return;
+                    if(r.state.status.phase!=='idle'&&r.state.status.phase!=='failed'){void this.messages.info('You are already in a shared room. Leave it first.',{timeout:8000});return;}
+                    for(;;){ // a room server that is down now can be back in a minute
+                        await r.rejoin(room);if((r.state.status.phase as string)==='joined')return;
+                        if(await this.messages.error(`You are not back in the room. ${r.state.error||'Open Remote room and try again.'}`,{timeout:0},'Try again')!=='Try again')return;
+                        if((r.state.status.phase as string)==='joined')return;
+                    }
+                });}/* look7 */,
             presence:()=>this.presenceState,agents:()=>this.voiceHub?.state.agents??[],seedWorld:()=>{const w=this.savedWorld();if(!w)return undefined;try{return cleanShareWorld(w).world;}catch{return undefined;}}/* promise:share: the CURRENT world, cleaned like a shared world file (no plan text, no Hermes profiles, no private labels) */,
             schedule:(fn,ms)=>window.setTimeout(fn,ms),cancel:id=>window.clearTimeout(id as number),onChange:()=>{this.deskWatch?.sync()/* presence v1 */;this.update();},
             voiceTransport:t=>{void this.voiceHub?.useTransport(t);}/* t3:mp2 */});
@@ -1145,6 +1155,8 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
     private joinLocal=(roomId:string,name:string):void=>{
         const id=roomId.trim().toLowerCase(),far=this.remoteRoom?.state.saved.find(r=>r.roomId.toLowerCase()===id||r.roomName.toLowerCase()===id);
         if(far&&this.localAsked!==id){this.localAsked=id;this.note(`“${far.roomName||far.roomId}” is a remote room you joined before. To go back in, open Remote room and choose it under “Rooms you joined before”. To make a separate local room with this name, press Join again.`,15000,true);return;}
+        let invite='';try{invite=normaliseRoomCode(id);}catch{/* a normal room name */}
+        if(invite&&this.localAsked!==id){this.localAsked=id;this.note(`“${invite}” looks like an invite code. Open Remote room and use it under “Join with code”. Here it only makes a new room on this computer with you alone in it. To do that, press Join again.`,15000,true);return;}
         this.localAsked='';this.joinPresence(roomId,name);
     };
     private leaveLocal=():void=>{

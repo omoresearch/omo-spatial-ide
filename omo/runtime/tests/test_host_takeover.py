@@ -229,6 +229,27 @@ class RealLock(unittest.TestCase):
         self.assertEqual(ht.reap(str(p.pid), tok, procs=fake, grace=0.3), "killed")
         self.assertEqual(p.wait(5), -signal.SIGKILL)
 
+    def test_port_leftover_is_stopped_only_when_everything_is_proven(self):
+        me = "/app/browser-app/lib/backend/main.js"
+        base = {"1": (LAUNCHD, "0"), "500": (START, "1"), "600": (BACKEND, "500")}
+
+        def run(tbl=None, conns=0, age=600, backend=me):
+            fake = FakeProcs(dict(tbl or base), conns={"600": conns})
+            gone = lambda pid, token: str(pid) in fake.table and not fake.sent
+            fake.alive = gone
+            fake.signal = lambda pid, token: (fake.sent.append(str(pid)) or True)
+            return ht.free_port(self.data, 3290, backend, procs=fake, owner=lambda p: "600", age=lambda p: age, settle=0, grace=0.2), fake.sent
+        self.assertEqual(run(), ({"result": "stopped", "what": "port"}, ["600"]))
+        for why, kw in {"a window": dict(conns=1), "unknown windows": dict(conns=None), "just started": dict(age=3), "unknown age": dict(age=None),
+                        "another app folder": dict(backend="/other/browser-app/lib/backend/main.js"),
+                        "its launcher lives": dict(tbl={**base, "500": (START, "400"), "400": (["node", "/app/scripts/desktop-launch.cjs"], "1")})}.items():
+            out, sent = run(**kw)
+            self.assertNotEqual(out["result"], "stopped", why)
+            self.assertEqual(sent, [], why)
+        p = _hold_lock(self.data, "inuse"); self.procs.append(p)
+        out, sent = run()
+        self.assertEqual((out["result"], sent), ("busy", []))
+
     def test_cli_prints_one_json_line(self):
         r = subprocess.run([sys.executable, "-I", "-B", os.path.join(RUNTIME, "host_takeover.py"), self.data, "check"],
                            capture_output=True, text=True, timeout=20)

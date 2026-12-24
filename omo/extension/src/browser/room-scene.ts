@@ -1425,6 +1425,8 @@ export class RoomScene {
     private floorChanged(pose?: PlayerPose): void {
         const world = this.world; if (!world) return;
         const floors = floorRooms(world);
+        // look7: the floor you stood on was removed (or undone): go back to HQ, not into the air above the city
+        if (this.walker && this.floorId && this.floorId !== HQ_ID && !floors.some(f => f.id === this.floorId) && !floorAt(world, this.walker.pose)) { this.standAt({ ...(this.walker.home ?? PLAYER_HOME) }); pose = undefined; }
         const p = pose ?? (this.navigation === 'walk' && this.walker ? this.walker.pose : { x: this.camera.position.x, z: this.camera.position.z });
         const here = floors.length ? floorAt(world, p) : undefined, id = here?.id ?? HQ_ID;
         this.rail?.render(railEntries(world), id);

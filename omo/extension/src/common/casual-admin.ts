@@ -37,7 +37,7 @@ export function casualRequest(world: WorldSpec, prompt: string): Casual | undefi
         if (a) return { answer: a.text.replace(/, highlighted\.$/, '. Press Ctrl+K and type its name to go there.') };
     }
     const go = /^(?:take me|bring me|go|walk|get me|show me)(?: back)? to (?:the |my )?(.+)$/.exec(s);
-    if (go) return { answer: `I change the room, I do not walk you. Press Ctrl+K and type “${go[1]}” to go there.` };
+    if (go) return { answer: `I change the room, I do not walk you. Press Ctrl+K and type “${/^(?:hq|headquarters|home|penthouse|main (?:room|place|floor|office))$/.test(go[1]) ? 'HQ' : go[1]}” to go there.` };
     const named = newNameHere(text);
     if (named) return { rewrite: `rename the world to ${named}` };
     const size = /^(?:make|get) (?:it|this|this place|everything|the place|the office)(?: a (?:bit|little|lot))?(?: much| way)? (bigger|larger|smaller)$/.exec(s);

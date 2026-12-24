@@ -51,10 +51,20 @@ function secretMask(text: string): Uint8Array {
         hide(m.index! + all.length - value.length, m.index! + all.length); if (name.length < 20 || !/\d/.test(name)) names.fill(1, m.index!, m.index! + all.length - value.length);
     }
     // postgres://user:password@host, up to the LAST @ (a password can contain one)
-    for (const m of text.matchAll(/(\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:@/]*:)[^\s/]+(?=@)/gi)) hide(m.index! + m[1].length, m.index! + m[0].length);
+    for (const m of text.matchAll(/([a-z0-9+.-]:\/\/[^\s:@/]*:)[^\s/]+(?=@)/gi)) hide(m.index! + m[1].length, m.index! + m[0].length);
     for (const re of KEYISH) for (const m of text.matchAll(re)) hide(m.index!, m.index! + m[0].length);
     // Long mixed letter+digit runs (API keys, hashes): one linear scan, no backtracking lookaheads.
     for (const m of text.matchAll(/[A-Za-z0-9+/_=-]{32,}/g)) if (/\d/.test(m[0]) && /[A-Za-z]/.test(m[0])) for (let i = m.index!; i < m.index! + m[0].length; i++) if (!names[i]) mask[i] = 1;
+    return mask;
+}
+/** look7: the rule again on the row with its secrets blanked, because a hidden value can uncover the next name. */
+function rowMask(row: string): Uint8Array {
+    const mask = secretMask(row);
+    for (let pass = 0; pass < 3 && mask.includes(1); pass++) {
+        const next = secretMask(Array.from(row.split(''), (c, i) => mask[i] ? MARK : c).join('')); let more = false;
+        for (let i = 0; i < next.length; i++) if (next[i] && !mask[i]) { mask[i] = 1; more = true; }
+        if (!more) break;
+    }
     return mask;
 }
 /** `text` (already-hidden parts as MARK) with every secret part replaced by one visible marker. */
@@ -83,7 +93,7 @@ export function redactDeskScreen(rows: readonly string[], cols: number): string[
         let end = i; while (end + 1 < text.length && columnsOf(text[end]) >= cols - 1) end++;
         const block = text.slice(i, end + 1);
         // review 4 U1: joining may only hide MORE. Each row alone, the rows joined, and joined with the space a row lost at its end.
-        const masks = block.map(row => secretMask(row));
+        const masks = block.map(row => rowMask(row));
         if (block.length > 1) for (const gap of ['', ' ']) {
             const seps = block.map((row, k) => k < block.length - 1 && columnsOf(row) < cols ? gap : ''), mask = secretMask(block.map((row, k) => row + seps[k]).join(''));
             let at = 0; block.forEach((row, k) => { for (let c = 0; c < row.length; c++) if (mask[at + c]) masks[k][c] = 1; at += row.length + seps[k].length; });

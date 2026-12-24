@@ -240,6 +240,7 @@ export class RemoteRoomController {
 
     private emit(patch: Partial<RemoteRoomView>): void {
         this.view = { ...this.view, ...patch, route: this.router.route };
+        if (this.view.status.phase === 'failed') writeIn(undefined); // look7: the room refused us; a later reload did not cause that
         this.host.onChange();
     }
 

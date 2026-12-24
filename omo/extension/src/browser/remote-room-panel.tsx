@@ -43,12 +43,12 @@ export function RemoteRoomChip(props: { view: RemoteRoomView; open: boolean; onT
 export function RemoteRoomPopover(props: { anchor: HTMLElement | null; children: React.ReactNode }): React.ReactElement | null {
     const [pos, setPos] = React.useState<{ top: number; left: number }>();
     React.useLayoutEffect(() => {
-        const place = (): void => { const r = props.anchor?.getBoundingClientRect(); if (r) setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - 436)) }); };
+        const place = (): void => { const r = props.anchor?.getBoundingClientRect(); if (r) setPos({ top: Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 540)) /* look7: its lower half was below the window */, left: Math.max(8, Math.min(r.left, window.innerWidth - 436)) }); };
         place(); window.addEventListener('resize', place); const t = window.setInterval(place, 500);
         return () => { window.removeEventListener('resize', place); window.clearInterval(t); };
     }, [props.anchor]);
     if (!pos || typeof document === 'undefined') return null;
-    return createPortal(<div className="omo-remote-layer" style={{ top: pos.top, left: pos.left }}>{props.children}</div>, document.body);
+    return createPortal(<div className="omo-remote-layer" style={{ top: pos.top, left: pos.left, ['--omo-remote-max' as string]: `calc(100vh - ${Math.round(pos.top) + 12}px)` }}>{props.children}</div>, document.body);
 }
 
 export function RemoteRoomPanel(props: { controller: RemoteRoomController; view: RemoteRoomView; onClose(): void; world?: WorldShareActions; /** presence v1 */ desks?: React.ReactNode }): React.ReactElement {

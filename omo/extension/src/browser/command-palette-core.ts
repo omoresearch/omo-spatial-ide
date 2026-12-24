@@ -21,7 +21,7 @@ export function filterCommands(commands: readonly PaletteCommand[], query: strin
     const hits = commands.filter(c => { const text = `${c.label} ${c.group} ${c.hint ?? ''}`.toLowerCase(); return words.every(w => text.includes(w)); });
     // r2 bug hunt (persona D): typing a desk's exact name and Enter opened another desk ("Studio 2 desk 2" -> "Studio desk 2",
     // listed first). An exact label match, then a label that starts with the query, come first; the rest keep their order.
-    const q = words.join(' '), rank = (c: PaletteCommand): number => { const l = c.label.toLowerCase().replace(/\s+/g, ' ').trim(); return l === q ? 0 : l.startsWith(q) ? 1 : 2; };
+    const q = words.join(' '), rank = (c: PaletteCommand): number => { const l = c.label.toLowerCase().replace(/\s+/g, ' ').trim(); return l === q || l === `go to ${q}` ? 0 : l.startsWith(q) ? 1 : 2; };
     return hits.map((c, i) => [c, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([c]) => c);
 }
 

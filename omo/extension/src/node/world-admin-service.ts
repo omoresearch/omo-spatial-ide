@@ -42,6 +42,7 @@ import { assertHermesProfileTurnLeaseFree, inspectHermesProfileTurnLeases } from
 import type { LocalAgentId, WorldAdminConsent } from '../common/world-admin-protocol';
 import { LOCAL_AGENT_IDS, LOCAL_AGENT_TITLE } from '../common/world-admin-protocol';
 import type { Layout, LayoutPlan, ProjectFacts } from '../common/project-arrange';
+import { floorAt } from '../common/world-model'; // look7
 import { buildLayoutPrompt, checkLayout, closerRequest, isSmartArrangeRequest, isUndoRequest, layoutFromFacts, planCloser, planLayout, scrubText, scrubWorld } from '../common/project-arrange'; // smart-arrange
 import { readProjectFacts } from './project-facts'; // smart-arrange
 import { AGENT_PLAN_TIMEOUT_MS, agentArgv, agentFailure, findLocalAgent, installedAgents, spawnAgent, tempCwd, unknownCodexFeature } from './local-agents'; // smart-arrange
@@ -182,8 +183,11 @@ ${kits}
 - "Make me a <description> world": remove every entity, set the shell (theme, width, depth, open) of the nearest template, then add its entities; the skyline kit world puts its desks on the desk anchors and the web wall on the web wall anchor. Templates: ${tpl}.`;
 }
 
-export function buildHermesPrompt(world: WorldSpec, request: string): string {
-    return `${HERMES_ADMIN_SYSTEM}\n\nCURRENT WORLD (JSON):\n${JSON.stringify(world)}\n\nUSER REQUEST:\n${request}\n\nYOUR ANSWER (one JSON object only):`;
+export function buildHermesPrompt(world: WorldSpec, request: string, at?: { x: number; z: number }): string {
+    // look7: without this "a table here" always went to HQ
+    const ok = at && Number.isFinite(at.x) && Number.isFinite(at.z), room = ok ? floorAt(world, at) : undefined;
+    const where = ok ? `\n\nTHE USER STANDS AT x ${at.x.toFixed(1)}, z ${at.z.toFixed(1)}, in ${room ? `the room ${JSON.stringify(room.label ?? room.id)} (id ${room.id})` : 'the main place (HQ)'}. "here" and "this room" mean that place; put new things there unless the request names another place.` : '';
+    return `${HERMES_ADMIN_SYSTEM}\n\nCURRENT WORLD (JSON):\n${JSON.stringify(world)}${where}\n\nUSER REQUEST:\n${request}\n\nYOUR ANSWER (one JSON object only):`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -338,7 +342,7 @@ export class WorldAdminBackend implements WorldAdminService {
         try { assertHermesProfileTurnLeaseFree(profile, this.leaseEnv()); }
         catch { return refuse(`Profile “${profile}” is busy with another Hermes turn (or its state could not be read). Hermes was not started.`); }
 
-        const text = buildHermesPrompt(world, prompt);
+        const text = buildHermesPrompt(world, prompt, input.at);
         if (Buffer.byteLength(text, 'utf8') > HERMES_PROMPT_MAX) return refuse('This world is too large to send to Hermes. Use the built-in planner.');
         this.hermesBusy = true;
         let cwd: string | undefined;
@@ -430,7 +434,7 @@ export class WorldAdminBackend implements WorldAdminService {
         if (input.confirmedAgent !== true || !input.agent || !LOCAL_AGENT_IDS.includes(input.agent)) return undefined;
         const id = input.agent;
         const t0 = Date.now();
-        const run = await this.runAgent(id, buildHermesPrompt(scrubWorld(world), scrubText(prompt)), input);
+        const run = await this.runAgent(id, buildHermesPrompt(scrubWorld(world), scrubText(prompt), input.at), input);
         if ('error' in run) return { proposal: null, explanation: `${run.error}. Try one of the example requests, or say “arrange it based on the code base”.`, planner: 'agent', agent: id, steps: [], notes: [] };
         let checked: CheckedHermesAnswer;
         try { checked = checkHermesAnswer(world, extractJsonObject(run.text)); }

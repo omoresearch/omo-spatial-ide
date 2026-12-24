@@ -131,7 +131,7 @@ export const KIT_PROPS: readonly StyleKitProp[] = [
     P('bar_chair_round_01', 'Bar stool', 'seat', ['bar stool', 'stool', 'bar chair'], 0.25, 0.25, 'lamp'),
     P('dining_chair_02', 'Chair', 'seat', ['dining chair', 'chair'], 0.25, 0.3, 'lamp'),
     P('coffee_table_round_01', 'Coffee table', 'table', ['coffee table', 'round table', 'low table'], 0.55, 0.55, 'rug'),
-    P('round_wooden_table_01', 'Round table', 'table', ['wooden table', 'meeting table', 'cafe table'], 0.6, 0.6, 'rug'),
+    P('round_wooden_table_01', 'Round table', 'table', ['wooden table', 'meeting table', 'cafe table', 'table'], 0.6, 0.6, 'rug'),
     P('side_table_01', 'Side table', 'table', ['side table', 'end table'], 0.28, 0.25, 'lamp'),
     P('modern_coffee_table_01', 'Modern coffee table', 'table', ['modern coffee table', 'marble table'], 0.6, 0.4, 'rug'),
     P('metal_office_desk', 'Office desk', 'table', ['office desk', 'metal desk'], 1.0, 0.48, 'bookshelf'),
