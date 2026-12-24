@@ -667,8 +667,9 @@ export class OmoWorldWidget extends ReactWidget {
                 void this.messages.info(text,{timeout:0},'Go back in').then(async a=>{
                     const r=this.remoteRoom;if(!a||!r)return;
                     const free=()=>r.state.status.phase==='idle'||r.state.status.phase==='failed',gone=()=>this.isDisposed||this.remoteRoom!==r;
-                    for(;;){ // a room server that is down now can be back in a minute
-                        if(gone())return;
+                    for(let first=true;;first=false){ // a room server that is down now can be back in a minute
+                        if(gone()||!first&&r.state.status.phase==='joined')return;
+                        if(r.state.busy){void this.messages.info('Omo is joining a room now. Wait a moment.',{timeout:8000});return;}
                         if(!free()){void this.messages.info('You are already in a shared room. Leave it first.',{timeout:8000});return;}
                         await r.rejoin(room);if(gone()||!free())return;
                         if(await this.messages.error(`You are not back in the room. ${r.state.error||'Open Remote room and try again.'}`,{timeout:0},'Try again')!=='Try again')return;

@@ -82,7 +82,7 @@ function main(args = process.argv.slice(2)) {
         if (process.env.OMO_APP_WINDOW_SERVER === '1' && child.pid) try {
             const data = path.resolve(env.OMO_SPATIAL_DATA || path.join(env.HOME || require('node:os').homedir(), '.local', 'share', 'omo-spatial-ide'));
             fs.mkdirSync(data, { recursive: true, mode: 0o700 });
-            const file = path.join(data, 'app-server.json'), tmp = `${file}.${process.pid}`;
+            const file = path.join(data, `app-server-${Number(selected.port)}.json`), tmp = `${file}.${process.pid}`;
             fs.writeFileSync(tmp, JSON.stringify({ pid: child.pid, port: Number(selected.port), started: Date.now() }), { mode: 0o600 }); fs.renameSync(tmp, file);
         } catch { /* no record: the port check then leaves this server alone */ }
         let stopping = false;

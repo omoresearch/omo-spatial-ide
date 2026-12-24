@@ -272,3 +272,17 @@ test('review 6: clear empties and never removes a room; one desk stays one desk;
     const add = q => planWithRules(w, q).ops.filter(o => o.op === 'add').map(o => JSON.stringify(o.entity)).join(' ');
     assert.match(add('add a table lamp'), /lamp/i); assert.match(add('add a rug under the table'), /rug|carpet/i); assert.match(add('add a table'), /table/i);
 });
+test('review 7: clear never removes a room, one named desk stays one, the table comes first', () => {
+    const run = (w, q, at) => lib('common/casual-admin.js').planRequest(w, q, at ? { at } : {}), gone = (w, q, at) => run(w, q, at).ops.filter(o => o.op === 'remove').map(o => o.id);
+    const one = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'make a meeting room').ops).world, isRoom = (w, id) => w.entities.find(e => e.id === id).kind === 'room';
+    for (const q of ['clear the meeting room in HQ', 'clear the meeting room from HQ', 'clear the meeting room on this floor', 'clear all rooms', 'clear every room']) { const g = gone(one, q, { x: 0, z: 0 }); assert.ok(g.length, q); assert.ok(!g.some(id => isRoom(one, id)), `${q}: ${g}`); }
+    const kinds = gone(one, 'clear the meeting room desks').map(id => one.entities.find(e => e.id === id).kind); assert.ok(kinds.length && kinds.every(k => k === 'station'), String(kinds));
+    for (const q of ['clear the hermes desk in the meeting room', 'clear James desk in the meeting room', 'clear the sales desk in the meeting room']) assert.ok(gone(one, q).length <= 1, q);
+    assert.deepEqual(gone(one, 'remove desk 4 in the meeting room'), []);
+    const campus = WORLD_TEMPLATES.map(t => t.world).find(w => w.entities.filter(e => e.kind === 'room' && !e.floor).length > 1), inRoom = (r, e) => Math.abs(e.transform.x - r.transform.x) <= r.width / 2 && Math.abs(e.transform.z - r.transform.z) <= r.depth / 2;
+    for (const r of campus.entities.filter(e => e.kind === 'room')) for (const id of gone(campus, 'clear desk one in this room', { x: r.transform.x, z: r.transform.z })) assert.ok(inRoom(r, campus.entities.find(e => e.id === id)), `${r.label}: ${id}`);
+    const n = run(one, 'clear the foo').notes; assert.equal(new Set(n).size, n.length, n.join(' '));
+    const add = q => planWithRules(one, q).ops.filter(o => o.op === 'add').map(o => JSON.stringify(o.entity)).join(' ');
+    for (const q of ['add a table on the rug', 'add a table under the lamp', 'add a table facing the window', 'add a table opposite the sofa']) assert.match(add(q), /table/i, q);
+    assert.match(add('add a lamp on the table'), /lamp/i);
+});

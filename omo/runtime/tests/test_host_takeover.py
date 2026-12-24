@@ -239,7 +239,7 @@ class RealLock(unittest.TestCase):
         good = dict(pid=600, port=3290, ago=600)
 
         def run(tbl=None, conns=0, age=600, backend=me, rec=good, kids=None):
-            path = os.path.join(self.data, "app-server.json")
+            path = os.path.join(self.data, "app-server-3290.json")
             if os.path.exists(path):
                 os.unlink(path)
             if rec:
@@ -254,7 +254,10 @@ class RealLock(unittest.TestCase):
         self.assertEqual(run(), ({"result": "stopped", "what": "port"}, ["600"]))
         spaced = "/Applications/Omo Spatial IDE.app/Contents/Resources/omo/browser-app/lib/backend/main.js"   # macOS: argv is split at spaces
         self.assertEqual(run(tbl={**base, "600": (["node"] + spaced.split() + ["--port", "3290"], "500")}, backend=spaced)[0]["result"], "stopped")
-        for why, kw in {"a window": dict(conns=1), "unknown windows": dict(conns=None), "just started": dict(age=3), "unknown age": dict(age=None),
+        helpers = {**base, "701": (["node", "/app/browser-app/lib/backend/ipc-bootstrap"], "600"), "702": (["/bin/zsh", "-l"], "600"), "703": (["tmux", "attach"], "600")}
+        self.assertEqual(run(tbl=helpers)[0]["result"], "stopped")
+        for why, kw in {"a terminal runs a job": dict(tbl={**helpers, "800": (["npm", "test"], "702")}), "a task": dict(tbl={**base, "701": (["sleep", "99"], "600")}),
+                        "a window": dict(conns=1), "unknown windows": dict(conns=None), "just started": dict(age=3), "unknown age": dict(age=None),
                         "another app folder": dict(backend="/other/browser-app/lib/backend/main.js"),
                         "its launcher lives": dict(tbl={**base, "500": (START, "400"), "400": (["node", "/app/scripts/desktop-launch.cjs"], "1")}),
                         "no record: another data folder, a background or dev server": dict(rec=None),

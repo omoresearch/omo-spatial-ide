@@ -305,7 +305,7 @@ def age_seconds(pid):
 def recorded_server(data, pid, port, age):
     """True only when the app window's own server on this data folder wrote this pid, port and start time (scripts/start.cjs)."""
     try:
-        with open(os.path.join(data, "app-server.json"), "r", encoding="utf-8") as stream:
+        with open(os.path.join(data, "app-server-%d.json" % port), "r", encoding="utf-8") as stream:
             rec = json.loads(stream.read(4096))
         return str(rec["pid"]) == str(pid) and rec["port"] == port and abs(time.time() - age - rec["started"] / 1000) <= 5
     except (OSError, ValueError, KeyError, TypeError):
@@ -313,13 +313,20 @@ def recorded_server(data, pid, port, age):
 
 
 def runs_no_host(procs, pid):
-    """True only when the server provably has no desk host child (a host may hold the lock of another data folder)."""
+    """True only when every child of the server is provably its own helper, a desk viewer (tmux keeps the desk) or an
+    idle terminal. A desk host, a terminal with a running job, or anything unknown means: leave this server alone."""
     kids = procs.children(pid)
     if kids is None:
         return False
     for kid in kids:
         argv = procs.argv(kid)
-        if argv is None or _has(argv, "omo_spatial_host.py"):
+        if not argv:
+            return False
+        line, name = " ".join(argv), os.path.basename(argv[0]).lstrip("-")
+        if "/lib/backend/ipc-bootstrap" in line or "/lib/backend/plugin-host" in line or name == "tmux" or "/vendor/tmux/tmux " in line:
+            continue
+        shell = name in ("sh", "bash", "zsh", "fish", "dash") and all(a in ("-l", "-i", "-il", "-li", "--login") for a in argv[1:])
+        if not shell or procs.children(kid) != []:
             return False
     return True
 

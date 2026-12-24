@@ -1443,10 +1443,11 @@ export class RoomScene {
             if (this.hadFloors) { // look7: HQ stayed hidden after its only extra floor was removed
                 this.hadFloors = false;
                 for (const v of this.entities.values()) { v.built.root.visible = true; if (v.label) v.label.style.visibility = ''; }
-                const kit = activeKit(world), root = kit ? this.loadedShell(kit)?.root : undefined, baked = root?.getObjectByName('omo-kit-baked');
-                if (baked) baked.visible = true;
-                root?.userData.setPanoShift?.(0, 0); this.setData('floor', HQ_ID); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
+                this.setData('floor', HQ_ID); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
             }
+            const kit = activeKit(world), root = kit ? this.loadedShell(kit)?.root : undefined, baked = root?.getObjectByName('omo-kit-baked');
+            if (baked && !baked.visible) { baked.visible = true; this.renderer.shadowMap.needsUpdate = true; this.invalidate(); } // also a look that was kept in memory
+            root?.userData.setPanoShift?.(0, 0);
             this.floorId = HQ_ID; return;
         }
         this.hadFloors = true;
