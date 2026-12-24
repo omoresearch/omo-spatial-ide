@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { ManualTimers, deferred, settle } = require('./frontend-runtime-helpers.cjs');
-const file = path.resolve(__dirname, '../src/browser/web-surface-controller.ts');
+const file = path.resolve(__dirname, '../lib/browser/web-surface-controller.js');
 function load() { assert.ok(require('node:fs').existsSync(file), 'In-world managed browser controller is not implemented'); return require(file); }
 function rig() {
     const calls = [], timers = new ManualTimers(), changes = [];

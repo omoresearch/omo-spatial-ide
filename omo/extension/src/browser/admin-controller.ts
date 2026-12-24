@@ -13,6 +13,7 @@
  * If the store has `preview(proposal | undefined)` (build lane ghost preview), the console calls
  * it to highlight the proposed changes in the room; otherwise the preview is the op list only.
  */
+import { plainError } from '../common/plain-error'; // look7
 import { inTypingBurst } from './key-burst'; // agent-devs fix 2
 import { applyWorldOps, readWorld, validateWorld, worldFromRoomV1, worldStorageKey } from '../common/world-model';
 import type { WorldProposal, WorldResult, WorldSpec } from '../common/world-model';
@@ -130,6 +131,8 @@ export interface AdminControllerHost {
     pins?: () => readonly string[];
     /** smart-arrange — false for a guest in a shared room: only a builder or owner may arrange or apply. */
     canEdit?: () => boolean;
+    /** look7: where the person stands. */
+    at?: () => { x: number; z: number } | undefined;
 }
 
 const MAX_ENTRIES = 30;
@@ -235,7 +238,7 @@ export class AdminController {
         const profile = this.state.profile || 'default';
         if (!WORLD_ADMIN_PROFILE_RE.test(profile)) { this.emit({ hermes: { available: false, busy: false, profile, message: 'Profile names use a–z, 0–9, dot, dash and underscore.' } }); return; }
         try { const hermes = await this.host.service.hermesStatus(profile); if (profile === this.state.profile) this.emit({ hermes }); }
-        catch (error) { this.emit({ hermes: { available: false, busy: false, profile, message: `Hermes status is unavailable: ${String(error)}` } }); }
+        catch (error) { this.emit({ hermes: { available: false, busy: false, profile, message: `Hermes status is unavailable: ${plainError(error)}` } }); }
     }
 
     // ---- Asking ----------------------------------------------------------------------------
@@ -274,14 +277,14 @@ export class AdminController {
             const smartExtra: Partial<WorldAdminRequest> = { ...(this.host.project?.() ? { project: this.host.project!() } : {}), ...(agent ? { agent, confirmedAgent: agent !== 'none' } : {}),
                 ...(this.host.pins ? { pinned: [...this.host.pins()].slice(0, 512) } : {}), ...(!useHermes && agent && agent !== 'none' ? { profile: this.state.profile || 'default' } : {}),
                 ...(extra.agentForThis ? { agentForThis: true } : {}) }; // smart-arrange
-            const plan = await this.host.service.plan({ world, prompt: text, ...(extra.wallSpot ? { wallSpot: extra.wallSpot } : {}), ...smartExtra, ...(useHermes ? { useHermes: true, confirmedHermes: true, profile: this.state.profile || 'default' } : {}) });
+            const plan = await this.host.service.plan({ world, prompt: text, ...(this.host.at?.() ? { at: this.host.at!() } : {}), ...(extra.wallSpot ? { wallSpot: extra.wallSpot } : {}), ...smartExtra, ...(useHermes ? { useHermes: true, confirmedHermes: true, profile: this.state.profile || 'default' } : {}) });
             if (epoch !== this.epoch) return;
             if (plan.planner === 'agent') this.patchEntry(id, { planner: 'agent' });
             if (plan.undo) { // smart-arrange — "undo that": the store's one undo step
                 const s = this.host.store();
                 const label = s?.undoLabel;
                 const r = s?.undo ? s.undo() : { ok: false as const, error: 'Undo is not available here. Use Ctrl+Z in build mode.' };
-                const explanation = r.ok ? `Undid “${label ?? 'the last change'}”. Everything is back where it was.` : `Nothing to undo: ${r.error}`;
+                const explanation = r.ok ? `Undid “${label ?? 'the last change'}”. Everything is back where it was.` : /^Nothing to undo/.test(r.error) ? 'There is nothing to undo in this room.' : r.error;
                 this.patchEntry(id, { plan: { ...plan, explanation }, status: 'answered' });
                 if (r.ok) this.host.message?.(explanation);
                 return;
@@ -298,7 +301,7 @@ export class AdminController {
                 this.patchEntry(id, { plan, status: plan.error ? 'failed' : 'answered' });
             }
         } catch (error) {
-            if (epoch === this.epoch) this.patchEntry(id, { status: 'failed', outcome: `The admin could not plan this: ${error instanceof Error ? error.message : String(error)}` });
+            if (epoch === this.epoch) this.patchEntry(id, { status: 'failed', outcome: `The admin could not plan this: ${plainError(error)}` });
         } finally {
             if (epoch === this.epoch) { this.emit({ busy: false }); this.showPreview(); }
         }

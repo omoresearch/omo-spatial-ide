@@ -51,6 +51,7 @@
           "workbench.colorTheme": "Default Dark Modern",
           "security.workspace.trust.enabled": true,
           "files.autoSave": "off",
+          "editor.acceptSuggestionOnCommitCharacter": false,
           "workbench.startupEditor": "none",
           "git.openRepositoryInParentFolders": "never",
           "workspace.preserveWindow": true

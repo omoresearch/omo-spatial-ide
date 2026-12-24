@@ -100,6 +100,60 @@ export class PoseSmoother {
 }
 
 /**
+ * Everybody arrives on the same spot of a shared room, so the second person stood INSIDE the first and saw only colour.
+ * A free place beside, behind or in front (first one `free` accepts) when someone stands within 0.9 m; else undefined.
+ */
+export function stepAside(me: PlayerPose, others: ReadonlyArray<{ x: number; z: number }>, free: (p: PlayerPose) => boolean): PlayerPose | undefined {
+    const near = (p: { x: number; z: number }, m: number): boolean => others.some(o => Math.hypot(o.x - p.x, o.z - p.z) < m);
+    if (!near(me, 0.9)) return undefined;
+    const rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw), bx = Math.sin(me.yaw), bz = Math.cos(me.yaw); // right, back
+    for (const [r, b] of [[1.4, 0], [-1.4, 0], [1.2, 1.2], [-1.2, 1.2], [0, 1.6], [2.8, 0], [-2.8, 0], [0, -1.6]]) {
+        const p = { ...me, x: me.x + rx * r + bx * b, z: me.z + rz * r + bz * b };
+        if (!near(p, 1) && free(p)) return p;
+    }
+    return undefined;
+}
+
+/**
+ * Another person's avatar between network updates. Poses arrive 5 to 10 times a second, unevenly on a long link; drawing
+ * them as they come makes people jump. Each new pose starts a straight glide from where the avatar is drawn NOW, timed
+ * to the measured gap between updates plus a little, so a steady walk is drawn at a steady speed and a late burst is
+ * caught up smoothly. Only drawing uses this: distances, voice and follow keep the real pose.
+ */
+export class PeerGlide {
+    x: number; z: number; yaw: number;
+    private from: { x: number; z: number; yaw: number };
+    private to: { x: number; z: number; yaw: number };
+    private startedAt = 0; private ms = 0; private lastAt?: number; private gap = 200;
+    constructor(pose: { x: number; z: number; yaw: number }) {
+        this.x = pose.x; this.z = pose.z; this.yaw = pose.yaw;
+        this.from = { x: pose.x, z: pose.z, yaw: pose.yaw }; this.to = { ...this.from };
+    }
+    /** A received pose. True when it starts a glide (the same pose again changes nothing). */
+    target(pose: { x: number; z: number; yaw: number }, now: number): boolean {
+        if (pose.x === this.to.x && pose.z === this.to.z && pose.yaw === this.to.yaw) return false;
+        this.step(now);
+        const since = this.lastAt === undefined ? Infinity : now - this.lastAt; this.lastAt = now;
+        if (since < 1200) this.gap += (since - this.gap) * 0.3; // a longer pause means they stood still, not a slow link
+        this.to = { x: pose.x, z: pose.z, yaw: pose.yaw };
+        // a teleport, another floor or a long outage: do not slide across the building
+        if (Math.hypot(pose.x - this.x, pose.z - this.z) > 8) { this.x = pose.x; this.z = pose.z; this.yaw = pose.yaw; this.ms = 0; return true; }
+        this.from = { x: this.x, z: this.z, yaw: this.yaw }; this.startedAt = now;
+        this.ms = Math.min(700, Math.max(120, this.gap * 1.25));
+        return true;
+    }
+    /** Move to where the avatar is drawn at `now`. True while it still glides. */
+    step(now: number): boolean {
+        if (!this.ms) return false;
+        const k = Math.min(1, Math.max(0, (now - this.startedAt) / this.ms));
+        this.x = this.from.x + (this.to.x - this.from.x) * k; this.z = this.from.z + (this.to.z - this.from.z) * k;
+        this.yaw = k === 1 ? this.to.yaw : this.from.yaw + angleDelta(this.from.yaw, this.to.yaw) * k;
+        if (k === 1) this.ms = 0;
+        return k < 1;
+    }
+}
+
+/**
  * Pointer-lock mouse look, used by FirstPersonControls.
  * Call `request()` from a user gesture; `onLook(dx, dy)` then receives raw movement deltas with no cursor
  * edge limits. Esc or `exit()` releases it. While locked, clicks act at the crosshair (canvas centre).

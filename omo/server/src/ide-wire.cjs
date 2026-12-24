@@ -87,6 +87,7 @@ function serveIdeSocket(ws, ctx) {
                 case 'signal': raw({ t: 'signal', envelope: { from: m.from, fromSession: m.fromSession, kind: m.kind, data: m.data } }); return;
                 case 'agent-status': { const list = fromStations(m.stations); agents.set(m.member, list); raw({ t: 'agents', memberId: m.member, agents: list }); return; }
                 case 'world': raw({ t: 'world', world: m.world }); return;
+                case 'areas': raw({ t: 'areas', at: m.at, areas: m.areas }); return; // shared room areas
                 // presence v1 — read-only desk watching (same frames, `type` -> `t`)
                 case 'desk-shares': raw({ t: 'desk-shares', shares: m.shares }); return;
                 case 'desk-resend': raw({ t: 'desk-resend', desk: m.desk }); return;

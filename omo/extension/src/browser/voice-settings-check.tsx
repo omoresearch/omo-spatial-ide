@@ -1,3 +1,4 @@
+import { plainError } from '../common/plain-error'; // look7
 import * as React from 'react';
 import type { RoomVoiceState } from './voice-controller';
 import { defaultIceConfig } from './voice-controller';
@@ -31,7 +32,7 @@ export function VoiceCheckPanel(props: { state: RoomVoiceState; settings?: OmoVo
     const runIce = async () => {
         setIceBusy(true); setError('');
         try { const c = await config(); setIceConfig(c); setIce(await gatherIce(c)); }
-        catch (e) { setError(`ICE test failed: ${String(e)}`); } finally { setIceBusy(false); }
+        catch (e) { setError(`ICE test failed: ${plainError(e)}`); } finally { setIceBusy(false); }
     };
     const toggleLoop = async () => {
         if (loop) { loop.handle.stop(); loopRef.current = undefined; setLoop(undefined); return; }
@@ -41,7 +42,7 @@ export function VoiceCheckPanel(props: { state: RoomVoiceState; settings?: OmoVo
             const handle = await startLoopback(c, prefs, prefs.outputId, state => setLoop(l => l && l.handle === handle ? { ...l, state } : l));
             loopRef.current = handle;
             setLoop({ handle, state: 'connecting', level: 0 });
-        } catch (e) { setError(`Loopback failed: ${e instanceof Error ? e.message : String(e)}`); }
+        } catch (e) { setError(`Loopback failed: ${plainError(e)}`); }
     };
     const record = async () => {
         setError('');
@@ -51,7 +52,7 @@ export function VoiceCheckPanel(props: { state: RoomVoiceState; settings?: OmoVo
             const clip = await recordClip(prefs, 3000, level => setRec(r => r.phase === 'recording' ? { ...r, level } : r));
             urlRef.current = clip.url;
             setRec({ phase: 'ready', url: clip.url, bytes: clip.bytes, level: 0 });
-        } catch (e) { setRec({ phase: 'idle', level: 0 }); setError(`Recording failed: ${e instanceof Error ? e.message : String(e)}`); }
+        } catch (e) { setRec({ phase: 'idle', level: 0 }); setError(`Recording failed: ${plainError(e)}`); }
     };
     const play = () => {
         if (!rec.url) return;
@@ -60,7 +61,7 @@ export function VoiceCheckPanel(props: { state: RoomVoiceState; settings?: OmoVo
         if (prefs.outputId && setSink) void setSink.call(audio, prefs.outputId).catch(() => undefined);
         setRec(r => ({ ...r, phase: 'playing' }));
         audio.onended = () => setRec(r => ({ ...r, phase: 'ready' }));
-        void audio.play().catch(e => { setRec(r => ({ ...r, phase: 'ready' })); setError(`Playback failed: ${String(e)}`); });
+        void audio.play().catch(e => { setRec(r => ({ ...r, phase: 'ready' })); setError(/NotAllowed/.test(String((e as Error)?.name)) ? 'The sound was blocked. Press Play again.' : `Playback failed: ${plainError(e)}`); });
     };
 
     return <section className="omo-voice-check-panel" data-testid="voice-check" aria-label="Voice check">

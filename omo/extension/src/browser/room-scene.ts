@@ -14,7 +14,7 @@ import type { RuntimeColorMetadata } from '../common/runtime-protocol';
 import { terminalLinks } from '../common/terminal-links';
 import { CodeReviewFrame, codeReviewPreview } from '../common/code-review-preview';
 import { workstationLabelVisible, layoutLabels, declutterLabels, chipText, avoidRects } from './workstation-label-visibility'; // t3:polish2 layoutLabels; w3:look declutter + chips
-import { PoseSmoother } from './movement-smoothing';
+import { PoseSmoother, PeerGlide, stepAside } from './movement-smoothing';
 // w2:render — the room is built from a WorldSpec (shared contract) by the world scene builders.
 import type { RoomEntity, WorldEntity, WorldSpec } from '../common/world-model';
 import { readWorld, roomRect } from '../common/world-model';
@@ -59,7 +59,7 @@ import { LIGHT_RIG } from './world-look'; // beauty:foundation
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'; // beauty:foundation
 import type { StyleKit } from '../common/world-style-kits'; // sky:merge M1
 import { watchContextLoss } from './context-loss'; // agent-devs fix 1
-import { paintLoopSign, repaintSign } from './world-scene-loops'; // open loops v1
+import { buildBeacon, paintLoopSign, repaintSign, wantsBeacon } from './world-scene-loops'; // open loops v1
 import { viewKey, type AreaView } from '../common/open-loops'; // open loops v1
 import { installGpuKeepAwake, keepAwakeEnabled } from './gpu-keep-awake'; // look2b
 export type { CodeReviewFrame } from '../common/code-review-preview';
@@ -328,6 +328,7 @@ export class RoomScene {
     private packLoaders = new Map<string, DirectorPackLoader>(); private packs = new Map<string, LoadedPack>(); private packMissing = new Set<string>(); // World Director — generated world packs
     private moduleErrors: string[] = [];
     private rail?: FloorRail; // HQ floors — the left room rail
+    private walkerFloor: string | undefined; private hadFloors = false; // look7
     private floorId = HQ_ID; // HQ floors — where the camera is
     /** beauty:foundation — loads CC0 kit props for decor in EVERY world (not only kit worlds); never builds a shell. */
     private propLoader?: SkylineKitLoader;
@@ -366,7 +367,10 @@ export class RoomScene {
     private pointer?: { x: number; y: number; startX: number; startY: number; dragged: boolean };
     private cleanup: Array<() => void> = [];
     private contextLost = false; // agent-devs fix 1
-    private peerAvatars = new Map<string,{root:THREE.Group;member:RoomMember}>();
+    private peerAvatars = new Map<string,{root:THREE.Group;member:RoomMember;glide:PeerGlide}>();
+    private peerTick?: () => void;
+    /** shared room areas — a click on a board or note stand; true = handled (it opened its link). */
+    onBoard?: (id: string) => boolean;
     constructor(private host: HTMLElement, private options: RoomSceneOptions) {
         this.state = { ...options.camera };
         try { this.init(); } catch (error) {
@@ -524,20 +528,44 @@ export class RoomScene {
         for(const member of members){
             let avatar=this.peerAvatars.get(member.id);
             if(!avatar){
-                const root=new THREE.Group();
+                const root=new THREE.Group();root.name=`omo-peer:${member.id}`;
                 /* space:arrange — people keep their colour under the beauty light rig (AgX + warm fill washed the pink to beige): flat, not tone-mapped */
                 const person=(c:number):THREE.MeshBasicMaterial=>new THREE.MeshBasicMaterial({color:c,toneMapped:false});
                 for(const [size,at,c] of [[[.42,.75,.28],[0,1,0],0xff56c8],[[.35,.35,.35],[0,1.55,0],0xff56c8],[[.14,.5,.16],[-.12,.38,0],0x75438b],[[.14,.5,.16],[.12,.38,0],0x75438b]] as Array<[number[],number[],number]>){const m=this.box(root,size,at,c);(m.material as THREE.Material).dispose();m.material=person(c);}
                 const label=document.createElement('canvas');label.width=512;label.height=96;
                 const ctx=label.getContext('2d')!;ctx.fillStyle='#101622e8';ctx.fillRect(0,0,512,96);ctx.font='32px sans-serif';ctx.textAlign='center';ctx.fillStyle='#ffe3f6';ctx.fillText(member.name,256,60,490);
                 const tag=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(label),depthTest:true}));tag.position.y=2.05;tag.scale.set(1.7,.32,1);root.add(tag);
-                avatar={root,member};this.peerAvatars.set(member.id,avatar);this.scene.add(root);
+                avatar={root,member,glide:new PeerGlide(member.pose)};this.peerAvatars.set(member.id,avatar);this.scene.add(root);
             }
-            avatar.member=member;avatar.root.position.set(member.pose.x,0,member.pose.z);avatar.root.rotation.y=member.pose.yaw;
+            avatar.member=member;avatar.root.userData.pose=member.pose;avatar.glide.target(member.pose,performance.now());
         }
         this.peerVersion++;
+        if(this.placePeers()&&!this.peerTick&&this.renderer){
+            const tick=():boolean=>{const moving=this.placePeers();this.peerVersion++;if(!moving){this.ambientTicks.delete(tick);this.peerTick=undefined;this.invalidate();}return moving;};
+            this.peerTick=()=>{this.ambientTicks.delete(tick);};this.ambientTicks.add(tick);
+        }
         this.drawPointers(); // promise:share
         if (this.renderer) { this.renderer.shadowMap.needsUpdate = true; this.invalidate(); }
+    }
+    /** shared room — just arrived on top of somebody: stand beside them. True when the place is settled (moved or already free). */
+    stepAsideOnArrival(others: ReadonlyArray<{ x: number; z: number }>): boolean {
+        const walker = this.walker; if (!walker || this.navigation !== 'walk' || walker.cameraOwned) return false;
+        const to = stepAside(walker.pose, others, p => walker.canWalkTo(p)); if (to) this.standAt(to);
+        return true;
+    }
+    /** Put every other person where their glide is now. True while anyone still moves. */
+    private placePeers():boolean {
+        const now=performance.now();let moving=false;
+        for(const {root,glide} of this.peerAvatars.values()){if(glide.step(now))moving=true;root.position.set(glide.x,0,glide.z);root.rotation.y=glide.yaw;}
+        return moving;
+    }
+    /** shared room areas — the board (sign-*) or note stand (note-*) in front at this ray, if the host opens it. */
+    private boardAt(ray: THREE.Raycaster): boolean {
+        if (!this.onBoard) return false;
+        const hit = ray.intersectObjects(this.roots, true)[0]; if (!hit || (this.navigation === 'walk' && hit.distance > 12)) return false;
+        let node: THREE.Object3D | null = hit.object; while (node && typeof node.userData.entity !== 'string') node = node.parent;
+        const id = node?.userData.entity as string | undefined;
+        return !!id && /^(sign|note)-/.test(id) && !this.behindShell(hit.distance, ray) && this.onBoard(id);
     }
     private material(color: THREE.ColorRepresentation, metalness = 0.1): THREE.MeshStandardMaterial {
         return new THREE.MeshStandardMaterial({ color, roughness: 0.68, metalness });
@@ -612,6 +640,8 @@ export class RoomScene {
         }
         if (this.skyFx) this.skyFx.useEnvironment(pack?.env ?? kitShell?.env); /* World Director: the pack's probe */ // sky:merge M1 — the kit's baked reflection probe replaces the generic room environment
         this.applyKitView(); // world-ui (1, 3)
+        { const show = kitShell?.root.userData.showDesks as ((used: ReadonlySet<number>) => number) | undefined; // look7: a removed desk left its baked desk and a dead screen
+            this.renderer.domElement.dataset.kitDesksHidden = String(show ? show(new Set(stations.map(e => kitDeskIndex(kit!, e.transform)))) : 0); }
         { const place = kitShell?.root.userData.placeGroups as ((p: Map<string, { x: number; z: number; rotation: number }>) => number) | undefined; // arrange-kit-furniture: the kit's furniture where the world puts it
             const n = place ? place(kitGroupPlaces(kit!, world)) : 0; this.renderer.domElement.dataset.kitGroupsMoved = String(n); if (place) this.renderer.shadowMap.needsUpdate = true;
             // Test hook: where each group's holder REALLY is in the scene (its world matrix, world metres), not where it was asked to be.
@@ -804,8 +834,17 @@ export class RoomScene {
     // --- open loops v1: each room's door sign shows its ONE most important open loop (views keyed by room label) ---
     private loopKeys = new Map<string, string>();
     private loopRepaints = 0; // test hook: a sign repaints only when its words change
-    setRoomLoops(views: ReadonlyMap<string, AreaView>): void {
+    /** shared room areas — overview chips: the first desk of an area carries the area's name and state word, not a number. */
+    private areaChips = new Map<string, string>();
+    setRoomLoops(views: ReadonlyMap<string, AreaView>, chips = false): void {
         if (this.disposed) return;
+        const next = new Map<string, string>(), all = [...this.entities.values()].map(i => i.entity);
+        if (chips) for (const room of all) {
+            const view = room.kind === 'room' ? views.get((room.label ?? '').toLowerCase()) : undefined; if (!view || room.kind !== 'room') continue;
+            const r = roomRect(room), desk = all.find(e => e.kind === 'station' && e.transform.x > r.minX && e.transform.x < r.maxX && e.transform.z > r.minZ && e.transform.z < r.maxZ);
+            if (desk) next.set(desk.id, `${view.area} · ${view.word}`);
+        }
+        if (JSON.stringify([...next]) !== JSON.stringify([...this.areaChips])) { this.areaChips = next; for (const l of this.labels) { this.showLabelText(l); this.labelPos.delete(l); } this.lastView[0] = NaN; this.invalidate(); }
         const shown: Record<string, { state: string; sign: string; grey: boolean }> = {}; // test hook; titles only when the sign itself shows them
         for (const [id, item] of this.entities) {
             if (item.entity.kind !== 'room') continue;
@@ -813,10 +852,13 @@ export class RoomScene {
             const name = String(sign.userData.roomName ?? item.entity.label ?? ''), view = views.get(name.toLowerCase());
             const key = view ? viewKey(view) : '';
             if (view) shown[id] = { state: view.state, sign: view.sign, grey: view.grey };
+            const root = item.built.root, beacon = root.getObjectByName('loop-beacon') as THREE.Mesh | undefined; // look7
+            if (wantsBeacon(view) && !beacon) { const b = buildBeacon(item.entity.width, item.entity.depth); b.visible = this.navigation === 'overview'; root.add(b); this.invalidate(); }
+            else if (!wantsBeacon(view) && beacon) { root.remove(beacon); beacon.geometry.dispose(); (beacon.material as THREE.Material).dispose(); this.invalidate(); }
             if (this.loopKeys.get(id) === key && sign.userData.loopKey === key) continue;
             if (repaintSign(sign, paintLoopSign(name, view))) { this.loopKeys.set(id, key); sign.userData.loopKey = key; this.loopRepaints++; this.invalidate(); }
         }
-        this.setData('roomLoops', JSON.stringify(shown)); this.setData('loopRepaints', String(this.loopRepaints));
+        this.setData('roomBeacons', JSON.stringify([...this.entities].filter(([, i]) => i.built.root.getObjectByName('loop-beacon')).map(([id]) => id))); this.setData('roomLoops', JSON.stringify(shown)); this.setData('loopRepaints', String(this.loopRepaints));
     }
     /** open loops v1: glide to just outside a room's main door, facing its sign. */
     goToRoomDoor(id: string): void {
@@ -890,6 +932,13 @@ export class RoomScene {
     /** Test hook: stand the walker at a pose (walk mode) and draw it at once. */
     /** look2: the world this scene draws (read-only), for code that must stand at a world desk (bell "Go to desk"). */
     currentWorld(): WorldSpec | undefined { return this.world; }
+    /** look7: stand in front of a desk that is on another floor than you. On the same floor nothing moves. */
+    standNearDesk(id: string): void {
+        const world = this.world, desk = world?.entities.find(e => e.id === id && e.kind === 'station'); if (!world || !desk || !this.walker) return;
+        const at = this.walker.pose, t = desk.transform; if (this.navigation === 'walk' && floorAt(world, at)?.id === floorAt(world, t)?.id) return; // from the overview: always go there, or the screen never opens
+        if (this.navigation !== 'walk') { (this.host.ownerDocument.querySelector('[data-testid="walk-mode"]') as HTMLElement | null)?.click(); if ((this.navigation as string) !== 'walk') this.setNavigation('walk'); } // as goFloor
+        this.standAt({ ...at, x: t.x + Math.sin(t.rotation) * 1.3, z: t.z + Math.cos(t.rotation) * 1.3, yaw: t.rotation, pitch: -0.1 }); this.floorChanged();
+    }
     standAt(pose: PlayerPose): void {
         if (!this.walker) return;
         this.walker.pose = { ...pose }; this.smoother.snap(this.walker.pose);
@@ -996,6 +1045,8 @@ export class RoomScene {
         this.worldLook = id; this.setData('worldLookWanted', id);
         if (this.world && !this.disposed) this.applyWorld(this.world);
     }
+    /** look7: false when the world on screen is not the bright hall (looks A/B/C only restyle that hall). */
+    worldLookApplies(): boolean { return this.hallActive; }
     getWorldLook(): { wanted: WorldLookId; shown: WorldLookId; light: boolean; failed: boolean } {
         const shown = (this.hallShownKey?.split('#')[1] ?? 'C') as WorldLookId; // review nit 3: what is drawn, not what is loading
         return { wanted: this.worldLook, shown, light: !!this.renderer && this.quality().tier === 'low', failed: this.kitMissing.has(`office-hall#${this.worldLook}`) };
@@ -1199,7 +1250,7 @@ export class RoomScene {
     /** w3:look — open-world overview shows short chips ("03"); walking and classic rooms show the full title. */
     private chipLabels(): boolean { return this.navigation === 'overview' && !!this.world?.shell.open; }
     private showLabelText(label: HTMLButtonElement): void {
-        const base = label.dataset.baseText ?? '', chip = this.chipLabels(), text = chip ? chipText(base) : base;
+        const base = label.dataset.baseText ?? '', chip = this.chipLabels(), text = chip ? this.areaChips.get(label.dataset.workstation ?? '') ?? chipText(base) : base;
         if (label.textContent !== text) { label.textContent = text; this.labelSize.delete(label); }
         label.classList.toggle('is-chip', chip);
         if (chip) label.title = base.replace(/\s*↗$/, ''); else label.removeAttribute('title');
@@ -1332,7 +1383,7 @@ export class RoomScene {
             if(!this.pointer)return;const dragged=this.pointer.dragged;this.pointer=undefined;
             if(dragged){this.options.onCameraChange({...this.state});return;}
             const rect=canvas.getBoundingClientRect();const p=new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);
-            const ray=new THREE.Raycaster();ray.setFromCamera(p,this.camera);const hits=ray.intersectObjects(this.roots,true);
+            const ray=new THREE.Raycaster();ray.setFromCamera(p,this.camera);if(this.boardAt(ray))return;const hits=ray.intersectObjects(this.roots,true);
             for(const hit of hits){let node:THREE.Object3D|null=hit.object;while(node&&!node.userData.workstation)node=node.parent;if(node?.userData.workstation){this.options.onSelect(this.selectId(node.userData.workstation));break;}}
         };
         // omo webscroll lane: in walk mode the wheel scrolls the web page under the pointer (within reach), clicked or not.
@@ -1411,10 +1462,31 @@ export class RoomScene {
     private floorChanged(pose?: PlayerPose): void {
         const world = this.world; if (!world) return;
         const floors = floorRooms(world);
+        // look7: the floor you stood on was removed (or undone): go back to HQ, not into the air above the city
+        if (this.walker) {
+            const w = this.walker.pose, on = floorAt(world, w)?.id;
+            if (!on && this.walkerFloor && !floors.some(f => f.id === this.walkerFloor) && (Math.abs(w.x) > world.shell.width / 2 || Math.abs(w.z) > world.shell.depth / 2)) {
+                const home = { ...(this.walker.home ?? PLAYER_HOME) };
+                if (this.navigation === 'walk') this.standAt(home); else { this.walker.pose = home; this.smoother.snap(home); } // the overview camera stays
+                pose = undefined;
+            }
+            this.walkerFloor = on;
+        }
         const p = pose ?? (this.navigation === 'walk' && this.walker ? this.walker.pose : { x: this.camera.position.x, z: this.camera.position.z });
         const here = floors.length ? floorAt(world, p) : undefined, id = here?.id ?? HQ_ID;
         this.rail?.render(railEntries(world), id);
-        if (!floors.length) { this.floorId = HQ_ID; return; }
+        if (!floors.length) {
+            if (this.hadFloors) { // look7: HQ stayed hidden after its only extra floor was removed
+                this.hadFloors = false;
+                for (const v of this.entities.values()) { v.built.root.visible = true; if (v.label) v.label.style.visibility = ''; }
+                this.setData('floor', HQ_ID); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
+            }
+            const kit = activeKit(world), root = kit ? this.loadedShell(kit)?.root : undefined, baked = root?.getObjectByName('omo-kit-baked');
+            if (baked && !baked.visible) { baked.visible = true; this.renderer.shadowMap.needsUpdate = true; this.invalidate(); } // also a look that was kept in memory
+            root?.userData.setPanoShift?.(0, 0);
+            this.floorId = HQ_ID; return;
+        }
+        this.hadFloors = true;
         const roots = new Map([...this.entities].map(([k, v]) => [k, v.built.root] as const));
         floorVisibility(world, here, roots);
         for (const [k, v] of this.entities) if (v.label) v.label.style.visibility = roots.get(k)?.visible === false ? 'hidden' : '';
@@ -1440,7 +1512,9 @@ export class RoomScene {
         for (const item of this.entities.values()) if (item.entity.kind === 'room' && setRoomCutaway(item.built.root, this.navigation !== 'walk')) changed = true;
         if (changed && this.renderer) this.renderer.shadowMap.needsUpdate = true;
     }
+    get mode(): 'walk' | 'overview' { return this.navigation; }
     setNavigation(mode: 'walk' | 'overview'): void {
+        for (const item of this.entities.values()) { const b = item.built.root.getObjectByName('loop-beacon'); if (b) b.visible = mode === 'overview'; } // look7
         this.navigation = mode; this.camera.fov = mode === 'walk' ? (this.hallActive ? CALM_FOV : 65) : 38; this.camera.updateProjectionMatrix(); // look-dev: calmer FOV in the hall
         this.walker?.setEnabled(mode === 'walk' && !this.contextLost); // agent-devs: no keys to a lost view
         this.cutRooms(); this.applyKitView(); // w3:render — rooms: full walls when walking, low cutaway walls in the overview; world-ui (3) kit cut-away + bloom
@@ -1697,6 +1771,7 @@ export class RoomScene {
         this.clickWalkTicket++; // review r3: any new click cancels a pending walk-then-open
         const rect=this.renderer.domElement.getBoundingClientRect();
         const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((x-rect.left)/rect.width*2-1,-(y-rect.top)/rect.height*2+1),this.camera);
+        if (this.boardAt(ray)) return undefined; // shared room areas
         for(const hit of ray.intersectObjects(this.roots,true)){
             let node:THREE.Object3D|null=hit.object;while(node&&!node.userData.workstation)node=node.parent;
             const id=node?.userData.workstation as string|undefined;
@@ -2030,7 +2105,7 @@ export class RoomScene {
         const toScreen=(v:THREE.Vector3):{x:number;y:number}=>({x:(v.x*.5+.5)*w,y:(-v.y*.5+.5)*h});
         this.setData('peerPositions',JSON.stringify(Object.fromEntries([...this.peerAvatars].map(([id,avatar])=>{
             const p=avatar.root.localToWorld(a.set(0,1.55,0)).project(this.camera);
-            return [id,{name:avatar.member.name,...avatar.member.pose,screenX:(p.x*.5+.5)*w,screenY:(-p.y*.5+.5)*h,visible:p.z>=-1&&p.z<=1&&Math.abs(p.x)<1&&Math.abs(p.y)<1}];
+            return [id,{name:avatar.member.name,...avatar.member.pose,drawnX:avatar.root.position.x,drawnZ:avatar.root.position.z,screenX:(p.x*.5+.5)*w,screenY:(-p.y*.5+.5)*h,visible:p.z>=-1&&p.z<=1&&Math.abs(p.x)<1&&Math.abs(p.y)<1}];
         }))));
         const targets: Record<string, { x: number; y: number; visible: boolean }> = {};
         const sightRay = new THREE.Raycaster(); // r3

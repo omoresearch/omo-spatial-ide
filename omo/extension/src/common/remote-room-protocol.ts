@@ -11,10 +11,11 @@ import type { ChatMessage, ChatSay, PresenceColour, RoomSnapshot, VoiceSignal, V
 import type { AgentStatusSummary, RemoteRoomMember, RoomInviteRole, RoomRole } from './room-wire-protocol';
 import type { WorldOp, WorldSpec } from './world-model';
 import type { DeskStateWord } from './desk-watch'; // presence v1
+import type { RoomAreas } from './room-areas';
 import type { DeskShareInfo } from './room-wire-protocol'; // presence v1
 
 /** presence v1 — one of MY shared desks: its state word and who watches it right now. */
-export interface MyDeskShare { desk: string; state: DeskStateWord; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number }
+export interface MyDeskShare { desk: string; state: DeskStateWord; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number; /** look7: goes up when a new watcher needs the whole screen. */ wants?: number }
 /** presence v1 — a desk I am watching (read-only screen copy). `ended` = the watch stopped and why. */
 export interface WatchedDesk { member: string; memberName: string; desk: string; cols: number; rows: number; lines: string[]; frames: number; lastAt: number; ended?: 'unshared' | 'removed' | 'left' | 'role' }
 /** presence v1 — everything the UI needs about desk watching. `shares` lists OTHER members' shared desks (state word only). */
@@ -45,7 +46,13 @@ export interface RemoteRoomStatus {
     error: string;
     worldRevision?: number;
     members: RemoteRoomMember[];
+    /** shared room areas — state words and Discord links, when the room server has them. */
+    areas?: RoomAreas;
+    /** The connection to the room server as measured by pings on the room's own socket (ms). */
+    link?: RoomLink;
 }
+/** Round trip (median), jitter (mean change between neighbours) and the slowest, over the last `samples` pings. */
+export interface RoomLink { rtt: number; jitter: number; max: number; samples: number }
 
 /** A room this IDE holds a member token for. The token itself never leaves the backend. */
 export interface SavedRemoteRoom { server: string; roomId: string; roomName: string; role: RoomRole; savedAt: number }
@@ -84,6 +91,8 @@ export interface OmoRemoteRoomService {
     /** Leave the room (tells the server). The saved token is kept for a later rejoin. */
     leave(): Promise<void>;
     status(): Promise<RemoteRoomStatus>;
+    /** Send a short burst of pings and return the fresh measurement (nothing when you left the room meanwhile). */
+    checkLink(): Promise<RoomLink | undefined>;
     saved(): Promise<SavedRemoteRoom[]>;
     /** Delete the stored member token for one room. */
     forget(server: string, roomId: string): Promise<void>;

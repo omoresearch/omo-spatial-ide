@@ -143,6 +143,21 @@ class Hub {
         };
     }
 
+    // ---------- shared room areas ----------
+    /** The areas document of a room, re-read only when the file changed. */
+    areasOf(r) {
+        const stamp = this.data.areasStamp(r.rec.id);
+        if (stamp !== r.areasStamp) { r.areasStamp = stamp; const doc = stamp ? this.data.readAreas(r.rec.id) : undefined; if (doc || !stamp) r.areas = doc; }
+        return r.areas;
+    }
+    /** Tell everyone in the room when the areas changed. A deleted file sends an empty list, so a withdrawn link goes away. True = sent. */
+    syncAreas(r) {
+        const doc = this.areasOf(r); if (r.areasSent === doc) return false;
+        r.areasSent = doc; this.broadcast(r, { type: 'areas', ...(doc || { at: Date.now(), areas: [] }) }); return true;
+    }
+    /** Called by the server's timer. */
+    pollAreas() { for (const r of this.rooms.values()) if (r.conns.size) this.syncAreas(r); }
+
     // ---------- sockets ----------
     send(conn, msg) { if (conn.ws.readyState === 1) conn.ws.send(JSON.stringify(msg)); }
     broadcast(r, msg, exceptId) { const text = JSON.stringify(msg); for (const [id, c] of r.conns) if (id !== exceptId && c.ws.readyState === 1) c.ws.send(text); }
@@ -161,6 +176,7 @@ class Hub {
         r.conns.set(member.id, conn);
         member.lastSeenAt = Date.now(); this.saveSoon(r);
         this.send(conn, this.welcome(r, conn));
+        if (!this.syncAreas(r) && r.areas) this.send(conn, { type: 'areas', ...r.areas });
         this.broadcast(r, { type: 'presence-join', member: this.presenceOf(conn) }, member.id);
         this.log('join', r.rec.id, member.id, member.role);
         return conn;

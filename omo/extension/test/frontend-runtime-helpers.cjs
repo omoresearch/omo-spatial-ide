@@ -3,7 +3,7 @@
 const path = require('node:path');
 
 function loadController() {
-  return require(path.resolve(__dirname, '../src/browser/runtime-console-controller.ts'));
+  return require(path.resolve(__dirname, '../lib/browser/runtime-console-controller.js'));
 }
 
 function deferred() {

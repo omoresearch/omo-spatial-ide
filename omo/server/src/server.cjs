@@ -59,6 +59,8 @@ function createServer(opts) {
     const httpRate = new Buckets({ capacity: 60, perSecond: 5 });
     const sweeper = setInterval(() => { for (const b of [joinRate, joinFail, authFail, upgradeRate, httpRate, ...Object.values(hub.rate)]) b.sweep(); }, 60_000);
     sweeper.unref();
+    const areasTimer = setInterval(() => { try { hub.pollAreas(); } catch (e) { log('areas', e.message); } }, opts.areasEveryMs || 10_000);
+    areasTimer.unref();
 
     const clientIp = req => {
         if (trustProxy) { const f = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim(); if (f) return f.slice(0, 64); }
@@ -192,7 +194,7 @@ function createServer(opts) {
     return {
         server, hub, wss,
         listen: () => new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, host, () => { server.off('error', reject); resolve(server.address()); }); }),
-        close: () => new Promise(resolve => { hub.closeAll(); clearInterval(sweeper); server.close(() => resolve()); setTimeout(resolve, 2000).unref(); })
+        close: () => new Promise(resolve => { hub.closeAll(); clearInterval(sweeper); clearInterval(areasTimer); server.close(() => resolve()); setTimeout(resolve, 2000).unref(); })
     };
 }
 

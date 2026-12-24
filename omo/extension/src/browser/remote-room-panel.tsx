@@ -39,16 +39,19 @@ export function RemoteRoomChip(props: { view: RemoteRoomView; open: boolean; onT
     </button>;
 }
 
+/** What a measured connection means in plain words. */
+export function linkWord(l: { rtt: number; jitter: number }): string { return l.rtt <= 150 && l.jitter <= 40 ? ' · good' : l.rtt <= 300 && l.jitter <= 80 ? ' · fine for walking, chat and voice' : ' · slow: you will notice the delay in voice'; }
+
 /** Floating layer on document.body under the chip, so no dock or HUD layer can cover it. */
 export function RemoteRoomPopover(props: { anchor: HTMLElement | null; children: React.ReactNode }): React.ReactElement | null {
     const [pos, setPos] = React.useState<{ top: number; left: number }>();
     React.useLayoutEffect(() => {
-        const place = (): void => { const r = props.anchor?.getBoundingClientRect(); if (r) setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - 436)) }); };
+        const place = (): void => { const r = props.anchor?.getBoundingClientRect(); if (r) setPos({ top: Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 540)) /* look7: its lower half was below the window */, left: Math.max(8, Math.min(r.left, window.innerWidth - 436)) }); };
         place(); window.addEventListener('resize', place); const t = window.setInterval(place, 500);
         return () => { window.removeEventListener('resize', place); window.clearInterval(t); };
     }, [props.anchor]);
     if (!pos || typeof document === 'undefined') return null;
-    return createPortal(<div className="omo-world-widget omo-remote-layer" style={{ top: pos.top, left: pos.left }}>{props.children}</div>, document.body);
+    return createPortal(<div className="omo-remote-layer" style={{ top: pos.top, left: pos.left, ['--omo-remote-max' as string]: `calc(100vh - ${Math.round(pos.top) + 12}px)` }}>{props.children}</div>, document.body);
 }
 
 export function RemoteRoomPanel(props: { controller: RemoteRoomController; view: RemoteRoomView; onClose(): void; world?: WorldShareActions; /** presence v1 */ desks?: React.ReactNode }): React.ReactElement {
@@ -76,6 +79,9 @@ export function RemoteRoomPanel(props: { controller: RemoteRoomController; view:
                     : s.phase === 'reconnecting' ? <>Connection lost. {view.retryIn !== undefined ? `Trying again in ${view.retryIn}s.` : 'Trying again…'} {s.error}</>
                         : 'Connecting…'}
             </p>
+            {s.phase === 'joined' && <p className="omo-room-link" data-testid="remote-room-link-quality">
+                {s.link ? <>Connection: <b>{s.link.rtt} ms</b> round trip · jitter {s.link.jitter} ms · slowest {s.link.max} ms{linkWord(s.link)}</> : 'Connection: not measured yet'}{' '}
+                <button type="button" data-testid="remote-room-check" disabled={view.checking} onClick={() => void controller.checkLink()}>{view.checking ? 'Checking…' : 'Check connection'}</button></p>}
             {s.phase === 'joined' && <ul className="omo-remote-members" data-testid="remote-room-members">{s.members.map(m => <li key={m.id} data-member-id={m.id} data-role={m.role}>
                 {m.name}{m.id === s.selfId ? ' (you)' : ''}{m.role === 'owner' ? ' · host' : ` · ${m.role}`}
                 {s.role === 'owner' && m.role !== 'owner' && <select aria-label={`Role for ${m.name}`} data-testid="remote-room-member-role" value={m.role}

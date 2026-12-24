@@ -19,6 +19,7 @@ import { ambientHost } from './agent-avatars';
 import { sceneControls } from './focus-screen';
 import { entityTitle } from './world-store';
 import type { WorldSpec, WorldEntity } from '../common/world-model';
+import { floorAt } from '../common/world-model'; // look7
 import { activeKit, decorPropFor, kitProp } from '../common/world-style-kits';
 import { decorKitPlan } from './world-scene-decor'; // beauty:foundation
 import { shapeStore, SHAPE_TOGGLE_EVENT, setShapeKeyHandler, restorePose } from './shape-store';
@@ -131,7 +132,8 @@ export function ShapeMode(props: { build: BuildMode; admin?: AdminController; ad
             // Walk mode rebuilds the scene and arrives at the kit's entrance: restorePose puts the person back, and stops as
             // soon as they move (review fix: it used to pull them back every 200 ms for 3 s).
             restoreCancel.current?.();
-            if (back && build.store && JSON.stringify(build.store.world.shell) === back.shell) restoreCancel.current = restorePose(() => { build.sync(); return build.scene; }, back.pose);
+            const at = back?.pose, now = build.store?.world, stands = !!at && !!now && (Math.abs(at.x) <= now.shell.width / 2 && Math.abs(at.z) <= now.shell.depth / 2 || !!floorAt(now, at)); // look7: the room you stood in can be gone
+            if (stands && back && build.store && JSON.stringify(build.store.world.shell) === back.shell) restoreCancel.current = restorePose(() => { build.sync(); return build.scene; }, back.pose);
 
             setOpen(false); shapeStore.set(false); setBrowse(false); setPills([]); setText(''); setTurn(undefined); setDetails(false); setAnswer(undefined); setMaking('');
         }

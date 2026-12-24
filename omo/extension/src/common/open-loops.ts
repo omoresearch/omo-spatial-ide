@@ -135,6 +135,19 @@ export function deskLoopCards(desks: readonly DeskAgentInput[]): LoopCard[] {
     return out;
 }
 
+/**
+ * shared room areas — the room server's areas as loop cards: one card per area with only its state (no title: it repeats
+ * the area name). Everyone in the room then reads the same door signs, whatever their own computer knows.
+ */
+export function areaLoopCards(areas: ReadonlyArray<{ name: string; state: LoopState; since: number }>): LoopCard[] {
+    return areas.map(a => {
+        const at = Math.floor(a.since / 1000), waits = a.state === 'needs-you' || a.state === 'blocked';
+        return { id: `area:${a.name.toLowerCase()}`, title: a.name, area: a.name, createdAt: at, startedAt: at,
+            status: waits ? 'blocked' : a.state === 'working' ? 'running' : a.state === 'done-check' ? 'done' : 'todo',
+            blockKind: a.state === 'blocked' ? 'dependency' : undefined, blockedAt: waits ? at : undefined, completedAt: a.state === 'done-check' ? at : undefined };
+    });
+}
+
 /** Accept a source document from disk/network: keeps only well-formed cards, caps sizes. */
 export function parseLoopSource(raw: unknown, now: number): LoopSourceDoc | undefined {
     if (!raw || typeof raw !== 'object') return undefined;

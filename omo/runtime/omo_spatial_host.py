@@ -300,13 +300,33 @@ class HostError(Exception):
     pass
 
 
+# macOS: Apple's bash prints a three-line "default shell is now zsh" notice in every new desk (look7).
+QUIET_BASH = {"BASH_SILENCE_DEPRECATION_WARNING": "1"}
+_env_refreshed = False
+
+
+def _refresh_server_env():
+    """look7: our tmux server outlives the app, so new desks would keep the PATH of the day it started. Give NEW
+    shells the PATH this Omo started with. Running shells are not touched."""
+    global _env_refreshed
+    if _env_refreshed:
+        return
+    _env_refreshed = True
+    for key, value in {**QUIET_BASH, "PATH": os.environ.get("PATH", "")}.items():
+        if value:
+            subprocess.run([ob.TM.bin, "-L", ob.TM.sock, "set-environment", "-g", key, value],
+                           capture_output=True, timeout=10)
+
+
 def ensure_server():
     """Start OUR tmux server with the vendored config when it is down. Never
     touches another socket; never kills a server."""
     if ob.TM.alive():
+        _refresh_server_env()
         return ob.TM.server_id()
     # The server's environment is what every shell inherits: leave out the host's own settings.
     env = {k: v for k, v in os.environ.items() if not k.startswith(("OMO_", "PYTHON"))}
+    env.update(QUIET_BASH)
     p = subprocess.run([ob.TM.bin, "-L", ob.TM.sock, "-f", TMUX_CONF, "start-server"],
                        capture_output=True, text=True, timeout=10, env=env, cwd=os.path.expanduser("~"))
     server = ob.TM.server_id()

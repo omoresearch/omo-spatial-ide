@@ -1,3 +1,4 @@
+import { CLAUDE_PANEL_DESK } from './notifications-hub'; // look7
 import { inTypingBurst } from './key-burst'; // agent-devs fix 2
 import type { ChatEmote, OmoPresenceService, PresenceColour, RoomMember, RoomSnapshot } from '../common/presence-protocol';
 import type { RoomLayoutId } from '../common/player-state';
@@ -15,6 +16,8 @@ import { DESKS, DESK_NAME, slug } from './chat-mentions'; // w2:runtime: DESKS
 
 /** What the widget lends the HUD. Getters only; the HUD owns no terminals, rooms or microphones. */
 export interface HudHost {
+    /** look7: a room message, for the code view where the world's toasts are hidden. */
+    chatNotice?(text: string): void;
     presenceService: Pick<OmoPresenceService, 'say' | 'takeChat' | 'setColour'>;
     presence(): PresenceState;
     scene(): RoomScene | undefined;
@@ -72,7 +75,7 @@ export class HudHub {
         this.peers = new HudPeers(() => host.scene(), () => host.layout());
         this.chat = new ChatController({
             service: host.presenceService, room: () => this.room(), desk: desk => host.desk(desk),
-            toast: (kind, text, colour) => this.toast(kind, text, colour), emote: (id, emote) => this.emote(id, emote),
+            toast: (kind, text, colour) => { this.toast(kind, text, colour); this.host.chatNotice?.(text); /* look7: the code view has no toasts */ }, emote: (id, emote) => this.emote(id, emote),
             command: (name, arg) => this.command(name, arg), onChange: () => this.changed()
         });
         this.notices = new NotificationsHub({
@@ -153,6 +156,7 @@ export class HudHub {
     }
     /** Jump to the desk a notice is about: stand at the desk, choose it, frame its screen. */
     jump(notice: AgentNotice): void {
+        if (notice.desk === CLAUDE_PANEL_DESK) { this.notices.markRead(notice.id); this.host.goToDesk(notice.desk); this.changed(); return; } // look7
         this.follow(undefined);
         this.peers.jumpToDesk(notice.desk);
         this.host.goToDesk(notice.desk);

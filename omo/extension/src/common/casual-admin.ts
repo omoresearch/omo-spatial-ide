@@ -1,0 +1,73 @@
+/**
+ * look7: the way people really type to the world admin ("make it bigger", "where is my terminal", "hi", "rename this to
+ * Backend"). In look6 half of 32 such requests got "I did not understand". Pure rules, no agent: a line becomes either a
+ * request the planner already knows (`rewrite`) or a plain answer that says what works instead (`answer`).
+ */
+import type { WorldSpec } from './world-model';
+import { activeKit } from './world-style-kits';
+import { answerQuestion, worldSnapshot } from './omo-agent';
+import { planWithRules } from './world-admin-rules';
+
+export type Casual = { rewrite: string } | { answer: string };
+const CAN = 'I can add, move, rename or remove desks, rooms, screens, sofas, plants and lamps, and tidy the room. For example: “add 2 desks”, “add a meeting room”, “move desk two left”, “arrange it based on the code base”, “undo”.';
+
+/** The request without greetings and politeness, as it was typed. */
+function bare(text: string): string {
+    return text.trim().replace(/\s+/g, ' ').replace(/[.!?]+$/, '')
+        .replace(/^(?:(?:pls|please|plz|ok|okay|hey|omo|now|can (?:u|you|we)|could (?:u|you|we)|i want (?:u|you) to)[, ]+)+/i, '').replace(/[, ]+(?:pls|please|plz|thanks|thx)$/i, '').trim();
+}
+function politeless(text: string): string { return bare(text).toLowerCase().replace(/[’']/g, ''); }
+const THING = '(?:desks?|station|terminal|rooms?|wing|lounge|office|lab|lamp|light|plant|sofa|couch|rug|screen|wall|mirror|shelf|bookshelf|whiteboard|window|table|chair)\\b';
+/** “rename this to X”, “call it X”: the place you are in. “rename this desk to X” is about the desk. */
+const RENAME_HERE = [
+    /^(?:re-?name|call|name) (?:this|it) (?:to|as) (.+)$/i, /^(?:re-?name|call|name) it (.+)$/i,
+    /^(?:re-?name|call|name) this (?:place|office|room|world|project) (?:to|as) (.+)$/i,
+    new RegExp(`^(?:re-?name|call|name) this (?:place|world|project) (?!${THING})(?!.*\\b(?:to|as)\\b)(.+)$`, 'i'),
+    new RegExp(`^(?:re-?name|call|name) this (?!${THING})(?!.*\\b${THING}\\s+\\S)(?!.*\\b(?:to|as)\\b)(.+)$`, 'i')
+];
+function newNameHere(text: string): string | undefined { const s = bare(text); for (const re of RENAME_HERE) { const m = re.exec(s); if (m) return m[1]; } return undefined; }
+export function casualRequest(world: WorldSpec, prompt: string): Casual | undefined {
+    const text = String(prompt ?? '').trim().replace(/\s+/g, ' ');
+    const s = politeless(text);
+    if (/^(?:hi+|hello|hey|yo|sup|good (?:morning|evening|afternoon))(?: there)?$/.test(s)) return { answer: `Hi. ${CAN}` };
+    if (/^(?:help|what (?:can|do) (?:u|you) do|what can i (?:say|ask|do)|how does this work|examples?)$/.test(s)) return { answer: CAN };
+    if (/^(?:thanks?|thank (?:u|you)|thx|nice|cool|great|good)$/.test(s)) return { answer: 'You are welcome. Tell me when you want something changed.' };
+    if (/^(?:where|find|locate|whats|what is|list|how many|what do i have)\b/.test(s)) {
+        const mine = /^where(?:s| is| are| r) my (?:terminals?|desks?|shells?)$/.test(s) ? world.entities.filter(e => e.kind === 'station') : [];
+        if (mine.length > 1) return { answer: `You have ${mine.length} desks: ${mine.slice(0, 8).map(e => `“${e.kind === 'station' ? e.station.name : e.id}”`).join(', ')}${mine.length > 8 ? ' and more' : ''}. Each has its own terminal. Press Ctrl+K and type a name to go there.` }; // look7 K89: it named one wrong desk
+        const a = answerQuestion(worldSnapshot(world), s.replace(/^whats/, 'what is').replace(/^where(?:s| is| are| r) my (?:terminals?|desks?|shells?)$/, 'where is the desk'));
+        if (a) return { answer: a.text.replace(/, highlighted\.$/, '. Press Ctrl+K and type its name to go there.') };
+    }
+    const go = /^(?:take me|bring me|go|walk|get me|show me)(?: back)? to (?:the |my )?(.+)$/.exec(s);
+    if (go) return { answer: `I change the room, I do not walk you. Press Ctrl+K and type “${!world.entities.some(e => e.kind === 'room' && (e.label ?? '').toLowerCase() === go[1]) && /^(?:hq|headquarters|home|penthouse|main (?:room|place|floor|office))$/.test(go[1]) ? 'HQ' : go[1]}” to go there.` };
+    const named = newNameHere(text);
+    if (named) return { rewrite: `rename the world to ${named}` };
+    const size = /^(?:make|get) (?:it|this|this place|everything|the place|the office)(?: a (?:bit|little|lot))?(?: much| way)? (bigger|larger|smaller)$/.exec(s);
+    if (size) return { rewrite: `make the room ${size[1]}` };
+    if (/^(?:put|move|bring) (?:the )?.+ (?:near|by|next to|at|to) (?:the |a )?windows?$/.test(s)) return { rewrite: s.replace(/ (?:near|by|next to|at|to) (?:the |a )?windows?$/, ' to the back wall') };
+    if (/^(?:clean|tidy)\b.*(?:up|room|place|desks?|it|this)?$/.test(s) || /^(?:move|put|bring) (?:the |all |my )*desks (?:closer|nearer)(?: together)?$/.test(s)) return { rewrite: 'arrange the desks in a grid' };
+    if (/\b(?:library|reading room)\b/.test(s) && !/\brooms\b/.test(s) && /^(?:have|add|make|build|give me|i want|i need|we need|create)\b/.test(s)) return { rewrite: 'add a room called Library' };
+    if (/^(?:start over|start again|reset|bring back the old (?:room|one|world)|put it back)\b/.test(s)) return { answer: 'I can take back one change at a time: say “undo”. To begin with a fresh room, press Ctrl+K and type “starter world”. You see it first, and Apply keeps it.' };
+    if (/^turn (?:everything|it all|the room) around$/.test(s)) return { answer: 'Say what to turn: “turn desk one around”, or “arrange the desks in a grid” to line them all up.' };
+    if (/\b(?:night|dark|darker|brighter|bright|lighting|sunset|evening|day ?time|morning)\b/.test(s) && !/\b(?:lamps?|desks?|theme)\b/.test(s)) {
+        const more = 'Say “add 2 lamps” for more light inside.';
+        return { answer: activeKit(world)?.hall ? `The daylight is part of the room. Press Ctrl+K and type “World look” to pick Bright, Warm painterly or Realistic. ${more}` : `I cannot change the time of day: this room's light is part of its design. ${more}` };
+    }
+    if (/\b(?:ugly|boring|nicer|prettier|beautiful|cozy|cosy|cafe|coffee shop|look (?:better|nice|good|like))\b/.test(s)) return { rewrite: 'add a sofa and 2 plants and a lamp' };
+    if (/\b(?:floor|walls?|ceiling)\b.*\b(?:wood|wooden|white|black|marble|colou?r|red|blue|green|brick|concrete)\b/.test(s)) return { answer: 'I cannot change the floor or wall material: it is part of the room design. A rug or a different starter world changes the feel: say “add a rug”, or press Ctrl+K and type “starter world”.' };
+    return undefined;
+}
+
+type RulePlan = ReturnType<typeof planWithRules>;
+/** The built-in answer to one line: the planner first, the casual rules only for a line it did not understand (review M3). */
+export function planRequest(world: WorldSpec, prompt: string, options: Parameters<typeof planWithRules>[2] = {}): RulePlan {
+    // Two whole lines the planner reads as something else: “it” and “this” mean the place you are in.
+    const short = politeless(prompt), whole = !!newNameHere(prompt) || /^(?:make|get) (?:it|this|this place|everything)(?: a (?:bit|little|lot))?(?: much| way)? (?:bigger|larger|smaller)$/.test(short);
+    if (whole) { const c = casualRequest(world, prompt); if (c && 'rewrite' in c) return planWithRules(world, c.rewrite, options); }
+    const plan = planWithRules(world, prompt, options), said = `${plan.explanation} ${plan.notes.join(' ')}`;
+    const nearWindow = /could not find|Where should/i.test(said) && /\bwindows?\b/i.test(prompt);
+    if (plan.proposal || !(nearWindow || /did not understand|could not tell what/i.test(said))) return plan;
+    const casual = casualRequest(world, prompt);
+    if (!casual) return plan;
+    return 'answer' in casual ? { ...plan, ops: [], steps: [], notes: [], summary: '', proposal: null, explanation: casual.answer } : planWithRules(world, casual.rewrite, options);
+}

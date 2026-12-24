@@ -11,6 +11,7 @@
  *   reviews the draft and presses Enter themselves.
  */
 
+import { plainError } from '../common/plain-error'; // look7
 export type DictationAvailability = 'checking' | 'available' | 'downloadable' | 'downloading' | 'unsupported';
 export type DictationPhase = 'off' | 'ready' | 'listening' | 'finishing' | 'error';
 export interface DictationState {
@@ -82,7 +83,7 @@ export class DictationController {
             const availability: DictationAvailability = result === 'available' ? 'available' : result === 'downloadable' ? 'downloadable' : result === 'downloading' ? 'downloading' : 'unsupported';
             this.emit({ availability, notice: availability === 'unsupported' ? 'This browser cannot recognise speech on this device. Dictation stays off so audio never leaves your computer.' : availability === 'downloadable' ? 'On-device speech model can be downloaded once.' : '' });
         } catch (error) {
-            this.emit({ availability: 'unsupported', notice: `On-device speech check failed: ${String(error)}` });
+            this.emit({ availability: 'unsupported', notice: `On-device speech check failed: ${plainError(error)}` });
         }
     }
 
@@ -94,7 +95,7 @@ export class DictationController {
         try {
             const ok = ctor.install ? await ctor.install({ langs: [this.state.lang], processLocally: true }) : ctor.installOnDevice ? await ctor.installOnDevice(this.state.lang) : false;
             if (!ok) this.emit({ error: 'The on-device speech model was not installed.' });
-        } catch (error) { this.emit({ error: `Speech model install failed: ${String(error)}` }); }
+        } catch (error) { this.emit({ error: `Speech model install failed: ${plainError(error)}` }); }
         await this.check();
     }
 
@@ -113,7 +114,7 @@ export class DictationController {
         if (this.disposed || this.state.phase !== 'ready' || !this.options.ctor) return false;
         const session = ++this.session;
         let recognition: RecognitionLike;
-        try { recognition = new this.options.ctor(); } catch (error) { this.emit({ error: `Speech recognition could not start: ${String(error)}` }); return false; }
+        try { recognition = new this.options.ctor(); } catch (error) { this.emit({ error: `Speech recognition could not start: ${plainError(error)}` }); return false; }
         // Fail closed: start only when the browser offers an on-device switch.
         if (!('processLocally' in recognition) && !('mode' in recognition)) {
             this.emit({ error: 'This browser cannot promise on-device recognition, so dictation did not start.' }); return false;
@@ -144,9 +145,9 @@ export class DictationController {
             const deliverTo = this.deliver; this.deliver = undefined;
             this.emit({ phase: this.state.phase === 'off' ? 'off' : 'ready', interim: '', targetLabel: '' });
             if (!text) { this.emit({ notice: 'No speech heard. Nothing was typed.' }); return; }
-            void Promise.resolve(deliverTo?.(text)).then(() => this.emit({ lastDraft: text })).catch(error => this.emit({ error: `Draft not placed: ${String(error)}` }));
+            void Promise.resolve(deliverTo?.(text)).then(() => this.emit({ lastDraft: text })).catch(error => this.emit({ error: `Draft not placed: ${plainError(error)}` }));
         };
-        try { recognition.start(); } catch (error) { this.recognition = undefined; this.emit({ error: `Speech recognition could not start: ${String(error)}` }); return false; }
+        try { recognition.start(); } catch (error) { this.recognition = undefined; this.emit({ error: `Speech recognition could not start: ${plainError(error)}` }); return false; }
         this.emit({ phase: 'listening', interim: '', targetLabel, error: '', notice: `Listening for ${targetLabel}… release T to place a draft.` });
         return true;
     }

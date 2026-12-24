@@ -1,3 +1,4 @@
+import { plainError } from '../common/plain-error'; // look7
 import * as React from 'react';
 import type { RoomVoiceController, RoomVoiceState } from './voice-controller';
 import type { OmoVoiceSettingsService, StunMode, TurnAuthMode, VoiceNetworkView } from '../common/voice-settings-protocol';
@@ -62,7 +63,7 @@ export function VoiceNetworkSettings(props: { settings?: OmoVoiceSettingsService
     const [busy, setBusy] = React.useState(false);
     React.useEffect(() => {
         let live = true;
-        props.settings?.get().then(v => { if (live) { setView(v); setDraft(draftOf(v)); } }).catch(error => { if (live) setStatus(`Could not read voice network settings: ${String(error)}`); });
+        props.settings?.get().then(v => { if (live) { setView(v); setDraft(draftOf(v)); } }).catch(error => { if (live) setStatus(`Could not read voice network settings: ${plainError(error)}`); });
         return () => { live = false; };
     }, [props.settings]);
     if (!props.settings) return <fieldset><legend>Network</legend><small>Public STUN only (no settings service).</small></fieldset>;

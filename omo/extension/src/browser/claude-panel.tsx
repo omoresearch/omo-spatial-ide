@@ -17,6 +17,7 @@ import type { TerminalWidget } from '@theia/terminal/lib/browser/base/terminal-w
 import type { ClaudeCommand } from '../common/home-protocol';
 import { OmoHomeService } from '../common/home-protocol';
 import { claudePanelWidth } from './home-logic';
+import { looksLikeApproval } from './notifications-hub'; // look7
 
 // r4 (personas n1 + s1, ~5 min lost): after quitting and reopening the app the Claude panel came back as a blank launcher and
 // the conversation was gone. The panel now starts Claude with its OWN session id (`--session-id <uuid>`, like the desks) and
@@ -148,6 +149,12 @@ export class OmoClaudePanel {
     private adopt(widget: TerminalWidget): void {
         this.session = widget;
         widget.onDidDispose(() => { if (this.session === widget) { this.session = undefined; if (this.workspace.tryGetRoots().length) void this.reveal(false); } });
+    }
+
+    /** look7: true while the side panel's Claude shows an approval question. Reads its last screen lines only. */
+    waiting(): boolean {
+        const s = this.session; if (!s || s.isDisposed) return false;
+        try { const n = s.buffer.length, lines = s.buffer.getLines(Math.max(0, n - 200), 200, true).filter(l => l.trim()); return looksLikeApproval(lines); } catch { return false; }
     }
 
     async start(question: string, resume = false): Promise<void> {

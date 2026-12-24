@@ -22,6 +22,8 @@ import type { WorldOp, WorldSpec } from '../common/world-model';
 import { applyWorldOps, readWorld } from '../common/world-model';
 import type { RemoteRoomTokenStore } from './remote-room-token-store';
 import type { DeskStateWord } from '../common/desk-watch'; // presence v1
+import type { RoomAreas } from '../common/room-areas';
+import type { RoomLink } from '../common/remote-room-protocol';
 import { DeskFrameDiffer, DeskScreen, isDeskId } from '../common/desk-watch'; // presence v1
 import type { DeskShareInfo } from '../common/room-wire-protocol'; // presence v1
 import type { DeskWatchView, MyDeskShare, WatchedDesk } from '../common/remote-room-protocol'; // presence v1
@@ -61,6 +63,15 @@ export function reconnectDelay(attempt: number, random: () => number = Math.rand
     return Math.round(base * (0.8 + random() * 0.4));
 }
 
+/** Median round trip, mean change between neighbours (jitter) and the slowest of a run of pings. */
+export function linkStats(rtts: readonly number[]): RoomLink | undefined {
+    if (!rtts.length) return undefined;
+    const sorted = [...rtts].sort((a, b) => a - b), mid = sorted.length >> 1;
+    let change = 0; for (let i = 1; i < rtts.length; i++) change += Math.abs(rtts[i] - rtts[i - 1]);
+    return { rtt: Math.round(sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2), jitter: Math.round(rtts.length > 1 ? change / (rtts.length - 1) : 0), max: Math.round(sorted[sorted.length - 1]), samples: rtts.length };
+}
+const LINK_SAMPLES = 20, LINK_GAP_MS = 150;
+
 function defaultSocket(url: string): RoomSocket {
     const Ctor = (globalThis as { WebSocket?: new (url: string) => RoomSocket }).WebSocket;
     if (!Ctor) throw new Error('This Omo backend has no WebSocket support. Node 22 or newer is required for remote rooms.');
@@ -93,9 +104,11 @@ export class RemoteRoomClient {
     private colour?: PresenceColour;
     private agents: AgentStatusSummary[] = [];
     private disposed = false;
+    private areas?: RoomAreas;
+    private rtts: number[] = [];
     // ---- presence v1: read-only desk watching (memory only; the server forgets it all when we leave) ----
     private deskShares: DeskShareInfo[] = [];
-    private mine = new Map<string, { state: DeskStateWord; differ: DeskFrameDiffer; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number; last?: { lines: string[]; cols: number; rows: number }; resendAt?: number }>();
+    private mine = new Map<string, { state: DeskStateWord; differ: DeskFrameDiffer; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number; wants?: number; last?: { lines: string[]; cols: number; rows: number }; resendAt?: number }>();
     private watched = new Map<string, { member: string; desk: string; screen: DeskScreen; frames: number; lastAt: number; ended?: WatchedDesk['ended'] }>();
     private deskSeq = 0;
     private deskWaiters: Array<() => void> = [];
@@ -126,7 +139,24 @@ export class RemoteRoomClient {
         if (this.selfId) s.selfId = this.selfId;
         if (this.retryAt !== undefined) s.retryAt = this.retryAt;
         if (this.worldSpec) s.worldRevision = this.worldSpec.revision;
+        if (this.areas) s.areas = this.areas;
+        const link = linkStats(this.rtts); if (link && this.phase === 'joined') s.link = link;
         return s;
+    }
+
+    /** A burst of LINK_SAMPLES pings on the room's own socket (about 3 s), then the fresh numbers. Undefined when you left meanwhile. */
+    async checkLink(): Promise<RoomLink | undefined> {
+        if (this.phase !== 'joined') throw new Error('Join a room first.');
+        const epoch = this.epoch, ws = this.ws; this.rtts = [];
+        const same = (): boolean => epoch === this.epoch && ws === this.ws;
+        const wait = (ms: number): Promise<void> => new Promise(r => { this.schedule(r, ms); });
+        for (let i = 0; i < LINK_SAMPLES && same(); i++) { this.send({ t: 'ping', at: this.now() }); await wait(LINK_GAP_MS); }
+        for (let i = 0; i < 20 && this.rtts.length < LINK_SAMPLES && same(); i++) await wait(LINK_GAP_MS); // late answers
+        if (epoch !== this.epoch) return undefined;
+        if (!same()) throw new Error('The connection dropped during the check. Try again.');
+        const link = linkStats(this.rtts);
+        if (!link) throw new Error('The room server did not answer. Check the connection and try again.');
+        return link;
     }
 
     async joinInvite(link: string, join: RemoteJoinRequest): Promise<RemoteRoomStatus> {
@@ -138,11 +168,15 @@ export class RemoteRoomClient {
         return this.start({ server: invite.server, socketUrl: invite.socketUrl, roomId: invite.roomId, join: clean, auth, memberId: saved?.memberId });
     }
 
+    private usedCodes = new Map<string, string>(); // look7: server|code -> room, this session only
     /** promise:share — a short room code. The room is learnt from `welcome`; the member token is stored like an invite join. */
     async joinCode(serverUrl: string, rawCode: string, join: RemoteJoinRequest): Promise<RemoteRoomStatus> {
         if (!(serverUrl ?? '').trim()) throw new Error('Type the room server address too, like https://rooms.example.com.');
         const server = roomServerOrigin(serverUrl);
         const code = normaliseRoomCode(rawCode);
+        // look7: a join refused for a name clash had already used the code up. The membership it gave is saved: use that.
+        const known = this.usedCodes.get(`${server}|${code}`), saved = known ? await this.options.store.token(server, known, this.claimId) : undefined;
+        if (known && saved) return this.start({ server, socketUrl: roomSocketUrl(server), roomId: known, join: this.cleanJoin(join), auth: { kind: 'member', roomId: known, token: saved.token }, memberId: saved.memberId });
         return this.start({ server, socketUrl: roomSocketUrl(server), roomId: '', join: this.cleanJoin(join), auth: { kind: 'code', code } });
     }
 
@@ -180,7 +214,7 @@ export class RemoteRoomClient {
         try { ws?.close(ROOM_CLOSE.normal, 'leave'); } catch { /* ignore */ }
         this.target = undefined; this.phase = 'idle'; this.error = ''; this.attempt = 0; this.retryAt = undefined;
         this.members = []; this.worldSpec = undefined; this.selfId = undefined; this.role = undefined; this.roomName = '';
-        this.voice = null; this.signals = []; this.chat = [];
+        this.voice = null; this.signals = []; this.chat = []; this.areas = undefined; this.rtts = [];
         this.clearDesks(); // presence v1
         this.options.store.release(this.claimId);
     }
@@ -344,9 +378,21 @@ export class RemoteRoomClient {
             await this.request({ t: 'desk-watch', rid: this.rid(), member, desk, on: false }).catch(() => undefined);
             return this.deskView();
         }
-        const reply = await this.request({ t: 'desk-watch', rid: this.rid(), member, desk, on: true });
-        if (reply.t !== 'desk-ack') throw new Error('The room server did not confirm.');
-        this.watched.set(key, { member, desk, screen: new DeskScreen(), frames: 0, lastAt: 0 });
+        // Listed BEFORE asking: after a lost packet the answer and the first full screen arrive together, and that screen is sent once.
+        const before = this.watched.get(key), entry = { member, desk, screen: new DeskScreen(), frames: 0, lastAt: 0 };
+        this.watched.set(key, entry);
+        try {
+            const reply = await this.request({ t: 'desk-watch', rid: this.rid(), member, desk, on: true });
+            if (reply.t !== 'desk-ack') throw new Error('The room server did not confirm.');
+        } catch (error) {
+            if (this.watched.get(key) === entry) {
+                if (before) this.watched.set(key, before); else this.watched.delete(key);
+                // The server may have said yes too late: take it back, or the sharer keeps seeing a watcher who is not there.
+                if (!before || before.ended) this.send({ t: 'desk-watch', rid: this.rid(), member, desk, on: false });
+                this.bumpDesks();
+            }
+            throw error;
+        }
         this.bumpDesks();
         return this.deskView();
     }
@@ -374,7 +420,7 @@ export class RemoteRoomClient {
     }
     deskView(): DeskWatchView {
         const name = (id: string): string => this.members.find(m => m.id === id)?.name ?? 'Someone';
-        const mine: MyDeskShare[] = [...this.mine].map(([desk, m]) => ({ desk, state: m.state, watchers: m.watchers.map(w => ({ ...w })), sentFrames: m.sentFrames, sentBytes: m.sentBytes }));
+        const mine: MyDeskShare[] = [...this.mine].map(([desk, m]) => ({ desk, state: m.state, watchers: m.watchers.map(w => ({ ...w })), sentFrames: m.sentFrames, sentBytes: m.sentBytes, ...(m.wants ? { wants: m.wants } : {}) }));
         const watching: WatchedDesk[] = [...this.watched.values()].map(w => ({ member: w.member, memberName: name(w.member), desk: w.desk, cols: w.screen.cols, rows: w.screen.rows, lines: [...w.screen.lines], frames: w.frames, lastAt: w.lastAt, ...(w.ended ? { ended: w.ended } : {}) }));
         return { seq: this.deskSeq, shares: this.deskShares.filter(s => s.member !== this.selfId).map(s => ({ ...s, memberName: name(s.member) })), mine, watching };
     }
@@ -480,7 +526,7 @@ export class RemoteRoomClient {
                 try { frame = parseServerFrame(event.data); } catch (error) { this.log(`remote room: dropped bad frame: ${String(error)}`); return; }
                 if (!frame) return;
                 if (frame.t === 'welcome') {
-                    if (target.auth.kind === 'code') target.roomId = frame.roomId; // promise:share: the code named the room
+                    if (target.auth.kind === 'code') { target.roomId = frame.roomId; this.usedCodes.set(`${target.server}|${target.auth.code}`, frame.roomId); } // promise:share: the code named the room
                     if (!this.options.store.claim(target.server, target.roomId, frame.memberId, this.claimId)) {
                         // Another tab of this IDE is already this member; joining would kick it out.
                         this.phase = 'failed'; this.error = 'Another tab of this IDE is already in this room as you. Use a new invite link for a second person.';
@@ -499,7 +545,7 @@ export class RemoteRoomClient {
                     return;
                 }
                 if (frame.t === 'room') {
-                    this.selfId = frame.selfId; this.roomName = frame.roomName; this.members = frame.members; this.worldSpec = frame.world;
+                    this.selfId = frame.selfId; this.roomName = frame.roomName; this.members = frame.members; this.worldSpec = frame.world; this.areas = undefined; this.rtts = []; // the server sends its areas next
                     const reconnected = this.attempt > 0;
                     this.phase = 'joined'; this.error = ''; this.attempt = 0; this.retryAt = undefined;
                     const mine = frame.members.find(m => m.id === frame.selfId);
@@ -528,7 +574,7 @@ export class RemoteRoomClient {
                 this.pending.clear();
                 if (epoch !== this.epoch) return done(new Error('Cancelled.'));
                 const final = ROOM_CLOSE_FINAL.includes(event.code);
-                const why = event.reason || (event.code === ROOM_CLOSE.replaced ? 'This room was opened somewhere else with the same membership.' : event.code === ROOM_CLOSE.removed ? 'The room owner removed you or closed the room.' : `Connection closed (${event.code}).`);
+                const why = (/^Name already used/.test(event.reason) ? 'Somebody in this room already has that name (it can be you, from an earlier visit). Change “Your name” and join again.' : event.reason) || /* look7 */ (event.code === ROOM_CLOSE.replaced ? 'This room was opened somewhere else with the same membership.' : event.code === ROOM_CLOSE.removed ? 'The room owner removed you or closed the room.' : 'The room server does not answer. Check the address and that the server is running.');
                 if (!settled && this.phase === 'connecting') { if (final) this.phase = 'failed'; done(new Error(this.error || why)); return; }
                 if (final || this.phase === 'failed') { this.phase = 'failed'; this.error = this.error || why; done(new Error(this.error)); return; }
                 // Transient: keep the last snapshot visible and retry with backoff.
@@ -592,6 +638,8 @@ export class RemoteRoomClient {
             if (frame.t !== 'world') return; // a world reply also updates local state below
         }
         switch (frame.t) {
+            case 'areas': this.areas = frame.areas.length ? { at: frame.at, areas: frame.areas } : undefined; break;
+            case 'pong': { const rtt = this.now() - frame.at; if (frame.at > 0 && rtt >= 0 && rtt < 60_000) { this.rtts.push(rtt); if (this.rtts.length > LINK_SAMPLES) this.rtts.shift(); } break; }
             case 'presence': {
                 this.members = frame.members;
                 const mine = frame.members.find(m => m.id === this.selfId); // t3:mp2: the owner may change my role while I am here
@@ -628,7 +676,8 @@ export class RemoteRoomClient {
                 const mine = this.mine.get(frame.desk); if (!mine) break;
                 const before = new Set(mine.watchers.map(w => w.id));
                 mine.watchers = frame.watchers;
-                if (frame.watchers.some(w => !before.has(w.id))) mine.differ.reset(); // a new watcher needs the full screen
+                if (frame.watchers.some(w => !before.has(w.id))) { mine.differ.reset(); mine.wants = (mine.wants ?? 0) + 1; } // a new watcher needs the full screen: the browser sends the one of now
+                if (!frame.watchers.length) mine.last = undefined; // review 4 U3: never an old screen for the next watcher
                 this.bumpDesks(); break;
             }
             case 'desk-frame': {
@@ -662,6 +711,7 @@ export function remoteRoomConnection(store: RemoteRoomTokenStore, options: Omit<
         reconnectNow: () => client.reconnectNow(),
         leave: () => client.leave(),
         status: async () => client.status(),
+        checkLink: () => client.checkLink(),
         saved: () => client.saved(),
         forget: (server, roomId) => client.forget(server, roomId),
         createInvite: options2 => client.createInvite(options2),

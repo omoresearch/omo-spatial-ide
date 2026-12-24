@@ -31,6 +31,7 @@
  *    from `world-model.ts` and rejects stale `baseRevision` with code `conflict`.
  *  - No op, chat line or signal ever starts an agent or types into a terminal.
  */
+import { parseRoomAreas, type RoomAreas } from './room-areas';
 import { isRoomCode } from './room-code'; // promise:share
 import { withPoint } from './shared-pointer'; // promise:share
 import type { PlayerPose } from './player-state';
@@ -277,7 +278,10 @@ export interface DeskWatchEndedFrame { t: 'desk-watch-ended'; member: string; de
  */
 export interface ErrorFrame { t: 'error'; rid?: string; code: RoomErrorCode; message: string; fatal?: boolean; revision?: number }
 
-export type RoomServerFrame = WelcomeFrame | RoomFrame | PresenceFrame | WorldFrame | WorldAckFrame | WorldAppliedFrame
+/** shared room areas — each area's state word and its Discord links (see room-areas.ts). Older apps ignore it. */
+export interface AreasFrame extends RoomAreas { t: 'areas' }
+
+export type RoomServerFrame = AreasFrame | WelcomeFrame | RoomFrame | PresenceFrame | WorldFrame | WorldAckFrame | WorldAppliedFrame
     | ChatPushFrame | ChatAckFrame | SignalPushFrame | AgentsPushFrame | InviteFrame | RoleAckFrame | PongFrame | ErrorFrame
     | DeskAckFrame | DeskSharesFrame | DeskWatchersFrame | DeskFrameIn | DeskWatchEndedFrame | DeskResendFrame; // presence v1
 
@@ -516,6 +520,7 @@ export function parseServerFrame(raw: unknown): RoomServerFrame | undefined {
             if (int(f.revision, 0, Number.MAX_SAFE_INTEGER)) out.revision = f.revision;
             return out;
         }
+        case 'areas': { const a = parseRoomAreas(f); if (!a) throw new Error('Invalid areas.'); return { t: 'areas', ...a }; }
         // presence v1 — read-only desk watching
         case 'desk-ack': return { t: 'desk-ack', rid: needRid(f.rid) };
         case 'desk-shares': {

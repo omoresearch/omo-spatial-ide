@@ -15,6 +15,8 @@ export interface FocusOverlayProps {
     focus: FocusMode;
     frames: Record<TerminalWorkstation, MonitorFrame>;
     desk: (station: TerminalWorkstation) => { state: RuntimeConsoleState; controller?: RuntimeConsoleController };
+    /** look7: how many people watch this desk; undefined = not shared. */
+    sharedWith?: (station: TerminalWorkstation) => number | undefined;
 }
 
 // w2:runtime — labels for any world station (falls back to the legacy names).
@@ -315,6 +317,7 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
             </span>
             {!split && <><span className="omo-focus-sep" aria-hidden="true" /><FocusTabs state={desk.state} controller={desk.controller} onPicked={refocus} /></>}
             <span className="omo-focus-fill" />
+            {props.sharedWith?.(station) !== undefined && <span className="omo-topbar-people-label is-warn" role="status" data-testid="focus-sharing" title="People in the room can read this screen">{props.sharedWith(station) ? `${props.sharedWith(station)} watching` : 'Shared'}</span>}
             {bells > 0 && <span className="omo-focus-bell" data-testid="focus-bell" title={`This desk rang its bell ${bells} time${bells === 1 ? '' : 's'}`}><Icon name="bell" size={14} />{bells}</span>}
             {status && <span className="omo-focus-status" role="status" data-testid="focus-status">{status}</span>}
             <span className={`omo-focus-keys ${controls.typing ? 'is-on' : ''}`} data-testid="focus-keys" data-typing={String(controls.typing)}

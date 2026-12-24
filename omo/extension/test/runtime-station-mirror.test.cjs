@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { RuntimeConsoleController } = require('../src/browser/runtime-console-controller.ts');
+const { RuntimeConsoleController } = require('../lib/browser/runtime-console-controller.js');
 
 function rig() {
   const calls = [];

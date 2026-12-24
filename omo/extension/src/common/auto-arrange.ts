@@ -615,6 +615,14 @@ function placeRooms(world: WorldSpec, placedRooms: readonly RoomEntity[], shell:
     for (const r of placedRooms) {
         moves.set(r.id, r.transform);
         const c = Math.cos(r.transform.rotation), s = Math.sin(r.transform.rotation);
+        const was = rooms(world).find(o => o.id === r.id); // look7: a thing with no footprint (coffee table, pendant) stayed behind when its room moved
+        if (was) for (const e of world.entities) {
+            if (e.kind === 'room' || isFixed(e) || local.get(r.id)!.has(e.id)) continue;
+            const b = roomRect(was); if (e.transform.x <= b.minX || e.transform.x >= b.maxX || e.transform.z <= b.minZ || e.transform.z >= b.maxZ) continue;
+            const turn = r.transform.rotation - was.transform.rotation, tc = Math.cos(turn), ts = Math.sin(turn), dx = e.transform.x - was.transform.x, dz = e.transform.z - was.transform.z;
+            const t = { x: r3(r.transform.x + tc * dx + ts * dz), z: r3(r.transform.z - ts * dx + tc * dz), rotation: normA(e.transform.rotation + turn) };
+            if (Math.abs(t.x - e.transform.x) > 1e-3 || Math.abs(t.z - e.transform.z) > 1e-3) moves.set(e.id, t);
+        }
         for (const [id, sp] of local.get(r.id)!) moves.set(id, { x: r3(r.transform.x + c * sp.lx + s * sp.lz), z: r3(r.transform.z - s * sp.lx + c * sp.lz), rotation: normA(sp.lr + r.transform.rotation) });
     }
     const spawn = plazaHome(shell, [...placedRooms, ...plaza]);
@@ -635,7 +643,6 @@ function placeRooms(world: WorldSpec, placedRooms: readonly RoomEntity[], shell:
         if (!onEdge) { p = undefined; for (const sp of spots) { const c = atFrame(edge, sp); const q = fits(ctx, placed, e, c); if (q) { p = q; t = c; break; } } }
         if (p) { placed.push(p); moves.set(e.id, t); } else left.push(e.id);
     }
-    void world;
     return { moves, left };
 }
 

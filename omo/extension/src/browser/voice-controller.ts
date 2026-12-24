@@ -1,3 +1,4 @@
+import { plainError } from '../common/plain-error'; // look7
 import type { VoiceSignal, VoiceSignalEnvelope, VoiceStatus } from '../common/presence-protocol';
 import type { PlayerPose } from '../common/player-state';
 import type { VoiceRoster, VoiceRosterMember, VoiceSignalTransport } from '../common/voice-transport';
@@ -282,7 +283,7 @@ export class RoomVoiceController {
         let ice = defaultIceConfig();
         if (this.options.iceConfig) {
             try { ice = await this.options.iceConfig(); }
-            catch (error) { this.emit({ notice: `Using public STUN only: voice network settings could not be read (${error instanceof Error ? error.message : String(error)}).` }); }
+            catch (error) { this.emit({ notice: `Using public STUN only: voice network settings could not be read (${plainError(error)}).` }); }
         }
         this.ice = ice;
         const stunServers = ice.iceServers.filter(s => s.urls.some(u => u.startsWith('stun'))).reduce((n, s) => n + s.urls.length, 0);
@@ -317,7 +318,7 @@ export class RoomVoiceController {
         let stream: MediaStream;
         try { stream = await this.openMic(this.state.prefs); }
         catch (error) {
-            if (epoch === this.epoch) this.emit({ phase: 'error', notice: '', error: `Microphone not available: ${error instanceof Error ? error.message : String(error)}` });
+            if (epoch === this.epoch) this.emit({ phase: 'error', notice: '', error: `Microphone not available: ${plainError(error)}` });
             return;
         }
         if (epoch !== this.epoch || this.disposed) { stream.getTracks().forEach(track => track.stop()); return; }
@@ -396,7 +397,7 @@ export class RoomVoiceController {
         const epoch = this.epoch;
         let next: MediaStream;
         try { next = await this.openMic(prefs); }
-        catch (error) { this.emit({ error: `That microphone could not be opened: ${error instanceof Error ? error.message : String(error)}` }); return; }
+        catch (error) { this.emit({ error: `That microphone could not be opened: ${plainError(error)}` }); return; }
         if (epoch !== this.epoch || this.state.phase !== 'on') { next.getTracks().forEach(t => t.stop()); return; }
         const old = this.stream; this.stream = next;
         const track = next.getAudioTracks()[0];
@@ -461,7 +462,7 @@ export class RoomVoiceController {
         const key = JSON.stringify(status);
         if (!force && key === this.published) return;
         this.published = key;
-        try { await this.transport.publish(status); } catch (error) { this.published = undefined; this.emit({ error: `Voice status not shared: ${String(error)}` }); }
+        try { await this.transport.publish(status); } catch (error) { this.published = undefined; this.emit({ error: `Voice status not shared: ${plainError(error)}` }); }
     }
 
     private loop(epoch: number): void {
@@ -485,12 +486,12 @@ export class RoomVoiceController {
             const signals = await this.transport.take();
             if (epoch !== this.epoch) return;
             const held = this.held; this.held = [];
-            for (const h of held) if (this.now() - h.at < HOLD_UNKNOWN_MS) await this.handle(h.signal, h.at).catch(error => this.emit({ error: `Voice link error: ${String(error)}` }));
-            for (const signal of signals) await this.handle(signal).catch(error => this.emit({ error: `Voice link error: ${String(error)}` }));
+            for (const h of held) if (this.now() - h.at < HOLD_UNKNOWN_MS) await this.handle(h.signal, h.at).catch(error => this.emit({ error: `Voice link error: ${plainError(error)}` }));
+            for (const signal of signals) await this.handle(signal).catch(error => this.emit({ error: `Voice link error: ${plainError(error)}` }));
             this.reconcile();
             if (this.now() - this.statsAt > STATS_MS) { this.statsAt = this.now(); await this.collectStats(); }
         } catch (error) {
-            if (epoch === this.epoch) this.emit({ error: `Voice signalling paused: ${String(error)}` });
+            if (epoch === this.epoch) this.emit({ error: `Voice signalling paused: ${plainError(error)}` });
         } finally { this.polling = false; this.loop(epoch); }
     }
 
@@ -551,7 +552,7 @@ export class RoomVoiceController {
                     peer.offerSentAt = this.now(); peer.offerResends = 0;
                     await this.send(peer, 'offer', pc.localDescription.sdp);
                 }
-            } catch (error) { if (live()) this.emit({ error: `Voice link error: ${String(error)}` }); }
+            } catch (error) { if (live()) this.emit({ error: `Voice link error: ${plainError(error)}` }); }
             finally { peer.makingOffer = false; }
         };
         pc.onicecandidate = event => {

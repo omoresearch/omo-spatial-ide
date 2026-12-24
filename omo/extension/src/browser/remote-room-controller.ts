@@ -172,6 +172,8 @@ export interface RemoteRoomHost {
     /** Leaves PresenceController (which calls RoutedPresenceService.leave). */
     leavePresence(): void;
     presence(): PresenceState;
+    /** look7: a page reload took this person out of a room they were in. */
+    dropped?(room: SavedRemoteRoom): void;
     /** Local agent tabs (voice lane roster), summarised for the other members. */
     agents(): AgentPresence[];
     /** The host's current world, offered as the starting world when hosting a new room. */
@@ -187,6 +189,8 @@ export interface RemoteRoomView {
     status: RemoteRoomStatus;
     route: RoomRoute;
     busy: boolean;
+    /** A connection check is running. */
+    checking?: boolean;
     error: string;
     saved: SavedRemoteRoom[];
     invite?: { link: string; expiresAt: number; role?: RoomInviteRole; /** promise:share — short room code for the same invite. */ code?: string };
@@ -208,6 +212,11 @@ export function agentSummary(agents: AgentPresence[]): AgentStatusSummary[] {
     }));
 }
 
+// look7: which remote room this tab is in (this tab only), so a reload can say that it took you out.
+const IN_KEY = 'omo.remote.in';
+function readIn(): { server: string; roomId: string } | undefined { try { const v = JSON.parse(sessionStorage.getItem(IN_KEY) ?? 'null'); return v && typeof v.server === 'string' && typeof v.roomId === 'string' ? v : undefined; } catch { return undefined; } }
+function writeIn(v: { server: string; roomId: string } | undefined): void { try { if (v) sessionStorage.setItem(IN_KEY, JSON.stringify(v)); else sessionStorage.removeItem(IN_KEY); } catch { /* private mode */ } }
+
 export class RemoteRoomController {
     readonly world: RemoteWorldSource;
     private view: RemoteRoomView = { status: { phase: 'idle', attempt: 0, error: '', members: [] }, route: 'local', busy: false, error: '', saved: [] };
@@ -221,13 +230,19 @@ export class RemoteRoomController {
         this.world = new RemoteWorldSource(service);
         // A page reload keeps the backend connection only if the RPC channel survived; otherwise idle.
         void this.poll().then(() => { if (this.view.status.phase !== 'idle') this.reschedule(); });
-        void this.loadSaved();
+        void (async () => {
+            await this.loadSaved(); const last = readIn(); if (!last) return;
+            let phase = 'idle'; try { phase = (await this.service.status()).phase; } catch { return; }
+            if (phase !== 'idle' || this.disposed || this.view.busy || this.view.status.phase !== 'idle') return;
+            writeIn(undefined); const room = this.view.saved.find(r => r.server === last.server && r.roomId === last.roomId); if (room) this.host.dropped?.(room);
+        })();
     }
 
     get state(): RemoteRoomView { return this.view; }
 
     private emit(patch: Partial<RemoteRoomView>): void {
         this.view = { ...this.view, ...patch, route: this.router.route };
+        if (this.view.status.phase === 'failed') writeIn(undefined); // look7: the room refused us; a later reload did not cause that
         this.host.onChange();
     }
 
@@ -260,6 +275,13 @@ export class RemoteRoomController {
         // r3 quit reason 4: rejoin keeps the name you used in that room (a reload no longer makes you Builder).
         const who = name?.trim() && name.trim() !== DEFAULT_DISPLAY_NAME ? name.trim() : nameForRoom(room.server, room.roomId);
         return this.connect(who, () => this.service.rejoin(room.server, room.roomId, { name: who }));
+    }
+    /** Measure the connection to the room server now (about 3 s). */
+    async checkLink(): Promise<void> {
+        if (this.view.checking) return;
+        this.emit({ checking: true, error: '' });
+        try { const link = await this.service.checkLink(); this.emit(link ? { checking: false, status: { ...this.view.status, link } } : { checking: false }); }
+        catch (error) { this.emit({ checking: false, error: String((error as Error).message ?? error) }); }
     }
     async forget(room: SavedRemoteRoom): Promise<void> {
         try { await this.service.forget(room.server, room.roomId); } catch (error) { this.emit({ error: String((error as Error).message ?? error) }); }
@@ -298,7 +320,7 @@ export class RemoteRoomController {
     leave(): void {
         // Switch the route first and tell the backend directly; PresenceController's queued leave then
         // lands on the local service (a no-op there), so the order of queued calls cannot leak.
-        this.router.route = 'local';
+        this.router.route = 'local'; writeIn(undefined);
         this.setVoice(false); // t3:mp2
         void this.service.leave().catch(() => undefined);
         if (this.host.presence().phase !== 'solo') this.host.leavePresence();
@@ -320,6 +342,7 @@ export class RemoteRoomController {
             this.emit({ status, busy: false });
             await this.world.sync(status.worldRevision);
             this.setVoice(true); // t3:mp2
+            if (status.server && status.roomId) writeIn({ server: status.server, roomId: status.roomId }); // look7
             rememberDisplayName(this.name, status.server, status.roomId); // r3 quit reason 4
             if (status.roomId) this.host.joinPresence(status.roomId, this.name);
             await this.loadSaved();

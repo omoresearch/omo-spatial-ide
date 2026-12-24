@@ -17,12 +17,12 @@
     {
       "name": "the desk re-opens on that machine (status line names it)",
       "pass": true,
-      "detail": "Live · Shell · on Fixture box"
+      "detail": "Live · Shell · Process active · on Fixture box"
     },
     {
       "name": "Your machines shows the machine awake with its desk helper and this desk on it",
       "pass": true,
-      "detail": "YOUR MACHINES\nCheck again\nThis computer\nnot used by this desk\nFixture box\nawake · 0.2 s · desk helper up 0 min · this desk runs here\ndemo-project\n1 running · Shell\non this desk\nKeep desks ready after a restart of Fixture box\n\nA desk keeps running on the machine that runs it. When that machine sleeps or its lid closes, its desks pause and show as asleep here. Desks on an always-on machine keep running while this computer sleeps."
+      "detail": "YOUR MACHINES\nCheck again\nThis computer\nnot used by this desk\nFixture box\nawake · 0.2 s · desk helper up 0 min · this desk runs here\ndemo-project\n1 running · Shell\non this desk\nKeep desks ready after a restart of Fixture box\n\nA desk keeps running on the machine that runs it. When that machine sleeps or its lid closes, its desks pause, and it shows as asleep here. Desks on an always-on machine keep running while this computer sleeps."
     },
     {
       "name": "the opt-in autostart is offered and off by default",
@@ -31,18 +31,18 @@
     {
       "name": "typed on the desk monitor, the command ran on the other machine",
       "pass": true,
-      "detail": "U=Linux H=<scratch>/remote home"
+      "detail": "U=Linux H=/tmp/omo-sshdesk-TxJ7Cc/remote home"
     },
     {
       "name": "choosing \"This computer\" brings the local desk back",
       "pass": true
     }
   ],
-  "testMs": 113,
-  "switchToLiveMs": 991,
-  "yourMachinesMs": 2,
-  "yourMachines": "YOUR MACHINES\nCheck again\nThis computer\nnot used by this desk\nFixture box\nawake · 0.2 s · desk helper up 0 min · this desk runs here\ndemo-project\n1 running · Shell\non this desk\nKeep desks ready after a restart of Fixture box\n\nA desk keeps running on the machine that runs it. When that machine sleeps or its lid closes, its desks pause and show as asleep here. Desks on an always-on machine keep running while this computer sleeps.",
-  "remoteLine": "U=Linux H=<scratch>/remote home",
+  "testMs": 120,
+  "switchToLiveMs": 753,
+  "yourMachinesMs": 1,
+  "yourMachines": "YOUR MACHINES\nCheck again\nThis computer\nnot used by this desk\nFixture box\nawake · 0.2 s · desk helper up 0 min · this desk runs here\ndemo-project\n1 running · Shell\non this desk\nKeep desks ready after a restart of Fixture box\n\nA desk keeps running on the machine that runs it. When that machine sleeps or its lid closes, its desks pause, and it shows as asleep here. Desks on an always-on machine keep running while this computer sleeps.",
+  "remoteLine": "U=Linux H=/tmp/omo-sshdesk-TxJ7Cc/remote home",
   "pass": true,
   "fixtureOnly": true,
   "modelCalls": 0
