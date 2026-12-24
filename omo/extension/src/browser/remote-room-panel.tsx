@@ -48,7 +48,7 @@ export function RemoteRoomPopover(props: { anchor: HTMLElement | null; children:
         return () => { window.removeEventListener('resize', place); window.clearInterval(t); };
     }, [props.anchor]);
     if (!pos || typeof document === 'undefined') return null;
-    return createPortal(<div className="omo-world-widget omo-remote-layer" style={{ top: pos.top, left: pos.left }}>{props.children}</div>, document.body);
+    return createPortal(<div className="omo-remote-layer" style={{ top: pos.top, left: pos.left }}>{props.children}</div>, document.body);
 }
 
 export function RemoteRoomPanel(props: { controller: RemoteRoomController; view: RemoteRoomView; onClose(): void; world?: WorldShareActions; /** presence v1 */ desks?: React.ReactNode }): React.ReactElement {

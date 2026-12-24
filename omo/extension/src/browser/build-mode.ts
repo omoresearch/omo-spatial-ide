@@ -13,6 +13,7 @@
  *
  * Nothing here starts an agent or sends input to a terminal: build clicks never reach a monitor.
  */
+import { plainError } from '../common/plain-error'; // look7
 import { noteKeyCommand } from './key-burst'; // agent-devs
 import type { RoomScene } from './room-scene';
 import type { FirstPersonControls } from './first-person-controls';
@@ -661,7 +662,7 @@ export class BuildMode {
     private pushWorld(): void {
         const store = this.store, api = rendererApi(this.bound?.scene);
         if (!store || typeof api.setWorld !== 'function') return;
-        try { api.setWorld(this.state.active ? store.preview : store.world); } catch (error) { this.warn(`The room could not draw this world: ${error instanceof Error ? error.message : String(error)}`); }
+        try { api.setWorld(this.state.active ? store.preview : store.world); } catch (error) { this.warn(`The room could not draw this world: ${plainError(error)}`); }
     }
     private view(): Parameters<BuildLayer['render']>[0] {
         const store = this.store;

@@ -1,3 +1,4 @@
+import { plainSentence } from '../common/plain-error'; // look7
 import { MessageService } from '@theia/core/lib/common/message-service';
 import { starterTheme } from './starter-world'; // world-ui (g)
 import { worldLoadGate } from './world-load-gate'; // r6
@@ -673,7 +674,7 @@ export class OmoWorldWidget extends ReactWidget {
         // Detach only: the runtime keeps every tab and process running.
         this.toDispose.push({ dispose: () => { this.stations.dispose(); this.console = undefined; void this.web?.dispose(); this.web = undefined; } });
         this.toDispose.push(this.workspace.onWorkspaceChanged(roots => this.projectChanged(roots[0]?.resource)));
-        this.initialize().catch(error => { this.error = String(error); this.initialized = true; this.update(); });
+        this.initialize().catch(error => { this.error = plainSentence(error); this.initialized = true; this.update(); });
         // ide-home: File → Open Project (Omo home) / palette "Omo: Open project…" brings the home screen back.
         // look2 (persona E): sitting down while attached to a desk monitor detached nothing, so the desk kept the keys behind
         // the IDE (canvas typing=true, keys landed in the Explorer filter). Sitting walks away from the desk first; the
@@ -1112,9 +1113,9 @@ export class OmoWorldWidget extends ReactWidget {
     private joinPresence=(roomId:string,name:string):void=>{this.stations.disarmSetup(); /* t4:polish */
         if(!this.room||!this.project)return;
         this.worldScene?.releaseTyping();
-        void this.presence?.join({roomId,name,projectUri:this.project.toString(),theme:this.room.theme,layout:this.room.layout??'classic',clientId:this.tabIdentity}).catch(error=>{this.error=String(error);this.update();});
+        void this.presence?.join({roomId,name,projectUri:this.project.toString(),theme:this.room.theme,layout:this.room.layout??'classic',clientId:this.tabIdentity}).catch(error=>{this.error = plainSentence(error);this.update();});
     };
-    private leavePresence=():void=>{this.stations.disarmSetup(); /* t4:polish */this.worldScene?.releaseTyping();void this.presence?.leave().catch(error=>{this.error=String(error);this.update();});};
+    private leavePresence=():void=>{this.stations.disarmSetup(); /* t4:polish */this.worldScene?.releaseTyping();void this.presence?.leave().catch(error=>{this.error = plainSentence(error);this.update();});};
     private projectChanged(next: URI | undefined): void {
         if (next?.toString() === this.project?.toString()) return;
         this.invalidatePresetRead(); this.draftCamera = undefined; this.presetStatus = ''; this.draftWorld = undefined; this.draftWorldSource = undefined; // w2:templates
@@ -1276,7 +1277,7 @@ export class OmoWorldWidget extends ReactWidget {
             const next = [...this.recipes.filter(existing => existing.id !== recipe.id), recipe];
             if (!writeStationRecipes(safeStorage(), this.project.toString(), next)) throw new Error('The recipe is too large or storage is unavailable.');
             this.recipes = next; this.feedback = 'Recipe saved. Saving did not launch a tab.'; this.update();
-        } catch (error) { this.error = error instanceof Error ? error.message : String(error); this.update(); }
+        } catch (error) { this.error = plainSentence(error); this.update(); }
     };
     private deleteStationRecipe = (recipe: StationRecipe): void => { if (!this.project || this.stations.locked(recipe.stationId)) return; const next = this.recipes.filter(item => item.id !== recipe.id); if (writeStationRecipes(safeStorage(), this.project.toString(), next)) { this.recipes = next; this.update(); } };
     private applyStationRecipe = (recipe: StationRecipe): void => {
@@ -1332,12 +1333,12 @@ export class OmoWorldWidget extends ReactWidget {
             return;
         }
         // Each physical computer owns a separate controller; switching desks cannot route keys to a previous desk.
-        void this.openTerminal(station as string).catch(error => { if (this.activeMode === station) { this.error = String(error); this.update(); } });
+        void this.openTerminal(station as string).catch(error => { if (this.activeMode === station) { this.error = plainSentence(error); this.update(); } });
     };
     private async runAction(action: () => Promise<void>): Promise<void> {
         if (this.busy) return;
         this.busy = true; this.error = ''; this.update();
-        try { await action(); } catch (error) { this.error = error instanceof Error ? error.message : String(error); }
+        try { await action(); } catch (error) { this.error = plainSentence(error); }
         finally { this.busy = false; this.update(); }
     }
     private terminalInput = (text: string): void => { if (this.activeMode === 'web') void this.web?.sendInput(text); else void this.console?.sendInput(text); };
@@ -1347,7 +1348,7 @@ export class OmoWorldWidget extends ReactWidget {
             if (!this.web) throw new Error('The web wall is not ready.');
             this.chooseStation('web');
             void this.web.open(destination);
-        } catch (error) { this.error = String(error); this.update(); }
+        } catch (error) { this.error = plainSentence(error); this.update(); }
     };
     private pasteInput = (text: string): void => { if (this.activeMode === 'web') void this.web?.paste(text); else void this.console?.paste(text); };
     /** omo webscroll lane: wheel over the web wall (within reach) scrolls the page at the pointer. No click needed. */

@@ -12,6 +12,7 @@
  * - Emits a change event for every state change. It never starts an agent and never stores
  *   secrets: WorldSpec validation is the shared contract's.
  */
+import { plainError } from '../common/plain-error'; // look7
 import {
     WorldSpec, WorldOp, WorldProposal, WorldResult, WorldEntity, StationConfig, WorldShell,
     applyWorldOps, readWorld, validateWorld, worldFromRoomV1, worldStorageKey
@@ -165,7 +166,7 @@ export class WorldStore {
                 } else { this.undoStack = []; this.redoStack = []; this.fail('Someone changed the room first, so undo history was cleared. You see the latest room.'); }
             } else this.fail(outcome.error);
             this.remoteChanged(); // catch up with pushes that arrived while sending
-        }, error => { this.remoteBusy = false; this.fail(`The room server did not take the change: ${error instanceof Error ? error.message : String(error)}`); });
+        }, error => { this.remoteBusy = false; this.fail(`The room server did not take the change: ${plainError(error)}`); });
         return local;
     }
     get undoLabel(): string | undefined { return this.undoStack[this.undoStack.length - 1]?.label; }

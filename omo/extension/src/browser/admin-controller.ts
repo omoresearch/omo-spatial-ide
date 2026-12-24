@@ -13,6 +13,7 @@
  * If the store has `preview(proposal | undefined)` (build lane ghost preview), the console calls
  * it to highlight the proposed changes in the room; otherwise the preview is the op list only.
  */
+import { plainError } from '../common/plain-error'; // look7
 import { inTypingBurst } from './key-burst'; // agent-devs fix 2
 import { applyWorldOps, readWorld, validateWorld, worldFromRoomV1, worldStorageKey } from '../common/world-model';
 import type { WorldProposal, WorldResult, WorldSpec } from '../common/world-model';
@@ -235,7 +236,7 @@ export class AdminController {
         const profile = this.state.profile || 'default';
         if (!WORLD_ADMIN_PROFILE_RE.test(profile)) { this.emit({ hermes: { available: false, busy: false, profile, message: 'Profile names use a–z, 0–9, dot, dash and underscore.' } }); return; }
         try { const hermes = await this.host.service.hermesStatus(profile); if (profile === this.state.profile) this.emit({ hermes }); }
-        catch (error) { this.emit({ hermes: { available: false, busy: false, profile, message: `Hermes status is unavailable: ${String(error)}` } }); }
+        catch (error) { this.emit({ hermes: { available: false, busy: false, profile, message: `Hermes status is unavailable: ${plainError(error)}` } }); }
     }
 
     // ---- Asking ----------------------------------------------------------------------------
@@ -298,7 +299,7 @@ export class AdminController {
                 this.patchEntry(id, { plan, status: plan.error ? 'failed' : 'answered' });
             }
         } catch (error) {
-            if (epoch === this.epoch) this.patchEntry(id, { status: 'failed', outcome: `The admin could not plan this: ${error instanceof Error ? error.message : String(error)}` });
+            if (epoch === this.epoch) this.patchEntry(id, { status: 'failed', outcome: `The admin could not plan this: ${plainError(error)}` });
         } finally {
             if (epoch === this.epoch) { this.emit({ busy: false }); this.showPreview(); }
         }

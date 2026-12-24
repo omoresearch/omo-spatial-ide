@@ -85,3 +85,11 @@ test('undo survives a room change (page reload), and never applies to a world ch
     const c = open(); c.propose({ source: 'admin', summary: 'x', ops: planWithRules(c.world, 'add a lamp').ops }); c.apply();
     const key = [...map.keys()].find(k => k.startsWith('omo.world.v2:')), other = JSON.parse(map.get(key)); other.name = 'Changed elsewhere'; map.set(key, JSON.stringify(other)); assert.equal(open().canUndo, false);
 });
+test('plain errors: no class names, pids, errno, paths or protocol words', () => {
+    const { plainError, plainSentence } = lib('common/plain-error.js');
+    const raw = ["Error: runtime host is not running", "Request 'attach' failed with message: no such view (detached or closed)", "RuntimeHostError: runtime host did not answer 'open' in time", 'runtime host exited (1) during start: Traceback (most recent call last)',
+        "ENOENT: no such file or directory, stat '/Users/k/x/y/z'", 'EACCES: permission denied, mkdir', 'NotAllowedError: Permission denied', 'tmux could not create the owned resume pane: exit 1', 'Entity terminal-2 is invalid.', 'Failed to fetch', 'Hermes turn-lease state is held; refusing to start an agent.', 'write failed for pid 4123 in /Users/k/Library/App/a.json'];
+    for (const r of raw) { const p = plainSentence(new Error(r)); assert.doesNotMatch(p, /Error:|\bpid\b|ENO|EACC|\/Users|runtime host|tmux|Traceback|Entity|turn-lease|failed with message/, `${r} -> ${p}`); assert.match(p, /^[A-Z“].*[.!?]$/s, p); }
+    assert.equal(plainError(new Error('Only a builder can change this room.')), 'Only a builder can change this room');
+    assert.equal(plainSentence(undefined), 'Something went wrong. Try again.');
+});

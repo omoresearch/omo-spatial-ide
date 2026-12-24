@@ -1,6 +1,8 @@
 /* w2 mp-client lane: remote room chip + panel. Uses design tokens only. */
 .omo-root .omo-console-dock > .omo-remote-anchor { position: relative; justify-self: start; margin-bottom: 4px; }
-.omo-world-widget.omo-remote-layer { position: fixed; z-index: 10000; font-family: var(--omo-font); min-width: 0; overflow: visible; background: transparent; color: var(--omo-text); }
+.omo-remote-layer, .omo-remote-layer * { box-sizing: border-box; }
+/* look7: its own class. As a second .omo-world-widget it got the full-window rules of the immersive and seated views. */
+.omo-remote-layer { position: fixed; z-index: 10000; font-family: var(--omo-font); min-width: 0; overflow: visible; background: transparent; color: var(--omo-text); }
 .omo-remote-chip {
     display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 var(--omo-sp-3, 12px);
     border: 1px solid var(--omo-line-2); border-radius: 999px; background: var(--omo-surface-1); color: var(--omo-text-2);

@@ -7,6 +7,7 @@
  *   --omo-accent ≥ 8.9:1    --omo-danger ≥ 6.6:1   --omo-warn/ok ≥ 7.8:1
  */
 .omo-world-widget,
+.omo-remote-layer,
 .omo-root {
     /* Canvas and surfaces (darkest to lightest) */
     --omo-bg-0: #0a0f15;

@@ -1,3 +1,4 @@
+import { plainError, plainSentence } from '../common/plain-error'; // look7
 import type { AgentKind, DeskMachine, FindResult, HostStatus, MachineDesksInfo, MachineProbe, OmoRuntimeService, RuntimeFrame, RuntimePoll, SessionTab, SessionWorkspace, ViewModes, WorkspaceSummary } from '../common/runtime-protocol';
 import type { AgentTaskTarget } from './agent-task-draft';
 import type { StationRecipe } from './station-recipe';
@@ -106,7 +107,7 @@ export interface RuntimeConsoleOptions {
     now?: () => number;
 }
 
-const message = (error: unknown): string => error instanceof Error ? error.message : String(error);
+const message = (error: unknown): string => plainError(error); // look7: never a raw runtime error on a desk
 const EXTRA_ACTIONS: PendingAction['type'][] = ['deleteWorkspace', 'deleteWorkspaceBusy', 'resume', 'clearHistory'];
 const CONTROL = /[\u0000-\u001f\u007f]/;
 const TASK_DRAFT_LIMIT_BYTES = 32 * 1024;
@@ -500,11 +501,11 @@ export class RuntimeConsoleController {
         this.releaseView();
         this.binding = binding;
         this.current = { ...RuntimeConsoleController.initial(), stationLocked: this.current.stationLocked, host: this.current.host, profile: this.current.profile };
-        this.set({ phase: 'checking', statusText: 'Checking this computer for tmux and agents…' });
+        this.set({ phase: 'checking', statusText: 'Getting this desk ready…' });
         let host: HostStatus;
         try { host = await this.service.status(); } catch (error) {
             if (epoch !== this.epoch) return;
-            this.set({ phase: 'error', error: `Could not reach the local runtime: ${message(error)}`, statusText: 'Runtime unreachable. Click the monitor to try again.' });
+            this.set({ phase: 'error', error: `The desk could not open: ${message(error)}`, statusText: 'Not connected. Click the monitor to try again.' });
             return;
         }
         if (epoch !== this.epoch) return;
@@ -520,7 +521,7 @@ export class RuntimeConsoleController {
         const createProfile = !this.current.profile && preferred && host.profiles.includes(preferred) ? preferred : undefined;
         try { workspace = await this.service.openWorkspace({ stationId: binding.stationId, projectUri: binding.projectUri, name: binding.name, ...(createProfile ? { profile: createProfile } : {}) }); } catch (error) {
             if (epoch !== this.epoch) return;
-            this.set({ phase: 'error', error: `Could not open the terminal workspace: ${message(error)}`, statusText: 'Not connected. Click the monitor to try again.' });
+            this.set({ phase: 'error', error: `The desk could not open: ${message(error)}`, statusText: 'Not connected. Click the monitor to try again.' });
             return;
         }
         if (epoch !== this.epoch) return;
@@ -707,11 +708,11 @@ export class RuntimeConsoleController {
         try {
             const next = await this.service.rerunTab({ workspaceId: workspace.id, tabId });
             if (epoch !== this.epoch || this.disposed) return false;
-            if (next.id !== workspace.id) throw new Error('The runtime did not confirm the re-run.');
+            if (next.id !== workspace.id) throw new Error('Omo did not confirm the re-run.');
             this.set({ workspace: next, acting: false, notice: `Re-running “${tab.lastCommand}” in ${tab.name}.` });
             return true;
         } catch (error) {
-            if (epoch === this.epoch && !this.disposed) this.set({ acting: false, error: error instanceof Error ? error.message : String(error) });
+            if (epoch === this.epoch && !this.disposed) this.set({ acting: false, error: plainSentence(error) });
             return false;
         }
     }
@@ -809,7 +810,7 @@ export class RuntimeConsoleController {
         try {
             const next = await this.service.renameTab({ workspaceId: workspace.id, tabId, name: cleaned });
             if (epoch !== this.epoch || this.disposed) return false;
-            if (next.id !== workspace.id || next.tabs.find(tab => tab.id === tabId)?.name !== cleaned) throw new Error('The runtime did not confirm the renamed tab.');
+            if (next.id !== workspace.id || next.tabs.find(tab => tab.id === tabId)?.name !== cleaned) throw new Error('Omo did not confirm the renamed tab.');
             this.set({ workspace: next, acting: false, notice: 'Tab renamed.' });
             return true;
         } catch (error) {
@@ -827,7 +828,7 @@ export class RuntimeConsoleController {
         try {
             const idleSleep = await this.service.setIdleSleep(authorized ? { authorized, afterSeconds: Math.max(60, Math.min(86400, Math.round(afterSeconds))) } : { authorized: false });
             this.set({ host: { ...this.current.host!, idleSleep }, error: '', notice: idleSleep.authorized ? `Idle Hermes tabs you are not watching will sleep after ${Math.round(idleSleep.afterSeconds / 60)} min and wake when you look.` : 'Idle sleep is off. Tabs keep running.' });
-        } catch (error) { this.set({ error: `Idle sleep was not changed: ${error instanceof Error ? error.message : String(error)}` }); }
+        } catch (error) { this.set({ error: `Idle sleep was not changed: ${plainError(error)}` }); }
     }
 
     setProfile(profile: string): void {
@@ -892,7 +893,7 @@ export class RuntimeConsoleController {
                     : { workspaceId: workspace.id, kind, confirmedStart: true });
                 activate = next.tabs.find(t => !before.has(t.id))?.id;
                 notice = activate ? `${AGENT_LABELS[kind]} started in a new tab.` : '';
-                if (!activate) throw new Error('The runtime did not report a new tab.');
+                if (!activate) throw new Error('Omo did not report a new tab.');
                 rememberLastTabKind(kind);
             } else if (action.type === 'revive') {
                 next = await this.service.reviveTab({ workspaceId: workspace.id, tabId: action.tabId!, confirmedStart: true });
@@ -956,7 +957,7 @@ export class RuntimeConsoleController {
         try {
             const next = await this.service.renameWorkspace({ workspaceId, name: cleaned });
             if (epoch !== this.epoch) return false;
-            if (next.name !== cleaned) throw new Error('The runtime did not confirm the new name.');
+            if (next.name !== cleaned) throw new Error('Omo did not confirm the new name.');
             this.set({ acting: false, notice: 'Workspace renamed.', ...(this.current.workspace?.id === workspaceId ? { workspace: next } : {}) });
             if (this.current.board) await this.refreshBoard();
             return true;

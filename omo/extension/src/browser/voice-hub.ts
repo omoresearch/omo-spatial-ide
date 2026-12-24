@@ -1,3 +1,4 @@
+import { plainError } from '../common/plain-error'; // look7
 import { inTypingBurst, noteKeyCommand } from './key-burst'; // agent-devs fix 2
 import * as THREE from 'three';
 import type { OmoPresenceService, RoomMember } from '../common/presence-protocol';
@@ -248,7 +249,7 @@ export class VoiceHub {
                 // Read only the reply to a dictated message, never what the user types by hand.
                 if (tab.kind !== 'shell' && this.readAloud.enabled && !this.dictating && now < w.armedUntil) {
                     const text = replyText(w.quietLines, state.lines, [w.draft]);
-                    if (text.length >= 2) { try { this.readAloud.speak(`${desk}:${tab.id}`, text); } catch (error) { this.host.message(`Read-aloud failed: ${String(error)}`); } w.armedUntil = 0; }
+                    if (text.length >= 2) { try { this.readAloud.speak(`${desk}:${tab.id}`, text); } catch (error) { this.host.message(`Read-aloud failed: ${plainError(error)}`); } w.armedUntil = 0; }
                 }
                 w.quietLines = [...state.lines];
             }

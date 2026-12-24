@@ -7,7 +7,7 @@ const cp = require('node:child_process');
 const crypto = require('node:crypto');
 const readline = require('node:readline');
 const { pathToFileURL } = require('node:url');
-const { RuntimeConsoleController } = require('../src/browser/runtime-console-controller.ts');
+const { RuntimeConsoleController } = require('../lib/browser/runtime-console-controller.js');
 
 const PYTHON = '/usr/bin/python3';
 // CI provides a checksum-pinned tmux via OMO_SPATIAL_TEST_TMUX; locally fall back to the private Omo tmux, then PATH.

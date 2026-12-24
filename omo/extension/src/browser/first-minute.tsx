@@ -11,6 +11,7 @@
  * (node/mind-import.ts). Timer: from the sentence (Enter in stage 1) to the world shown, kept in
  * <html data-omo-first-minute-ms> and localStorage omo.firstMinute.ms.
  */
+import { plainError } from '../common/plain-error'; // look7
 import * as React from 'react';
 import type { WorldSpec } from '../common/world-model';
 import type { MindImportResult, MindImportService } from '../common/mind-import-protocol';
@@ -104,7 +105,7 @@ export function FirstMinute(props: FirstMinuteProps): React.ReactElement {
             preview(mindWorld(home.world, r.rooms));
         } catch (err) {
             if (!alive.current) return;
-            setRead('error'); setError(`Could not read the chats here (${err instanceof Error ? err.message : String(err)}). Nothing was sent.`);
+            setRead('error'); setError(`Could not read the chats here (${plainError(err)}). Nothing was sent.`);
         }
     };
     const skip = (): void => { if (home) preview(home.world); setScene('ready'); };
