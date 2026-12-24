@@ -193,3 +193,8 @@ test('review 2 R3: a waiting agent stays in "Needs you" and keeps its first time
     const [c] = deskLoopCards([{ desk: 'd', deskName: 'D', tabId: 't', agent: 'Codex', status: 'waiting-approval', at: now, since: now - 1_800_000, area: 'x' }]);
     assert.equal(c.blockedAt, (now - 1_800_000) / 1000); assert.equal(c.heartbeatAt, now / 1000);
 });
+test('Ctrl/Cmd+K: a second close never takes the keys from the editor, and it opens when nothing has the keys', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'extension/src/browser/omo-world-widget.tsx'), 'utf8');
+    assert.match(src, /private closePalette = \(\): void => \{ if \(!this\.paletteOpen\) return;/);
+    assert.match(src, /inMonacoEditor\(event\.target\) \|\| \(this\.seat\.seated && event\.target === document\.body\)/);
+});

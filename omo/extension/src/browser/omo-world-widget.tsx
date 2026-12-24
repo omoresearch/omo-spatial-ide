@@ -750,7 +750,7 @@ export class OmoWorldWidget extends ReactWidget {
         if (this.seat.seated) this.seat.stand(false); // look2 (persona E): the preview + Apply must be in front, not behind the IDE
         this.proposeNewWorld(world, `the starter world “${world.name}”`, `Starter world “${world.name}”`);
     };
-    private closePalette = (): void => { this.paletteOpen = false; this.update(); if (this.paletteFromEditor) { const el = this.paletteReturnFocus; this.paletteFromEditor = false; this.paletteReturnFocus = null; if (el?.isConnected) { el.focus({ preventScroll: true }); return; } } if (!this.sheet) this.refocusWorld(); };
+    private closePalette = (): void => { if (!this.paletteOpen) return; /* look7: a choice closes it twice; the second close took the keys from the editor */ this.paletteOpen = false; this.update(); if (this.paletteFromEditor) { const el = this.paletteReturnFocus; this.paletteFromEditor = false; this.paletteReturnFocus = null; if (el?.isConnected && el !== document.body) { el.focus({ preventScroll: true }); return; } if (this.seat.seated) { this.editors.currentEditor?.editor.focus(); return; } } if (!this.sheet) this.refocusWorld(); };
     private openSheet = (section: SheetSection = 'share'): void => { this.worldScene?.releaseTyping(); this.paletteOpen = false; this.sheet = section; this.update(); };
     private closeSheet = (): void => { this.sheet = undefined; this.update(); this.refocusWorld(); };
     private get worldView(): WorldView { return this.reviewOpen ? 'code' : this.taskOverviewOpen || this.taskWorkspacesOpen ? 'tasks' : 'world'; }
@@ -765,7 +765,7 @@ export class OmoWorldWidget extends ReactWidget {
             // r5 (personas l1 + p1): the editor has the keys while seated, when this widget is hidden.
             // Ctrl+K there must still open the Omo palette (it was a VS Code chord, and the typed
             // search text landed in the source file). In a terminal screen Ctrl+K stays the shell's.
-            const fromEditor = inMonacoEditor(event.target);
+            const fromEditor = inMonacoEditor(event.target) || (this.seat.seated && event.target === document.body); // look7: seated with the keys nowhere, Ctrl/Cmd+K did nothing
             if (!this.room || this.configuring || this.isDisposed || (!this.isVisible && !fromEditor && !this.paletteOpen)) return;
             const c = this.focusMode.controls;
             if (!isPaletteKey(event, !fromEditor && !!c && (c.typing || c.attached))) return;
