@@ -22,6 +22,8 @@ import type { WorldOp, WorldSpec } from '../common/world-model';
 import { applyWorldOps, readWorld } from '../common/world-model';
 import type { RemoteRoomTokenStore } from './remote-room-token-store';
 import type { DeskStateWord } from '../common/desk-watch'; // presence v1
+import type { RoomAreas } from '../common/room-areas';
+import type { RoomLink } from '../common/remote-room-protocol';
 import { DeskFrameDiffer, DeskScreen, isDeskId } from '../common/desk-watch'; // presence v1
 import type { DeskShareInfo } from '../common/room-wire-protocol'; // presence v1
 import type { DeskWatchView, MyDeskShare, WatchedDesk } from '../common/remote-room-protocol'; // presence v1
@@ -61,6 +63,15 @@ export function reconnectDelay(attempt: number, random: () => number = Math.rand
     return Math.round(base * (0.8 + random() * 0.4));
 }
 
+/** Median round trip, mean change between neighbours (jitter) and the slowest of a run of pings. */
+export function linkStats(rtts: readonly number[]): RoomLink | undefined {
+    if (!rtts.length) return undefined;
+    const sorted = [...rtts].sort((a, b) => a - b), mid = sorted.length >> 1;
+    let change = 0; for (let i = 1; i < rtts.length; i++) change += Math.abs(rtts[i] - rtts[i - 1]);
+    return { rtt: Math.round(sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2), jitter: Math.round(rtts.length > 1 ? change / (rtts.length - 1) : 0), max: Math.round(sorted[sorted.length - 1]), samples: rtts.length };
+}
+const LINK_SAMPLES = 20, LINK_GAP_MS = 150;
+
 function defaultSocket(url: string): RoomSocket {
     const Ctor = (globalThis as { WebSocket?: new (url: string) => RoomSocket }).WebSocket;
     if (!Ctor) throw new Error('This Omo backend has no WebSocket support. Node 22 or newer is required for remote rooms.');
@@ -93,6 +104,8 @@ export class RemoteRoomClient {
     private colour?: PresenceColour;
     private agents: AgentStatusSummary[] = [];
     private disposed = false;
+    private areas?: RoomAreas;
+    private rtts: number[] = [];
     // ---- presence v1: read-only desk watching (memory only; the server forgets it all when we leave) ----
     private deskShares: DeskShareInfo[] = [];
     private mine = new Map<string, { state: DeskStateWord; differ: DeskFrameDiffer; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number; wants?: number; last?: { lines: string[]; cols: number; rows: number }; resendAt?: number }>();
@@ -126,7 +139,21 @@ export class RemoteRoomClient {
         if (this.selfId) s.selfId = this.selfId;
         if (this.retryAt !== undefined) s.retryAt = this.retryAt;
         if (this.worldSpec) s.worldRevision = this.worldSpec.revision;
+        if (this.areas) s.areas = this.areas;
+        const link = linkStats(this.rtts); if (link && this.phase === 'joined') s.link = link;
         return s;
+    }
+
+    /** A burst of LINK_SAMPLES pings on the room's own socket (about 3 s), then the fresh numbers. */
+    async checkLink(): Promise<RoomLink> {
+        if (this.phase !== 'joined') throw new Error('Join a room first.');
+        const epoch = this.epoch; this.rtts = [];
+        const wait = (ms: number): Promise<void> => new Promise(r => { this.schedule(r, ms); });
+        for (let i = 0; i < LINK_SAMPLES && epoch === this.epoch; i++) { this.send({ t: 'ping', at: this.now() }); await wait(LINK_GAP_MS); }
+        for (let i = 0; i < 20 && this.rtts.length < LINK_SAMPLES && epoch === this.epoch; i++) await wait(LINK_GAP_MS); // late answers
+        const link = epoch === this.epoch ? linkStats(this.rtts) : undefined;
+        if (!link) throw new Error('The room server did not answer. Check the connection and try again.');
+        return link;
     }
 
     async joinInvite(link: string, join: RemoteJoinRequest): Promise<RemoteRoomStatus> {
@@ -184,7 +211,7 @@ export class RemoteRoomClient {
         try { ws?.close(ROOM_CLOSE.normal, 'leave'); } catch { /* ignore */ }
         this.target = undefined; this.phase = 'idle'; this.error = ''; this.attempt = 0; this.retryAt = undefined;
         this.members = []; this.worldSpec = undefined; this.selfId = undefined; this.role = undefined; this.roomName = '';
-        this.voice = null; this.signals = []; this.chat = [];
+        this.voice = null; this.signals = []; this.chat = []; this.areas = undefined; this.rtts = [];
         this.clearDesks(); // presence v1
         this.options.store.release(this.claimId);
     }
@@ -348,9 +375,16 @@ export class RemoteRoomClient {
             await this.request({ t: 'desk-watch', rid: this.rid(), member, desk, on: false }).catch(() => undefined);
             return this.deskView();
         }
-        const reply = await this.request({ t: 'desk-watch', rid: this.rid(), member, desk, on: true });
-        if (reply.t !== 'desk-ack') throw new Error('The room server did not confirm.');
-        this.watched.set(key, { member, desk, screen: new DeskScreen(), frames: 0, lastAt: 0 });
+        // Listed BEFORE asking: after a lost packet the answer and the first full screen arrive together, and that screen is sent once.
+        const before = this.watched.get(key), entry = { member, desk, screen: new DeskScreen(), frames: 0, lastAt: 0 };
+        this.watched.set(key, entry);
+        try {
+            const reply = await this.request({ t: 'desk-watch', rid: this.rid(), member, desk, on: true });
+            if (reply.t !== 'desk-ack') throw new Error('The room server did not confirm.');
+        } catch (error) {
+            if (this.watched.get(key) === entry) { if (before) this.watched.set(key, before); else this.watched.delete(key); this.bumpDesks(); }
+            throw error;
+        }
         this.bumpDesks();
         return this.deskView();
     }
@@ -596,6 +630,8 @@ export class RemoteRoomClient {
             if (frame.t !== 'world') return; // a world reply also updates local state below
         }
         switch (frame.t) {
+            case 'areas': this.areas = { at: frame.at, areas: frame.areas }; break;
+            case 'pong': { const rtt = this.now() - frame.at; if (frame.at > 0 && rtt >= 0 && rtt < 60_000) { this.rtts.push(rtt); if (this.rtts.length > LINK_SAMPLES) this.rtts.shift(); } break; }
             case 'presence': {
                 this.members = frame.members;
                 const mine = frame.members.find(m => m.id === this.selfId); // t3:mp2: the owner may change my role while I am here
@@ -667,6 +703,7 @@ export function remoteRoomConnection(store: RemoteRoomTokenStore, options: Omit<
         reconnectNow: () => client.reconnectNow(),
         leave: () => client.leave(),
         status: async () => client.status(),
+        checkLink: () => client.checkLink(),
         saved: () => client.saved(),
         forget: (server, roomId) => client.forget(server, roomId),
         createInvite: options2 => client.createInvite(options2),

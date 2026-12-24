@@ -11,6 +11,7 @@ const crypto = require('crypto');
 const U = require('./util.cjs');
 const W = require('../vendor/world-model.cjs');
 const { canonicalWorld } = require('./world-guard.cjs');
+const { parseRoomAreas } = require('../vendor/room-areas.cjs');
 
 const ROOM_FILE_VERSION = 1;
 
@@ -23,6 +24,10 @@ class DataDir {
     }
     roomFile(id) { if (!U.ROOM_ID_RE.test(id)) throw new Error('Bad room id.'); return path.join(this.roomsDir, `${id}.json`); }
     inviteDir(id) { if (!U.ROOM_ID_RE.test(id)) throw new Error('Bad room id.'); return path.join(this.roomsDir, `${id}.invites`); }
+    /** shared room areas — written by the host's tooling, only read here. Missing, oversized or broken = none. */
+    areasStamp(id) { try { const s = fs.statSync(this.areasFile(id)); return s.isFile() && s.size <= 64 * 1024 ? `${s.mtimeMs}:${s.size}` : ''; } catch { return ''; } }
+    areasFile(id) { if (!U.ROOM_ID_RE.test(id)) throw new Error('Bad room id.'); return path.join(this.roomsDir, `${id}.areas.json`); }
+    readAreas(id) { try { return parseRoomAreas(JSON.parse(fs.readFileSync(this.areasFile(id), 'utf8')), U.looksSecret); } catch { return undefined; } }
     exists(id) { return U.ROOM_ID_RE.test(id) && fs.existsSync(this.roomFile(id)); }
     listRooms() { return fs.readdirSync(this.roomsDir).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).filter(id => U.ROOM_ID_RE.test(id)).sort(); }
     read(id) {

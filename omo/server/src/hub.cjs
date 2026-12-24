@@ -143,6 +143,16 @@ class Hub {
         };
     }
 
+    // ---------- shared room areas ----------
+    /** The areas document of a room, re-read only when the file changed. */
+    areasOf(r) {
+        const stamp = this.data.areasStamp(r.rec.id);
+        if (stamp !== r.areasStamp) { r.areasStamp = stamp; const doc = stamp ? this.data.readAreas(r.rec.id) : undefined; if (doc || !stamp) r.areas = doc; }
+        return r.areas;
+    }
+    /** Called by the server's timer: push the areas of every room with people in it when its file changed. */
+    pollAreas() { for (const r of this.rooms.values()) if (r.conns.size) { const doc = this.areasOf(r); if (doc && r.areasSent !== doc) { r.areasSent = doc; this.broadcast(r, { type: 'areas', ...doc }); } } }
+
     // ---------- sockets ----------
     send(conn, msg) { if (conn.ws.readyState === 1) conn.ws.send(JSON.stringify(msg)); }
     broadcast(r, msg, exceptId) { const text = JSON.stringify(msg); for (const [id, c] of r.conns) if (id !== exceptId && c.ws.readyState === 1) c.ws.send(text); }
@@ -161,6 +171,7 @@ class Hub {
         r.conns.set(member.id, conn);
         member.lastSeenAt = Date.now(); this.saveSoon(r);
         this.send(conn, this.welcome(r, conn));
+        { const doc = this.areasOf(r); if (doc) this.send(conn, { type: 'areas', ...doc }); }
         this.broadcast(r, { type: 'presence-join', member: this.presenceOf(conn) }, member.id);
         this.log('join', r.rec.id, member.id, member.role);
         return conn;
