@@ -363,6 +363,7 @@ export class OmoWorldWidget extends ReactWidget {
         this.feedback = `Opening ${link.label} in Discord.`; this.update();
         return true;
     };
+    private areasKey = '';
     private loopTicks = 0;
     private loopBusy = false;
     private async refreshLoops(): Promise<void> {
@@ -627,7 +628,7 @@ export class OmoWorldWidget extends ReactWidget {
         try {const saved=sessionStorage.getItem('omo.presence.tab.v1');if(saved&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(saved))this.tabIdentity=saved;sessionStorage.setItem('omo.presence.tab.v1',this.tabIdentity);}catch{/* Memory-only identity; never guesses another tab's terminals. */}
         this.pointer=new SharedPointerController({scene:()=>this.worldScene as unknown as PointerScene|undefined,colour:()=>{const me=this.presenceState.snapshot?.members.find(m=>m.id===this.presenceState.snapshot?.selfId);return me?.colour?PRESENCE_COLOUR_HEX[me.colour]:undefined;}}); // promise:share
         this.toDispose.push({dispose:()=>{this.pointer?.dispose();this.pointer=undefined;}});
-        this.presence=new PresenceController({every:()=>this.presenceRouter.route==='remote'?100:200,service:this.presenceService,pose:()=>{const base=this.worldScene?.getPlayerPose()??{...PLAYER_HOME};return this.pointer?this.pointer.pose(base):base;}/* promise:share: + pointer spot while Q is held */,schedule:(fn,ms)=>window.setTimeout(fn,ms),cancel:id=>window.clearTimeout(id as number),onChange:state=>this.presenceChanged(state)});
+        this.presence=new PresenceController({every:()=>this.presenceRouter.route==='remote'&&(this.presenceState.snapshot?.members.length??0)<=4?100:200/* every pose is sent to everyone: larger rooms keep 5 a second */,service:this.presenceService,pose:()=>{const base=this.worldScene?.getPlayerPose()??{...PLAYER_HOME};return this.pointer?this.pointer.pose(base):base;}/* promise:share: + pointer spot while Q is held */,schedule:(fn,ms)=>window.setTimeout(fn,ms),cancel:id=>window.clearTimeout(id as number),onChange:state=>this.presenceChanged(state)});
         this.toDispose.push({dispose:()=>{void this.presence?.dispose().catch(()=>undefined);}});
         // --- omo voice lane (mount hook): read-only access to presence, scene and desks. Starts nothing. ---
         this.voiceHub=new VoiceHub({presenceService:this.presenceService,voiceSettings:this.voiceSettings/* w2:voice */,presence:()=>this.presenceState,scene:()=>this.worldScene,layout:()=>this.room?.layout??'classic',
@@ -695,7 +696,7 @@ export class OmoWorldWidget extends ReactWidget {
                     }
                 });}/* look7 */,
             presence:()=>this.presenceState,agents:()=>this.voiceHub?.state.agents??[],seedWorld:()=>{const w=this.savedWorld();if(!w)return undefined;try{return cleanShareWorld(w).world;}catch{return undefined;}}/* promise:share: the CURRENT world, cleaned like a shared world file (no plan text, no Hermes profiles, no private labels) */,
-            schedule:(fn,ms)=>window.setTimeout(fn,ms),cancel:id=>window.clearTimeout(id as number),onChange:()=>{this.deskWatch?.sync()/* presence v1 */;this.update();},
+            schedule:(fn,ms)=>window.setTimeout(fn,ms),cancel:id=>window.clearTimeout(id as number),onChange:()=>{this.deskWatch?.sync()/* presence v1 */;const s=this.remoteRoom?.state.status,k=`${s?.phase}|${s?.areas?.at}`;if(k!==this.areasKey){this.areasKey=k;this.recomputeLoops();}/* shared room areas */this.update();},
             voiceTransport:t=>{void this.voiceHub?.useTransport(t);}/* t3:mp2 */});
         // presence v1: read-only desk watching rides the same remote room connection. Starts nothing, types nothing.
         this.deskWatch=new DeskWatchController(this.remoteRoomService,{joined:()=>this.remoteRoom?.state.status.phase==='joined',role:()=>this.remoteRoom?.state.status.role,

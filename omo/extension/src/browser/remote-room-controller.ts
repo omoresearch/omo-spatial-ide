@@ -280,7 +280,7 @@ export class RemoteRoomController {
     async checkLink(): Promise<void> {
         if (this.view.checking) return;
         this.emit({ checking: true, error: '' });
-        try { const link = await this.service.checkLink(); this.emit({ checking: false, status: { ...this.view.status, link } }); }
+        try { const link = await this.service.checkLink(); this.emit(link ? { checking: false, status: { ...this.view.status, link } } : { checking: false }); }
         catch (error) { this.emit({ checking: false, error: String((error as Error).message ?? error) }); }
     }
     async forget(room: SavedRemoteRoom): Promise<void> {

@@ -107,7 +107,8 @@ test('real server: areas reach every member, a change is pushed to people alread
     fs.writeFileSync(file, '{broken'); await new Promise(r => setTimeout(r, 11_000));
     assert.equal(ana.status().phase, 'joined'); assert.equal(ana.status().areas.areas.length, 2, 'the last good list stays');
     const link = await ben.checkLink(); assert.equal(link.samples, 20); assert.ok(link.rtt < 200);
-    await ben.leave(); assert.equal(ben.status().areas, undefined); await assert.rejects(ben.checkLink(), /Join a room first/);
+    fs.rmSync(file); assert.ok(await until(() => !ana.status().areas && !ben.status().areas, 15_000), 'a deleted file withdraws the links from people already in');
+    const during = ben.checkLink(); await ben.leave(); assert.equal(await during, undefined, 'leaving during a check is not an error'); assert.equal(ben.status().areas, undefined); await assert.rejects(ben.checkLink(), /Join a room first/);
 });
 
 test('watching a desk: a first screen that lands together with the answer is kept (slow link, lost packet)', async t => {
@@ -130,6 +131,12 @@ test('watching a desk: a first screen that lands together with the answer is kep
     hold = false; for (const a of held.splice(0)) real(...a);
     await watching;
     assert.equal(ben.deskView().watching[0].lines[0], 'hello from Ana');
+    // the answer comes too late: Ben gives up, and Ana does not keep a watcher who is not there
+    await ben.watchDesk(ana.status().selfId, 'terminal', false); assert.ok(await until(() => !ana.deskView().mine[0].watchers.length));
+    ben.options.requestMs = 400; hold = true; const late = assert.rejects(ben.watchDesk(ana.status().selfId, 'terminal', true), /in time/);
+    assert.ok(await until(() => ana.deskView().mine[0].watchers.length)); await late; hold = false; held.length = 0;
+    assert.ok(await until(() => !ana.deskView().mine[0].watchers.length), 'no phantom watcher'); assert.equal(ben.deskView().watching.length, 0);
+    ben.options.requestMs = undefined; await ben.watchDesk(ana.status().selfId, 'terminal', true);
     // a refused watch leaves nothing behind
     await assert.rejects(ben.watchDesk(ana.status().selfId, 'not-shared', true)); assert.equal(ben.deskView().watching.length, 1);
 });

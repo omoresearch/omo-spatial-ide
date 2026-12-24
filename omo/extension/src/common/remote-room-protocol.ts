@@ -91,8 +91,8 @@ export interface OmoRemoteRoomService {
     /** Leave the room (tells the server). The saved token is kept for a later rejoin. */
     leave(): Promise<void>;
     status(): Promise<RemoteRoomStatus>;
-    /** Send a short burst of pings and return the fresh measurement. */
-    checkLink(): Promise<RoomLink>;
+    /** Send a short burst of pings and return the fresh measurement (nothing when you left the room meanwhile). */
+    checkLink(): Promise<RoomLink | undefined>;
     saved(): Promise<SavedRemoteRoom[]>;
     /** Delete the stored member token for one room. */
     forget(server: string, roomId: string): Promise<void>;

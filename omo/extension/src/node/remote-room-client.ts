@@ -144,14 +144,17 @@ export class RemoteRoomClient {
         return s;
     }
 
-    /** A burst of LINK_SAMPLES pings on the room's own socket (about 3 s), then the fresh numbers. */
-    async checkLink(): Promise<RoomLink> {
+    /** A burst of LINK_SAMPLES pings on the room's own socket (about 3 s), then the fresh numbers. Undefined when you left meanwhile. */
+    async checkLink(): Promise<RoomLink | undefined> {
         if (this.phase !== 'joined') throw new Error('Join a room first.');
-        const epoch = this.epoch; this.rtts = [];
+        const epoch = this.epoch, ws = this.ws; this.rtts = [];
+        const same = (): boolean => epoch === this.epoch && ws === this.ws;
         const wait = (ms: number): Promise<void> => new Promise(r => { this.schedule(r, ms); });
-        for (let i = 0; i < LINK_SAMPLES && epoch === this.epoch; i++) { this.send({ t: 'ping', at: this.now() }); await wait(LINK_GAP_MS); }
-        for (let i = 0; i < 20 && this.rtts.length < LINK_SAMPLES && epoch === this.epoch; i++) await wait(LINK_GAP_MS); // late answers
-        const link = epoch === this.epoch ? linkStats(this.rtts) : undefined;
+        for (let i = 0; i < LINK_SAMPLES && same(); i++) { this.send({ t: 'ping', at: this.now() }); await wait(LINK_GAP_MS); }
+        for (let i = 0; i < 20 && this.rtts.length < LINK_SAMPLES && same(); i++) await wait(LINK_GAP_MS); // late answers
+        if (epoch !== this.epoch) return undefined;
+        if (!same()) throw new Error('The connection dropped during the check. Try again.');
+        const link = linkStats(this.rtts);
         if (!link) throw new Error('The room server did not answer. Check the connection and try again.');
         return link;
     }
@@ -382,7 +385,12 @@ export class RemoteRoomClient {
             const reply = await this.request({ t: 'desk-watch', rid: this.rid(), member, desk, on: true });
             if (reply.t !== 'desk-ack') throw new Error('The room server did not confirm.');
         } catch (error) {
-            if (this.watched.get(key) === entry) { if (before) this.watched.set(key, before); else this.watched.delete(key); this.bumpDesks(); }
+            if (this.watched.get(key) === entry) {
+                if (before) this.watched.set(key, before); else this.watched.delete(key);
+                // The server may have said yes too late: take it back, or the sharer keeps seeing a watcher who is not there.
+                if (!before || before.ended) this.send({ t: 'desk-watch', rid: this.rid(), member, desk, on: false });
+                this.bumpDesks();
+            }
             throw error;
         }
         this.bumpDesks();
@@ -537,7 +545,7 @@ export class RemoteRoomClient {
                     return;
                 }
                 if (frame.t === 'room') {
-                    this.selfId = frame.selfId; this.roomName = frame.roomName; this.members = frame.members; this.worldSpec = frame.world;
+                    this.selfId = frame.selfId; this.roomName = frame.roomName; this.members = frame.members; this.worldSpec = frame.world; this.areas = undefined; this.rtts = []; // the server sends its areas next
                     const reconnected = this.attempt > 0;
                     this.phase = 'joined'; this.error = ''; this.attempt = 0; this.retryAt = undefined;
                     const mine = frame.members.find(m => m.id === frame.selfId);
@@ -630,7 +638,7 @@ export class RemoteRoomClient {
             if (frame.t !== 'world') return; // a world reply also updates local state below
         }
         switch (frame.t) {
-            case 'areas': this.areas = { at: frame.at, areas: frame.areas }; break;
+            case 'areas': this.areas = frame.areas.length ? { at: frame.at, areas: frame.areas } : undefined; break;
             case 'pong': { const rtt = this.now() - frame.at; if (frame.at > 0 && rtt >= 0 && rtt < 60_000) { this.rtts.push(rtt); if (this.rtts.length > LINK_SAMPLES) this.rtts.shift(); } break; }
             case 'presence': {
                 this.members = frame.members;
