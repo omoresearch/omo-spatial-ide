@@ -643,3 +643,5 @@ export function lookScreenOff(): THREE.Material { return look('screen.off'); }
 export function beaconMaterial(): THREE.Material {
     return new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false, toneMapped: false });
 }
+/** look7: deeper than the sign's amber, so it reads on a pale floor and in the haze. */
+export const BEACON_INK = '#ff8a00';

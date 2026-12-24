@@ -866,7 +866,7 @@ export class RuntimeConsoleController {
             const option = this.launchers.find(o => o.kind === tab.kind)!;
             if (!option.available) { this.set({ error: `${option.label} is not available: ${option.reason}${option.installHint ? ` Install: ${option.installHint}` : ''}` }); return; }
         }
-        this.set({ error: '', notice: '', pending: { type: 'revive', tabId, confirmLabel: `Revive ${tab.name}`,
+        this.set({ error: '', notice: '', pending: { type: 'revive', tabId, confirmLabel: `Resume ${tab.name}`,
             message: `Start “${tab.name}” (${AGENT_LABELS[tab.kind]}) again?${tab.kind === 'claude' ? ' It opens this tab’s conversation with its history.' : tab.kind === 'hermes' ? ' It resumes this tab’s own Hermes conversation.' : ''} Commands that were running are not re-run.` } });
     }
     cancelPending(): void { this.set({ pending: undefined }); }
@@ -897,7 +897,7 @@ export class RuntimeConsoleController {
                 rememberLastTabKind(kind);
             } else if (action.type === 'revive') {
                 next = await this.service.reviveTab({ workspaceId: workspace.id, tabId: action.tabId!, confirmedStart: true });
-                activate = action.tabId; notice = 'Tab revived.';
+                activate = action.tabId; notice = 'Started again.';
             } else if (action.type === 'recipe') {
                 const recipe = action.recipe!;
                 if (recipe.profile && this.current.host?.profiles.includes(recipe.profile)) {
@@ -924,7 +924,7 @@ export class RuntimeConsoleController {
             }
         } catch (error) {
             if (epoch !== this.epoch) return;
-            this.set({ acting: false, notice: '', error: `${action.type === 'new' ? 'Could not start the tab' : action.type === 'revive' ? 'Could not revive the tab' : action.type === 'recipe' ? 'Could not apply the station recipe' : 'Could not close the tab'}: ${message(error)}` });
+            this.set({ acting: false, notice: '', error: `${action.type === 'new' ? 'Could not start the tab' : action.type === 'revive' ? 'Could not start the tab again' : action.type === 'recipe' ? 'Could not apply the station recipe' : 'Could not close the tab'}: ${message(error)}` });
         }
     }
 
@@ -1020,7 +1020,7 @@ export class RuntimeConsoleController {
         const tab = this.current.workspace?.tabs.find(t => t.id === tabId);
         if (!tab || this.current.acting) return;
         if (tab.kind === 'shell') { this.set({ pending: undefined, notice: '', error: 'A shell tab has no agent to resume.' }); return; }
-        if (tab.state !== 'running' && tab.state !== 'sleeping') { this.set({ pending: undefined, notice: '', error: `${tab.name} is not running. Revive it first.` }); return; }
+        if (tab.state !== 'running' && tab.state !== 'sleeping') { this.set({ pending: undefined, notice: '', error: `${tab.name} is not running. Press Resume first.` }); return; }
         if (tab.busy) { this.set({ pending: undefined, notice: '', error: `${tab.name} is Process active right now. Finish or interrupt it first.` }); return; }
         const option = this.launchers.find(o => o.kind === tab.kind)!;
         if (!option.available) { this.set({ pending: undefined, error: `${option.label} is not available: ${option.reason}` }); return; }

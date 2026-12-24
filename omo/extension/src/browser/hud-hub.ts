@@ -15,6 +15,8 @@ import { DESKS, DESK_NAME, slug } from './chat-mentions'; // w2:runtime: DESKS
 
 /** What the widget lends the HUD. Getters only; the HUD owns no terminals, rooms or microphones. */
 export interface HudHost {
+    /** look7: a room message, for the code view where the world's toasts are hidden. */
+    chatNotice?(text: string): void;
     presenceService: Pick<OmoPresenceService, 'say' | 'takeChat' | 'setColour'>;
     presence(): PresenceState;
     scene(): RoomScene | undefined;
@@ -72,7 +74,7 @@ export class HudHub {
         this.peers = new HudPeers(() => host.scene(), () => host.layout());
         this.chat = new ChatController({
             service: host.presenceService, room: () => this.room(), desk: desk => host.desk(desk),
-            toast: (kind, text, colour) => this.toast(kind, text, colour), emote: (id, emote) => this.emote(id, emote),
+            toast: (kind, text, colour) => { this.toast(kind, text, colour); this.host.chatNotice?.(text); /* look7: the code view has no toasts */ }, emote: (id, emote) => this.emote(id, emote),
             command: (name, arg) => this.command(name, arg), onChange: () => this.changed()
         });
         this.notices = new NotificationsHub({

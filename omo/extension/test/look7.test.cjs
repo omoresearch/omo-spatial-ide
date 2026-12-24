@@ -111,3 +111,8 @@ test('shared desk: a hidden value is marked once, however often the line is clea
     const once = redactDeskLine('API_TOKEN=abc123secret'); assert.equal(once, `API_TOKEN=${DESK_HIDDEN}`); assert.equal(redactDeskLine(once), once);
     assert.doesNotMatch(redactDeskLine('password: hunter2hunter2'), /hunter2/);
 });
+test('shared desk: the password in a database address is hidden, the rest stays readable', () => {
+    const { redactDeskLine } = lib('common/desk-watch.js');
+    for (const l of ['postgres://app:s3cretpw@db.local:5432/shop', 'DB is mysql://root:hunter2@localhost/x']) { const out = redactDeskLine(l); assert.doesNotMatch(out, /s3cretpw|hunter2/); assert.match(out, /db\.local|localhost/); }
+    assert.equal(redactDeskLine('open http://localhost:3290/path'), 'open http://localhost:3290/path');
+});

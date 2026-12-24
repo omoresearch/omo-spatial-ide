@@ -528,7 +528,7 @@ export class RemoteRoomClient {
                 this.pending.clear();
                 if (epoch !== this.epoch) return done(new Error('Cancelled.'));
                 const final = ROOM_CLOSE_FINAL.includes(event.code);
-                const why = event.reason || (event.code === ROOM_CLOSE.replaced ? 'This room was opened somewhere else with the same membership.' : event.code === ROOM_CLOSE.removed ? 'The room owner removed you or closed the room.' : `Connection closed (${event.code}).`);
+                const why = (/^Name already used/.test(event.reason) ? 'Somebody in this room already has that name (it can be you, from an earlier visit). Change “Your name” and join again.' : event.reason) || /* look7 */ (event.code === ROOM_CLOSE.replaced ? 'This room was opened somewhere else with the same membership.' : event.code === ROOM_CLOSE.removed ? 'The room owner removed you or closed the room.' : 'The room server does not answer. Check the address and that the server is running.');
                 if (!settled && this.phase === 'connecting') { if (final) this.phase = 'failed'; done(new Error(this.error || why)); return; }
                 if (final || this.phase === 'failed') { this.phase = 'failed'; this.error = this.error || why; done(new Error(this.error)); return; }
                 // Transient: keep the last snapshot visible and retry with backoff.

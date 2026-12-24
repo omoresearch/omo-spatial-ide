@@ -38,6 +38,7 @@
     color: #0b0f14; font: 600 var(--omo-w-fs-1, 12px)/1 var(--omo-font); box-shadow: 0 0 0 2px var(--omo-w-surface, #11161d); }
 .omo-topbar-avatar:first-child { margin-left: 0; }
 .omo-topbar-more, .omo-topbar-people-label { font-size: var(--omo-w-fs-1, 12px); color: var(--omo-w-text-3, var(--omo-text-3)); }
+.omo-topbar-people-label.is-warn { color: var(--omo-warn, #e8b45a); font-weight: 600; white-space: nowrap; } /* look7 */
 .omo-topbar-views { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--omo-w-r, 10px); background: var(--omo-w-well, rgba(0, 0, 0, .28)); }
 .omo-topbar-views button { height: 32px; padding: 0 16px; }
 .omo-topbar-views button[aria-selected="true"] { background: var(--omo-w-raised, rgba(255, 255, 255, .1)); color: var(--omo-w-text, var(--omo-text)); }

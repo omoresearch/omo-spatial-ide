@@ -37,7 +37,7 @@ export function HudOverlay(props: { hub: HudHub; view: HudView; chat: ChatState;
     React.useEffect(() => {
         if (!open) return undefined;
         const key = (e: KeyboardEvent): void => { if (e.key === 'Escape' && !document.body.classList.contains('omo-seated')) { e.preventDefault(); e.stopImmediatePropagation(); setOpen(false); } };
-        const down = (e: PointerEvent): void => { const t = e.target as Element | null; if (!t?.closest?.('.omo-hud-notices')) setOpen(false); };
+        const down = (e: PointerEvent): void => { const t = e.target as Element | null; if (!t?.closest?.('.omo-hud-notices, [data-testid="topbar-bell"]')) setOpen(false); /* look7: the bell itself toggles; closing here made its click open the list again */ };
         window.addEventListener('keydown', key, true); window.addEventListener('pointerdown', down, true);
         return () => { window.removeEventListener('keydown', key, true); window.removeEventListener('pointerdown', down, true); };
     }, [open]);

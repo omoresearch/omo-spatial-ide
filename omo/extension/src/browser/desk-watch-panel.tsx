@@ -58,6 +58,7 @@ export function DeskWatchWindow(props: { controller: DeskWatchController }): Rea
         <header><strong>{w.memberName} · {w.desk}</strong><span className="omo-deskwatch-ro">Read-only</span>
             <button type="button" aria-label="Stop watching" data-testid="desk-watch-close" onClick={() => void controller.unwatch(w.member, w.desk)}>×</button></header>
         {w.ended ? <p role="status" data-testid="desk-watch-ended">{w.memberName} {ENDED[w.ended] ?? 'stopped sharing'}. Nothing more is shown.</p>
+            : !w.lines.some(l => l.trim()) ? <p role="status" data-testid="desk-watch-empty">Nothing to see yet. {w.memberName} has to open this desk first.</p>
             : <pre data-testid="desk-watch-screen" style={{ ['--cols' as string]: String(w.cols) }}>{w.lines.join('\n')}</pre>}
     </section>;
 }
