@@ -138,11 +138,15 @@ export class RemoteRoomClient {
         return this.start({ server: invite.server, socketUrl: invite.socketUrl, roomId: invite.roomId, join: clean, auth, memberId: saved?.memberId });
     }
 
+    private usedCodes = new Map<string, string>(); // look7: server|code -> room, this session only
     /** promise:share — a short room code. The room is learnt from `welcome`; the member token is stored like an invite join. */
     async joinCode(serverUrl: string, rawCode: string, join: RemoteJoinRequest): Promise<RemoteRoomStatus> {
         if (!(serverUrl ?? '').trim()) throw new Error('Type the room server address too, like https://rooms.example.com.');
         const server = roomServerOrigin(serverUrl);
         const code = normaliseRoomCode(rawCode);
+        // look7: a join refused for a name clash had already used the code up. The membership it gave is saved: use that.
+        const known = this.usedCodes.get(`${server}|${code}`), saved = known ? await this.options.store.token(server, known, this.claimId) : undefined;
+        if (known && saved) return this.start({ server, socketUrl: roomSocketUrl(server), roomId: known, join: this.cleanJoin(join), auth: { kind: 'member', roomId: known, token: saved.token }, memberId: saved.memberId });
         return this.start({ server, socketUrl: roomSocketUrl(server), roomId: '', join: this.cleanJoin(join), auth: { kind: 'code', code } });
     }
 
@@ -480,7 +484,7 @@ export class RemoteRoomClient {
                 try { frame = parseServerFrame(event.data); } catch (error) { this.log(`remote room: dropped bad frame: ${String(error)}`); return; }
                 if (!frame) return;
                 if (frame.t === 'welcome') {
-                    if (target.auth.kind === 'code') target.roomId = frame.roomId; // promise:share: the code named the room
+                    if (target.auth.kind === 'code') { target.roomId = frame.roomId; this.usedCodes.set(`${target.server}|${target.auth.code}`, frame.roomId); } // promise:share: the code named the room
                     if (!this.options.store.claim(target.server, target.roomId, frame.memberId, this.claimId)) {
                         // Another tab of this IDE is already this member; joining would kick it out.
                         this.phase = 'failed'; this.error = 'Another tab of this IDE is already in this room as you. Use a new invite link for a second person.';
@@ -628,7 +632,12 @@ export class RemoteRoomClient {
                 const mine = this.mine.get(frame.desk); if (!mine) break;
                 const before = new Set(mine.watchers.map(w => w.id));
                 mine.watchers = frame.watchers;
-                if (frame.watchers.some(w => !before.has(w.id))) mine.differ.reset(); // a new watcher needs the full screen
+                if (frame.watchers.some(w => !before.has(w.id))) {
+                    mine.differ.reset(); // a new watcher needs the full screen
+                    // look7: an idle desk sends nothing by itself, so a quick stop-and-watch stayed blank
+                    const last = mine.last, sent = mine.sentFrames;
+                    if (last) this.schedule(() => { if (this.mine.get(frame.desk) === mine && mine.sentFrames === sent) this.pushDeskScreen(frame.desk, last); }, 400);
+                }
                 this.bumpDesks(); break;
             }
             case 'desk-frame': {

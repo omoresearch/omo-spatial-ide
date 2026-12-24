@@ -91,7 +91,10 @@ export class HomeController {
         const last = local()?.getItem(LAST_PROJECT_KEY) ?? undefined;
         const decision = decideHome({ enabled: true, isHome: this.info.isHome, hasRoom: this.host.hasRoom(), lastProject: last, currentProject: project?.path.fsPath(),
             skipReopen: session()?.getItem(SKIP_REOPEN_KEY) === '1' });
-        if (decision === 'reopen' && last && await this.exists(last)) { this.open(last); return; }
+        if (decision === 'reopen' && last && await this.exists(last)) {
+            const why = await this.openNow(last); if (!why) return;
+            this.phase = 'home'; worldLoadGate.open('home'); this.host.update(); return; // look7: it could not open: show the home screen with the reason
+        }
         if (decision === 'reopen' || decision === 'home') { if (decision === 'reopen' && last) this.error = `Your last project, “${last.split('/').pop() || last}”, is not there any more. It was moved, renamed or deleted.`; /* look7 */ this.phase = 'home'; worldLoadGate.open('home'); this.host.update(); return; }
         if (decision === 'legacy') { this.phase = 'legacy'; worldLoadGate.open('legacy'); this.host.update(); return; }
         this.phase = 'seat';

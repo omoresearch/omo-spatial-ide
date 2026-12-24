@@ -11,13 +11,21 @@ import { planWithRules } from './world-admin-rules';
 export type Casual = { rewrite: string } | { answer: string };
 const CAN = 'I can add, move, rename or remove desks, rooms, screens, sofas, plants and lamps, and tidy the room. For example: “add 2 desks”, “add a meeting room”, “move desk two left”, “arrange it based on the code base”, “undo”.';
 
-/** The request without greetings and politeness, in lower case. */
-function politeless(text: string): string {
-    return text.trim().replace(/\s+/g, ' ').toLowerCase().replace(/[’']/g, '').replace(/[.!?]+$/, '')
-        .replace(/^(?:(?:pls|please|plz|ok|okay|hey|omo|now|can (?:u|you|we)|could (?:u|you|we)|i want (?:u|you) to)[, ]+)+/, '').replace(/[, ]+(?:pls|please|plz|thanks|thx)$/, '').trim();
+/** The request without greetings and politeness, as it was typed. */
+function bare(text: string): string {
+    return text.trim().replace(/\s+/g, ' ').replace(/[.!?]+$/, '')
+        .replace(/^(?:(?:pls|please|plz|ok|okay|hey|omo|now|can (?:u|you|we)|could (?:u|you|we)|i want (?:u|you) to)[, ]+)+/i, '').replace(/[, ]+(?:pls|please|plz|thanks|thx)$/i, '').trim();
 }
+function politeless(text: string): string { return bare(text).toLowerCase().replace(/[’']/g, ''); }
+const THING = '(?:desks?|station|terminal|rooms?|wing|lounge|office|lab|lamp|light|plant|sofa|couch|rug|screen|wall|mirror|shelf|bookshelf|whiteboard|window|table|chair)\\b';
 /** “rename this to X”, “call it X”: the place you are in. “rename this desk to X” is about the desk. */
-const RENAME_HERE = /^(?:(?:re-?name|call|name) (?:this|it) (?:to|as) (.+)|(?:call|name) it (.+)|(?:call|name) this (?!.*\b(?:desk|station|terminal|room|wing|lounge|office|lab|lamp|light|plant|sofa|couch|rug|screen|wall|mirror|shelf|bookshelf|whiteboard|window)\b)(.+)|(?:re-?name|call|name) this (?:place|office|room|world|project)(?: (?:to|as))? (.+))$/;
+const RENAME_HERE = [
+    /^(?:re-?name|call|name) (?:this|it) (?:to|as) (.+)$/i, /^(?:re-?name|call|name) it (.+)$/i,
+    /^(?:re-?name|call|name) this (?:place|office|room|world|project) (?:to|as) (.+)$/i,
+    new RegExp(`^(?:re-?name|call|name) this (?:place|world|project) (?!${THING})(?!.*\\b(?:to|as)\\b)(.+)$`, 'i'),
+    new RegExp(`^(?:re-?name|call|name) this (?!${THING})(?!.*\\b${THING}\\s+\\S)(?!.*\\b(?:to|as)\\b)(.+)$`, 'i')
+];
+function newNameHere(text: string): string | undefined { const s = bare(text); for (const re of RENAME_HERE) { const m = re.exec(s); if (m) return m[1]; } return undefined; }
 export function casualRequest(world: WorldSpec, prompt: string): Casual | undefined {
     const text = String(prompt ?? '').trim().replace(/\s+/g, ' ');
     const s = politeless(text);
@@ -30,8 +38,8 @@ export function casualRequest(world: WorldSpec, prompt: string): Casual | undefi
     }
     const go = /^(?:take me|bring me|go|walk|get me|show me)(?: back)? to (?:the |my )?(.+)$/.exec(s);
     if (go) return { answer: `I change the room, I do not walk you. Press Ctrl+K and type “${go[1]}” to go there.` };
-    const m = RENAME_HERE.exec(s), named = m && (m[1] ?? m[2] ?? m[3] ?? m[4]);
-    if (named) return { rewrite: `rename the world to ${text.replace(/[.!?]+$/, '').replace(/[, ]+(?:pls|please|plz|thanks|thx)$/i, '').slice(-named.length)}` };
+    const named = newNameHere(text);
+    if (named) return { rewrite: `rename the world to ${named}` };
     const size = /^(?:make|get) (?:it|this|this place|everything|the place|the office)(?: a (?:bit|little|lot))?(?: much| way)? (bigger|larger|smaller)$/.exec(s);
     if (size) return { rewrite: `make the room ${size[1]}` };
     if (/^(?:put|move|bring) (?:the )?.+ (?:near|by|next to|at|to) (?:the |a )?windows?$/.test(s)) return { rewrite: s.replace(/ (?:near|by|next to|at|to) (?:the |a )?windows?$/, ' to the back wall') };
@@ -52,7 +60,7 @@ type RulePlan = ReturnType<typeof planWithRules>;
 /** The built-in answer to one line: the planner first, the casual rules only for a line it did not understand (review M3). */
 export function planRequest(world: WorldSpec, prompt: string, options: Parameters<typeof planWithRules>[2] = {}): RulePlan {
     // Two whole lines the planner reads as something else: “it” and “this” mean the place you are in.
-    const short = politeless(prompt), whole = RENAME_HERE.test(short) || /^(?:make|get) (?:it|this|this place|everything)(?: a (?:bit|little|lot))?(?: much| way)? (?:bigger|larger|smaller)$/.test(short);
+    const short = politeless(prompt), whole = !!newNameHere(prompt) || /^(?:make|get) (?:it|this|this place|everything)(?: a (?:bit|little|lot))?(?: much| way)? (?:bigger|larger|smaller)$/.test(short);
     if (whole) { const c = casualRequest(world, prompt); if (c && 'rewrite' in c) return planWithRules(world, c.rewrite, options); }
     const plan = planWithRules(world, prompt, options), said = `${plan.explanation} ${plan.notes.join(' ')}`;
     const nearWindow = /could not find|Where should/i.test(said) && /\bwindows?\b/i.test(prompt);

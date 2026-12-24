@@ -198,3 +198,30 @@ test('Ctrl/Cmd+K: a second close never takes the keys from the editor, and it op
     assert.match(src, /private closePalette = \(\): void => \{ if \(!this\.paletteOpen\) return;/);
     assert.match(src, /inMonacoEditor\(event\.target\) \|\| \(this\.seat\.seated && event\.target === document\.body\)/);
 });
+test('round 3 K69: a key cut by the edge of the screen never reaches a watcher, at any column', () => {
+    const { DeskFrameDiffer } = lib('common/desk-watch.js'), key = 'sk-0abcdefFAKE1234567890mlkSECONDfake0987654321';
+    for (const cols of [40, 80, 132]) for (let pad = 0; pad < cols; pad++) {
+        const line = ' '.repeat(pad) + 'export OPENAI_API_KEY=' + key, lines = []; for (let i = 0; i < line.length; i += cols) lines.push(line.slice(i, i + cols)); while (lines.length < 22) lines.push('');
+        const out = new DeskFrameDiffer('d').next({ lines, cols, rows: 22 }).flatMap(f => f.lines.map(l => l[1])).join('\n');
+        for (let i = 0; i + 8 <= key.length; i++) assert.ok(!out.includes(key.slice(i, i + 8)), `${cols} cols, pad ${pad}`);
+    }
+    const plain = ['harry@pc:~/project$ npm test', '> 12 passing', '']; assert.deepEqual(new DeskFrameDiffer('d').next({ lines: plain, cols: 80, rows: 3 })[0].lines.map(l => l[1]), plain);
+});
+test('round 3 K65/K75: "here" and "this place" mean the room you stand in; a floor goes with its things', () => {
+    let w = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'make a meeting room').ops).world; const floor = w.entities.find(e => e.kind === 'room' && e.floor), at = { x: floor.transform.x, z: floor.transform.z };
+    const on = e => Math.abs(e.transform.x - at.x) <= floor.width / 2, C = lib('common/casual-admin.js'), here = (q, p) => C.planRequest(w, q, p ? { at: p } : {});
+    const add = here('add a plant here', at).ops.find(o => o.op === 'add'); assert.ok(add && on(add.entity), 'the plant is in the meeting room');
+    const ids = new Set(w.entities.filter(e => e.kind === 'station' && on(e)).map(e => e.id)); assert.ok(ids.size);
+    for (const o of here('clean this place up', { x: 0, z: 0 }).ops) assert.ok(!ids.has(o.id), 'HQ tidy leaves the other floor alone');
+    const tidy = applyWorldOps(w, here('clean this place up', at).ops); assert.ok(tidy.ok); for (const id of ids) assert.ok(on(tidy.world.entities.find(e => e.id === id)));
+    const gone = applyWorldOps(w, here('remove the meeting room').ops); assert.ok(gone.ok); assert.ok(!gone.world.entities.some(e => e.id === floor.id || ids.has(e.id)));
+});
+test('review 3: group turns, odd desk names, accents and world names', () => {
+    let w = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'add 2 lamps').ops).world; const kind = o => w.entities.find(e => e.id === o.id)?.kind;
+    assert.ok(planWithRules(w, 'turn both lamps to face the door').ops.every(o => kind(o) !== 'station'));
+    const id = w.entities.find(e => e.kind === 'station').id, name = n => applyWorldOps(w, [{ op: 'rename', id, label: n }, { op: 'update-station', id, station: { name: n } }]).world;
+    assert.doesNotMatch(planWithRules(name('All hands'), 'turn all the desks to face the left wall').explanation, /call stack/);
+    assert.deepEqual(planWithRules(name('\u0926\u093f\u0928'), 'remove \u0926\u093e\u0928').ops, []); assert.equal(planWithRules(name('2024'), 'remove 2024').ops.length, 1);
+    const names = q => plan(w, q).ops.filter(o => o.op === 'name').map(o => o.name);
+    assert.deepEqual(names('rename this office desk to Backend'), []); assert.deepEqual(names('rename it Backend'), ['Backend']); assert.deepEqual(names("rename this to Kaviru's room"), ["Kaviru's room"]);
+});

@@ -41,6 +41,8 @@ export interface RulePlanOptions {
     source?: WorldProposal['source'];
     /** promise-agent fix 2: a chosen wall spot for a new web wall (used when it fits, else the free-spot search). */
     wallSpot?: { x: number; z: number; rotation: number; elevation: number };
+    /** look7: where the person stands. */
+    at?: { x: number; z: number };
 }
 
 export const ADMIN_EXAMPLES: readonly string[] = [
@@ -351,6 +353,8 @@ class Planner {
     slots: Transform[] = [];
     /** promise-agent fix 2: the wall spot Omo chose for a page (one web wall uses it). */
     wallSpot: RulePlanOptions['wallSpot'];
+    /** look7: the separate floor the person stands on, if any. */
+    hereFloor: string | undefined;
     private quotes: string[] = [];
 
     constructor(readonly world: WorldSpec) { this.draft = world; }
@@ -416,7 +420,7 @@ class Planner {
         } else if (e.kind === 'decor') {
             out.push([e.decor, 1]);
         } else if (e.kind === 'room') { // w3:admin
-            const stem = (e.label ?? e.id).toLowerCase().replace(/[^a-z0-9 -]+/g, ' ').replace(/\s+(rooms?|wings?|lounges?|offices?|labs?)$/, '').trim();
+            const stem = (e.label ?? e.id).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N} -]+/gu, ' ').replace(/\s+(rooms?|wings?|lounges?|offices?|labs?)$/, '').trim();
             if (stem) for (const noun of ['room', 'wing', 'area', 'lounge', 'office', 'lab']) out.push([`${stem} ${noun}`, 4]);
             if (stem) out.push([stem, 2]);
             out.push(['room', 1], ['wing', 1]);
@@ -431,7 +435,7 @@ class Planner {
 
     /** Best matches for a reference text. Returns [] if nothing matches; several when ambiguous. */
     lookup(refText: string, filter?: (e: WorldEntity) => boolean): WorldEntity[] {
-        const text = ` ${this.restore(refText).toLowerCase().replace(/[^\p{L}\p{N} -]+/gu, ' ').replace(/\s+/g, ' ')} `;
+        const text = ` ${this.restore(refText).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N} -]+/gu, ' ').replace(/\s+/g, ' ')} `;
         if (/\b(it|that|this one|them|those|these|that one)\b/.test(text) && this.lastRefs.length) {
             const refs = this.lastRefs.map(id => this.draft.entities.find(e => e.id === id)).filter((e): e is WorldEntity => !!e && (!filter || filter(e)));
             if (refs.length) return refs;
@@ -441,8 +445,8 @@ class Planner {
             if (filter && !filter(e)) continue;
             let score = 0;
             for (const [raw, weight] of this.aliases(e)) {
-                const alias = raw.toLowerCase().replace(/[^\p{L}\p{N} -]+/gu, ' ').replace(/\s+/g, ' ').trim(); // look7: “Code · Claude” was not found by its own name
-                if (!alias || /^\d+$/.test(alias)) continue;
+                const alias = raw.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N} -]+/gu, ' ').replace(/\s+/g, ' ').trim(); // look7: “Code · Claude” was not found by its own name
+                if (!alias || /^\d+$/.test(alias) && stripVerb(text).trim() !== alias) continue;
                 if (text.includes(` ${alias} `) || text.includes(` ${alias}s `)) score = Math.max(score, weight * 100 + alias.length);
             }
             if (score > best) { best = score; found = [e]; } else if (score === best && score > 0) found.push(e);
@@ -523,6 +527,7 @@ class Planner {
     defaultRoom(e: WorldEntity, near?: { x: number; z: number }): string | undefined {
         const list = rooms(this.draft);
         if (!list.length) return undefined;
+        if (!near && !this.lastRefs.length && this.hereFloor && list.some(r => r.id === this.hereFloor)) return this.hereFloor; // look7: “add a desk here” went to HQ
         if (!near && list.every(r => r.floor) && !this.lastRefs.some(id => list.some(r => r.id === id))) return undefined; // look7: floors only: an unnamed thing goes in the room you are in, not on another floor
         if (near) return this.roomAt(near)?.id;
         const recent = this.lastRefs.map(id => this.draft.entities.find(x => x.id === id)).find((x): x is RoomEntity => x?.kind === 'room');
@@ -810,7 +815,18 @@ class Planner {
         const wall = decor === 'window' || decor === 'whiteboard' || decor === 'bookshelf';
         const corner = /\bcorners?\b/.test(lower);
         const W = this.draft.shell.width / 2, D = this.draft.shell.depth / 2;
-        const near = this.nearRef(lower) ?? (corner || decor === 'plant' || decor === 'lamp' || decor === 'crystal'
+        const named = this.nearRef(lower);
+        // look7: "put a plant here", said on a separate floor, went to a corner of HQ
+        const here = !named && !this.targetRoom && !this.lastRefs.some(id => this.draft.entities.some(x => x.id === id && x.kind === 'room')) && this.hereFloor
+            ? this.draft.entities.find((x): x is RoomEntity => x.id === this.hereFloor && x.kind === 'room') : undefined;
+        if (here) {
+            const c = CORNERS(here.width / 2, here.depth / 2)[this.draft.entities.filter(e => e.kind === 'decor').length % 4], cx = here.transform.x, cz = here.transform.z;
+            const spot = corner || decor === 'plant' || decor === 'lamp' || decor === 'crystal' ? { x: cx + c.x, z: cz + c.z } : decor === 'rug' ? { x: cx, z: cz + 0.5 } : undefined;
+            const t = this.place(entity, wall ? 'wall' : 'floor', spot, here.id); if (!t) return undefined;
+            entity.transform = t;
+            return this.push({ op: 'add', entity }) ? entity.id : undefined;
+        }
+        const near = named ?? (corner || decor === 'plant' || decor === 'lamp' || decor === 'crystal'
             ? CORNERS(W, D)[this.draft.entities.filter(e => e.kind === 'decor').length % 4]
             : decor === 'rug' ? { x: 0, z: 0.5 } : decor === 'sofa' ? { x: 0, z: D - 2.2 } : undefined);
         const t = this.place(entity, wall ? 'wall' : 'floor', near); if (!t) return undefined;
@@ -847,7 +863,7 @@ class Planner {
         if (shell.width > ROOM_MAX || shell.depth > ROOM_MAX) return this.push({ op: 'shell', shell: { open: true } });
         const before = this.ops.length;
         const main: RoomEntity = { id: this.uniqueId('main-room'), kind: 'room', label: 'Main room', transform: { x: 0, z: 0, rotation: 0 }, width: shell.width, depth: shell.depth, doors: ['front'] };
-        if (this.push({ op: 'shell', shell: { open: true } }, ' — the old walls become the “Main room”') && this.push({ op: 'add', entity: main }, ' — the room you had, unchanged')) return true;
+        if (this.push({ op: 'shell', shell: { open: true } }, ' — the old walls become the “Main room”') && this.push({ op: 'add', entity: main }, ' — the place you had, as a plain room')) return true;
         this.rollback(before);
         return false;
     }
@@ -1082,10 +1098,18 @@ class Planner {
         if (all && decor) targets = this.draft.entities.filter(e => e.kind === 'decor' && e.decor === decor[0]);
         else if (all && /\b(decor|decorations?|furniture)\b/.test(lower)) targets = this.draft.entities.filter(e => e.kind === 'decor');
         else if (all) targets = this.lookup(lower);
-        else { const one = this.one(stripVerb(lower), 'thing'); targets = one ? [one] : []; }
+        else {
+            const inside = /^(.*?)\s(?:in|inside|from|on)\s+((?:the|my|this)\s+.+)$/.exec(stripVerb(lower).trim()), room = inside && this.roomRefIn(` in ${inside[2]} `);
+            const one = room ? this.one(inside![1], 'thing', e => e.kind !== 'room' && this.roomAt(e.transform)?.id === room.id) : this.one(stripVerb(lower), 'thing'); targets = one ? [one] : []; // look7: it tried to remove the room
+        }
         if (!targets.length) { if (all) this.notes.push('Nothing matched to remove.'); return; }
         for (const e of targets) {
             if (!this.draft.entities.some(x => x.id === e.id) || this.locked(e)) continue;
+            if (e.kind === 'room' && e.floor) { // look7: a floor stands alone, so its things go with it (the plan lists each one)
+                const things = this.draft.entities.filter(x => x.kind !== 'room' && this.roomAt(x.transform)?.id === e.id), stuck = things.find(x => x.kind === 'station' && x.station.locked);
+                if (stuck) { this.locked(stuck); continue; }
+                for (const x of things) this.push({ op: 'remove', id: x.id }, ` — it is in “${entityName(e)}”`);
+            }
             this.push({ op: 'remove', id: e.id });
         }
         this.lastRefs = [];
@@ -1150,11 +1174,20 @@ class Planner {
 
     /** Turn a thing towards another thing, or towards the nearest outer wall for “the window”. A person at a desk looks at -z of the desk. */
     face(what: string, where: string): void {
-        if (/\b(?:all|both|every|each)\b|\bdesks\b/.test(what)) { for (const d of stations(this.draft)) if (!floorAt(this.draft, d.transform)) this.face(d.id, where); return; }
-        const target = this.one(what, 'thing'); if (!target || this.locked(target)) return;
+        if (/\b(?:all|both|every|each)\b|\bdesks\b/.test(what)) {
+            const decor = DECOR_WORDS.find(([, re]) => re.test(what)), named = this.lookup(what, e => e.kind === 'room'), room = this.lastScore >= 200 && named.length === 1 ? named[0] : undefined;
+            const list = this.draft.entities.filter(e => decor ? e.kind === 'decor' && e.decor === decor[0] : e.kind === 'station').filter(e => room ? this.roomAt(e.transform)?.id === room.id : !floorAt(this.draft, e.transform));
+            if (!list.length) this.notes.push('Nothing matched to turn.');
+            for (const e of list) this.turnTo(e, where); return;
+        }
+        const target = this.one(what, 'thing'); if (target) this.turnTo(target, where);
+    }
+    /** Takes the thing itself: a desk called “All hands” or “Each” made a text lookup call itself without end. */
+    turnTo(target: WorldEntity, where: string): void {
+        if (this.locked(target)) return;
         const t = target.transform; let dx = 0, dz = 0;
         if (/\b(left|right) wall\b/.test(where)) dx = /left/.test(where) ? -1 : 1;
-        else if (/\b(door|entrance|front(?: wall)?)\b/.test(where)) dz = 1;
+        else if (/^(?:front(?: wall| side)?|(?:front )?door|entrance)$/.test(where.trim())) dz = 1;
         else if (/\b(window|windows|glass|view|outside|city|back wall)\b/.test(where)) dz = -1; // the glass side is the back (-z) in every built room
         else { const to = this.one(where, 'thing'); if (!to) return; dx = to.transform.x - t.x; dz = to.transform.z - t.z; }
         const seat = target.kind === 'station', q = Math.round((seat ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz)) / (Math.PI / 2)); let rotation = q * Math.PI / 2; if (rotation > Math.PI - 1e-9) rotation -= 2 * Math.PI;
@@ -1290,14 +1323,27 @@ class Planner {
         this.push({ op: 'shell', shell: { width, depth } });
     }
 
+    /** look7: rows inside one separate floor. It never grows and nothing leaves it. */
+    arrangeFloor(room: RoomEntity, desks: WorldEntity[]): void {
+        const r = roomRect(room), w = r.maxX - r.minX, d = r.maxZ - r.minZ, cols = Math.max(1, Math.min(desks.length, Math.floor((w - 2) / 3.2))), rows = Math.ceil(desks.length / cols);
+        if (rows * 2.9 > d - 2) { this.notes.push(`“${entityName(room)}” is too small to put ${desks.length} desks in rows.`); return; }
+        desks.forEach((e, i) => {
+            const c = i % cols, row = Math.floor(i / cols), n = row === rows - 1 ? desks.length - row * cols : cols;
+            this.push({ op: 'move', id: e.id, transform: { x: round(room.transform.x + (c - (n - 1) / 2) * 3.2), z: round(room.transform.z + (row - (rows - 1) / 2) * 2.9), rotation: 0 } });
+        });
+        this.lastRefs = desks.map(e => e.id);
+    }
     arrange(lower: string): void {
         const shape: 'row' | 'grid' | 'u' | undefined = /\bu[- ]?shape(?:d)?\b|\bhorseshoe\b|\bu\b/.test(lower) ? 'u' : /\bgrid\b/.test(lower) ? 'grid' : /\b(row|line)\b/.test(lower) ? 'row' : undefined;
         if (!shape) { this.notes.push('I can arrange desks in a row, a grid or a U-shape.'); return; }
         const named = this.lookup(lower.replace(/\b(arrange|rearrange|line up|lay out|layout|organi[sz]e|put|place|move|in|into|as|a|the|row|line|grid|u-shape|u shape|ushape|horseshoe)\b/g, ' '), e => e.kind === 'station');
         const all = stations(this.draft);
         const pick = /\b(all|desks|stations|everything|workstations)\b/.test(lower) || named.length < 2 ? all : named;
-        const free = pick.filter(e => !this.locked(e));
-        if (free.length < 1) return;
+        const here = this.hereFloor ? this.draft.entities.find((x): x is RoomEntity => x.id === this.hereFloor && x.kind === 'room') : undefined;
+        const near = pick === all ? pick.filter(e => here ? floorAt(this.draft, e.transform)?.id === here.id : !floorAt(this.draft, e.transform)) : pick; // look7: “clean this place up” took the desks of every other floor
+        const free = near.filter(e => !this.locked(e));
+        if (free.length < 1) { this.notes.push('There are no desks to arrange in this place.'); return; }
+        if (here && pick === all) { this.arrangeFloor(here, free); return; }
         const n = free.length, SX = 4.2, SZ = 2.9;
         const D = this.draft.shell.depth / 2;
         const slots: Transform[] = [];
@@ -1564,6 +1610,7 @@ export function planWithRules(world: WorldSpec, prompt: string, options: RulePla
     const s = options.wallSpot;
     if (s && [s.x, s.z, s.rotation, s.elevation].every(Number.isFinite)) p.wallSpot = { x: s.x, z: s.z, rotation: s.rotation, elevation: s.elevation };
     p.keepKit = options.openGround !== true;
+    if (options.at && Number.isFinite(options.at.x) && Number.isFinite(options.at.z)) { const r = p.roomAt(options.at); p.hereFloor = r?.floor ? r.id : undefined; }
     p.run(String(prompt ?? '').slice(0, 2000));
     const final = p.ops.length ? applyWorldOps(world, p.ops) : undefined;
     if (final && !final.ok) {

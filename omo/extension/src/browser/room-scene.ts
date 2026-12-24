@@ -898,7 +898,7 @@ export class RoomScene {
     /** look7: stand in front of a desk that is on another floor than you. On the same floor nothing moves. */
     standNearDesk(id: string): void {
         const world = this.world, desk = world?.entities.find(e => e.id === id && e.kind === 'station'); if (!world || !desk || !this.walker) return;
-        const at = this.walker.pose, t = desk.transform; if (floorAt(world, at)?.id === floorAt(world, t)?.id) return;
+        const at = this.walker.pose, t = desk.transform; if (this.navigation === 'walk' && floorAt(world, at)?.id === floorAt(world, t)?.id) return; // from the overview: always go there, or the screen never opens
         if (this.navigation !== 'walk') { (this.host.ownerDocument.querySelector('[data-testid="walk-mode"]') as HTMLElement | null)?.click(); if ((this.navigation as string) !== 'walk') this.setNavigation('walk'); } // as goFloor
         this.standAt({ ...at, x: t.x + Math.sin(t.rotation) * 1.3, z: t.z + Math.cos(t.rotation) * 1.3, yaw: t.rotation, pitch: -0.1 }); this.floorChanged();
     }
@@ -1454,6 +1454,7 @@ export class RoomScene {
         for (const item of this.entities.values()) if (item.entity.kind === 'room' && setRoomCutaway(item.built.root, this.navigation !== 'walk')) changed = true;
         if (changed && this.renderer) this.renderer.shadowMap.needsUpdate = true;
     }
+    get mode(): 'walk' | 'overview' { return this.navigation; }
     setNavigation(mode: 'walk' | 'overview'): void {
         for (const item of this.entities.values()) { const b = item.built.root.getObjectByName('loop-beacon'); if (b) b.visible = mode === 'overview'; } // look7
         this.navigation = mode; this.camera.fov = mode === 'walk' ? (this.hallActive ? CALM_FOV : 65) : 38; this.camera.updateProjectionMatrix(); // look-dev: calmer FOV in the hall

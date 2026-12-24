@@ -1,3 +1,4 @@
+import { CLAUDE_PANEL_DESK } from './notifications-hub'; // look7
 import { inTypingBurst } from './key-burst'; // agent-devs fix 2
 import type { ChatEmote, OmoPresenceService, PresenceColour, RoomMember, RoomSnapshot } from '../common/presence-protocol';
 import type { RoomLayoutId } from '../common/player-state';
@@ -155,6 +156,7 @@ export class HudHub {
     }
     /** Jump to the desk a notice is about: stand at the desk, choose it, frame its screen. */
     jump(notice: AgentNotice): void {
+        if (notice.desk === CLAUDE_PANEL_DESK) { this.notices.markRead(notice.id); this.host.goToDesk(notice.desk); this.changed(); return; } // look7
         this.follow(undefined);
         this.peers.jumpToDesk(notice.desk);
         this.host.goToDesk(notice.desk);

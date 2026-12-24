@@ -49,6 +49,8 @@ export interface WorldAdminRequest {
     confirmedHermes?: boolean;
     /** promise-agent fix 2: where a new web wall (a page Omo made) hangs — a solid wall spot Omo chose. Used when it fits. */
     wallSpot?: { x: number; z: number; rotation: number; elevation: number };
+    /** look7: where the person stands, so “here” and “this place” mean that room. */
+    at?: { x: number; z: number };
     /** smart-arrange — the project folder URI this window has open (only a workspace the backend knows is read). */
     project?: string;
     /** smart-arrange — the user's chosen local agent ('none' = built-in layout only). */

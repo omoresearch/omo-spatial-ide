@@ -84,7 +84,8 @@ export class DeskWatchController {
             const word = deskWord(st);
             // State-only update: never a share-on, so a Stop in flight cannot be undone by the pump.
             if (word !== share.state && this.sentWord.get(share.desk) !== word) { this.sentWord.set(share.desk, word); void this.service.setDeskState(share.desk, word).catch(() => this.sentWord.delete(share.desk)); }
-            if (!share.watchers.length || st.phase !== 'live') continue;
+            if (!share.watchers.length) { this.sentSeq.delete(share.desk); continue; } // look7: the same person watching again needs the screen again
+            if (st.phase !== 'live') continue;
             const last = this.sentSeq.get(share.desk);
             const watchersKey = share.watchers.map(w => w.id).join(',');
             const mark = `${st.sequence}|${watchersKey}`; // a new watcher forces one push; the backend's differ then sends the full screen

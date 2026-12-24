@@ -34,6 +34,8 @@ export interface ShortcutsLaneProps {
     desk: (station: TerminalWorkstation) => Desk;
     /** Same path as clicking the desk's monitor: open or reattach its workspace. Never starts an agent. */
     reconnect: (station: TerminalWorkstation) => void;
+    /** look7: false in Code review and Tasks, where the tips card covered the file list. */
+    inWorld?: boolean;
 }
 
 /**
@@ -191,6 +193,6 @@ export function ShortcutsLane(props: ShortcutsLaneProps): React.ReactElement | n
         {rename && <RenameDialog box={rename} desk={props.desk(rename.station)} onChange={name => setRename({ ...rename, name })} onSave={() => void saveRename()} onCancel={cancelRename} />}
         {finding && <FindBox key={finding.id} station={finding.station} desk={props.desk(finding.station)} initial={finding.query} onClose={closeFind} />}
         {sheet && <ShortcutsSheet attached={!!controls?.attached} onClose={closeSheet} />}
-        {coach && !sheet && !controls?.attached && <CoachMark onDone={coachDone} refocus={refocus} />}
+        {coach && props.inWorld !== false && !sheet && !controls?.attached && <CoachMark onDone={coachDone} refocus={refocus} />}
     </div>, root);
 }

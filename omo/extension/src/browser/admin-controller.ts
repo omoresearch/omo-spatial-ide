@@ -131,6 +131,8 @@ export interface AdminControllerHost {
     pins?: () => readonly string[];
     /** smart-arrange — false for a guest in a shared room: only a builder or owner may arrange or apply. */
     canEdit?: () => boolean;
+    /** look7: where the person stands. */
+    at?: () => { x: number; z: number } | undefined;
 }
 
 const MAX_ENTRIES = 30;
@@ -275,7 +277,7 @@ export class AdminController {
             const smartExtra: Partial<WorldAdminRequest> = { ...(this.host.project?.() ? { project: this.host.project!() } : {}), ...(agent ? { agent, confirmedAgent: agent !== 'none' } : {}),
                 ...(this.host.pins ? { pinned: [...this.host.pins()].slice(0, 512) } : {}), ...(!useHermes && agent && agent !== 'none' ? { profile: this.state.profile || 'default' } : {}),
                 ...(extra.agentForThis ? { agentForThis: true } : {}) }; // smart-arrange
-            const plan = await this.host.service.plan({ world, prompt: text, ...(extra.wallSpot ? { wallSpot: extra.wallSpot } : {}), ...smartExtra, ...(useHermes ? { useHermes: true, confirmedHermes: true, profile: this.state.profile || 'default' } : {}) });
+            const plan = await this.host.service.plan({ world, prompt: text, ...(this.host.at?.() ? { at: this.host.at!() } : {}), ...(extra.wallSpot ? { wallSpot: extra.wallSpot } : {}), ...smartExtra, ...(useHermes ? { useHermes: true, confirmedHermes: true, profile: this.state.profile || 'default' } : {}) });
             if (epoch !== this.epoch) return;
             if (plan.planner === 'agent') this.patchEntry(id, { planner: 'agent' });
             if (plan.undo) { // smart-arrange — "undo that": the store's one undo step

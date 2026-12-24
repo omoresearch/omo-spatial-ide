@@ -217,6 +217,7 @@ export class HomeBackend implements OmoHomeService {
         fs.writeFileSync(path.join(dir, 'README.md'), `# ${title.replace(/[\r\n]/g, ' ')}\n`, { flag: 'wx' });
         fs.writeFileSync(path.join(dir, NEW_PROJECT_MARKER), 'Made by Omo (New project). Delete this file to be asked about trust like any other folder.\n', { flag: 'wx' });
         await this.run(['init', '-q'], dir).catch(() => undefined);
+        try { fs.mkdirSync(path.join(dir, '.git', 'info'), { recursive: true }); fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), `\n${NEW_PROJECT_MARKER}\n`); } catch { /* no git: nothing to hide */ } // look7
         return { path: fs.realpathSync(dir) };
     }
 

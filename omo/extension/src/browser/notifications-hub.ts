@@ -41,6 +41,8 @@ export function realAgentStatus(readings: AgentStatusReading[], screenApproval: 
 export const NOTICE_MAX = 30;
 /** A run must last this long before its end counts as "finished" (typing echoes are shorter). */
 export const FINISH_MIN_MS = 4000;
+/** look7: the desk id used for the Claude side panel in notices and loops. */
+export const CLAUDE_PANEL_DESK: string = 'claude-panel';
 const BELL_GAP_MS = 5000;
 const APPROVAL = /(do you want to (proceed|make this edit|run|create|allow)|allow (this|command|once|always)|approve (this|the|command)|\(y\/n\)|\[y\/n\]|\[Y\/n\]|yes, (and )?don'?t ask|press enter to (confirm|approve)|requires? (your )?approval|waiting for (your )?approval|dangerous command)/i;
 export const NOTICE_TEXT: Record<NoticeKind, string> = { finished: 'finished', approval: 'may need your approval', bell: 'rang the bell', interrupted: 'was interrupted', ended: 'ended' };
@@ -71,6 +73,12 @@ export class NotificationsHub {
         // One live notice per (desk, tab, kind): a newer one replaces the older.
         this.items = [notice, ...this.items.filter(item => !(item.desk === desk && item.tabId === tabId && item.kind === kind))].slice(0, NOTICE_MAX);
         this.onNotice(notice);
+    }
+
+    /** look7: the Claude side panel is not a desk; it starts or stops waiting for an answer. */
+    panelWaiting(on: boolean): void {
+        if (on) this.add('approval', CLAUDE_PANEL_DESK as DeskId, 'Claude in the side panel');
+        else this.items = this.items.map(i => i.desk === CLAUDE_PANEL_DESK ? { ...i, read: true } : i);
     }
 
     /** Call often (4 Hz). Compares with the previous call only. */

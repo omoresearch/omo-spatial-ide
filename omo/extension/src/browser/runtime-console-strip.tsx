@@ -152,7 +152,7 @@ export function FocusTabs(props: { state: RuntimeConsoleState; controller?: Runt
             {tab.state !== 'running' && <small>{STATE_LABEL[tab.state]}</small>}
         </button>)}
         {/* r3 quit reason 2: an agent tab stopped by an app restart comes back in one click (the start is still confirmed). */}
-        {ws.tabs.filter(t => t.kind !== 'shell' && (t.state === 'interrupted' || t.state === 'exited')).slice(0, 2).map(t => <button key={`revive-${t.id}`} type="button"
+        {ws.tabs.filter(t => t.kind !== 'shell' && (t.state === 'interrupted' || t.state === 'exited')).sort((a, b) => Number(b.id === state.activeTabId) - Number(a.id === state.activeTabId)).slice(0, 2).map(/* look7: the tab you selected always gets its button */t => <button key={`revive-${t.id}`} type="button"
             className="omo-focus-tab-new is-agent is-revive" data-testid={`focus-revive-${t.id}`} disabled={locked}
             title={`Start ${t.name} again${t.kind === 'claude' ? ' with its conversation history' : ''} (asks first)`}
             onClick={() => controller?.requestRevive(t.id)}><Icon name="refresh" size={13} /><span className="omo-focus-tab-label">Resume {t.name}</span></button>)}

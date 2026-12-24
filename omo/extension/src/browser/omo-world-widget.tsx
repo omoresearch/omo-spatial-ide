@@ -110,6 +110,7 @@ import { OmoHomeService } from '../common/home-protocol'; // ide-home
 import { HomeController } from './home-controller'; // ide-home
 import { HomeScreen } from './home-screen'; // ide-home
 import { OmoSeatService } from './seat-service'; // ide-home
+import { CLAUDE_PANEL_DESK } from './notifications-hub'; // look7
 import { OmoClaudePanel } from './claude-panel'; // ide-home
 import { starterWorld } from './starter-world'; // ide-home
 import { HOME_SHOW_EVENT } from './home-contribution'; // ide-home
@@ -154,7 +155,7 @@ function SceneView(props: { theme: RoomTheme; layout: RoomLayoutId; kit: RoomKit
     const [mode,setMode]=React.useState<'walk'|'overview'>(props.walk?'walk':'overview');
     const [lost,setLost]=React.useState(false); const [rebuild,setRebuild]=React.useState(0); // agent-devs fix 1
     React.useEffect(()=>{setMode(props.walk?'walk':'overview');},[props.walk]);
-    React.useEffect(()=>{instance.current?.setNavigation(mode);if(instance.current)callbacks.current.onPose?.(instance.current.getPlayerPose());/* w3:perf: overview <-> walk re-ranks desks via poseChanged */},[mode]);
+    React.useEffect(()=>{if(instance.current&&instance.current.mode!==mode)instance.current.setNavigation(mode);/* look7: a second call closed the desk screen that was just opened */if(instance.current)callbacks.current.onPose?.(instance.current.getPlayerPose());/* w3:perf: overview <-> walk re-ranks desks via poseChanged */},[mode]);
     React.useEffect(()=>{instance.current?.setTerminalFrames(props.terminalFrames);},[props.terminalFrames]);
     React.useEffect(()=>{if(props.webFrame)instance.current?.setWebFrame(props.webFrame);else instance.current?.clearWebFrame();},[props.webFrame]);
     React.useEffect(() => {
@@ -290,6 +291,8 @@ export class OmoWorldWidget extends ReactWidget {
     }
     /** Desk agents (Claude/Codex/Hermes/dsh tabs) as loops of the room each desk stands in; idle/exited are not loops. */
     private askedSince = new Map<string, number>(); // look7: when the question first showed, so "oldest first" is true
+    private panelSince = 0;
+    private openClaudePanel(): void { this.closeWorkspacePanels(); if (this.seat.available && !this.seat.seated) this.seat.sit(false); void this.claudePanel?.reveal(true); }
     private deskLoopInputs(now: number): DeskAgentInput[] {
         const out: DeskAgentInput[] = [], tabRefs: string[] = [];
         for (const info of this.stationList) {
@@ -307,6 +310,10 @@ export class OmoWorldWidget extends ReactWidget {
                 out.push({ desk: info.id, deskName: info.name, tabId: tab.id, agent: tab.name || tab.kind, status: m.status, at: m.at, ...(m.source === 'screen' ? { since: this.askedSince.get(`${info.id}:${tab.id}`) } : {}), area });
             }
         }
+        // look7: the Claude side panel waited and nothing in the world said so
+        const waits = this.claudePanel?.waiting() ?? false;
+        if (waits !== !!this.panelSince) { this.panelSince = waits ? now : 0; if (!waits || !this.seat.seated) this.hudHub?.notices.panelWaiting(waits); }
+        if (waits) out.push({ desk: CLAUDE_PANEL_DESK, deskName: 'Side panel', tabId: 'claude', agent: 'Claude', status: 'waiting-approval', at: now, since: this.panelSince, area: this.shownWorldName() || 'This room' });
         this.node.dataset.loopDeskTabs = tabRefs.join(',');
         return out;
     }
@@ -368,6 +375,7 @@ export class OmoWorldWidget extends ReactWidget {
     }
     private goToLoop(l: Loop): void {
         this.closePalette();
+        if (l.id.startsWith(`desk:${CLAUDE_PANEL_DESK}:`)) { this.openClaudePanel(); return; } // look7
         const desk = l.kind === 'desk' ? this.stationList.find(i => l.id.startsWith(`desk:${i.id}:`)) : undefined; // look7: a waiting agent opens its desk, not a door
         if (desk) { if (this.seat.seated) this.seat.stand(false); this.closeWorkspacePanels(); this.walkToStation(desk.id); this.focusMode.attachTo(desk.id as TerminalWorkstation); return; }
         if (l.state === 'done-check') this.acknowledgeLoops([l.id]);
@@ -562,7 +570,7 @@ export class OmoWorldWidget extends ReactWidget {
     private hudHub?: HudHub; // omo parity2 lane
     // --- omo focus lane (mount hook) ---
     private focusMode = new FocusMode({ scene: () => this.worldScene, activeStation: () => this.activeMode as Workstation,
-        select: station => this.selectStation(station), message: text => { this.feedback = text; this.update(); },
+        select: station => { if (this.stations.has(station)) this.worldScene?.standNearDesk(station); /* look7: also when you switch desk inside an open screen */ this.selectStation(station); }, message: text => { this.feedback = text; this.update(); },
         stations: () => this.stationList }); // w2:runtime
     // --- end omo focus lane ---
     // --- w2:build — per-project WorldStore + in-world build mode. Changes only go through store proposals; starts nothing. ---
@@ -610,8 +618,8 @@ export class OmoWorldWidget extends ReactWidget {
         { const offBuild = this.buildMode.subscribe(() => this.update()); this.toDispose.push({ dispose: offBuild }); } // w2:build
         // --- w2:admin (mount hook): the admin only plans; Apply goes through the world store. Starts nothing. ---
         this.admin = new AdminController({ service: this.worldAdminService, store: this.adminStore, storage: safeStorage(),
-            project: () => this.project?.toString(), pins: () => [...this.buildMode.pins()], canEdit: () => this.canEditWorld(), // smart-arrange
-            onChange: state => { this.adminState = state; this.update(); }, message: text => { this.feedback = text; this.update(); } });
+            project: () => this.project?.toString(), at: () => { const p = this.worldScene?.getPlayerPose(); return p ? { x: p.x, z: p.z } : undefined; } /* look7 */, pins: () => [...this.buildMode.pins()], canEdit: () => this.canEditWorld(), // smart-arrange
+            onChange: state => { const closed = this.adminState?.open && !state.open; this.adminState = state; this.update(); if (closed && !this.seat.seated) this.refocusWorld(); /* look7: the keys were dead after closing */ }, message: text => { this.feedback = text; this.update(); } });
         this.adminState = this.admin.state;
         const adminToggle = (): void => { if (this.room && !this.configuring) { this.worldScene?.releaseTyping(); this.admin?.toggle(); } };
         window.addEventListener(ADMIN_TOGGLE_EVENT, adminToggle);
@@ -647,7 +655,7 @@ export class OmoWorldWidget extends ReactWidget {
         { const loopTick = window.setInterval(() => void this.refreshLoops(), 3000); void this.refreshLoops(); this.toDispose.push({ dispose: () => window.clearInterval(loopTick) }); } // open loops v1
         this.hudHub=new HudHub({chatNotice:text=>{if(!this.seat.seated)return;const who=text.split(':')[0].replace(/[^\p{L}\p{N} ]/gu,'').trim().slice(0,40)||'someone';void this.messages.info(`New room message from ${who}. Press Alt+Shift+D to go to the room and read it.`,{timeout:10000});/* review M1: never the message itself, this box renders Markdown and links */}/* look7 */,presenceService:this.presenceService,presence:()=>this.presenceState,scene:()=>this.worldScene,layout:()=>this.room?.layout??'classic',signals:key=>this.agentSignalPoller?.get(key)??[],signalsReady:()=>!!this.agentSignalPoller?.ready/* t2:agents */,
             desk:desk=>({state:this.deskState(desk),controller:this.stations?.peek(desk)}),activeDesk:()=>this.activeMode,agents:()=>this.voiceHub?.state.agents??[],
-            voice:()=>this.voiceHub?.state.voice,goToDesk:desk=>{if(!this.stations.has(desk)){this.feedback='That desk is no longer in this world.';this.update();return;}this.walkToStation(desk);this.focusMode.sync();if(this.deskState(desk).phase==='live')this.focusMode.attachActive();else{this.feedback=`${this.stationName(desk)} is not connected. Click its monitor to reconnect. Nothing was started.`;this.update();}},onChange:()=>this.update()});
+            voice:()=>this.voiceHub?.state.voice,goToDesk:desk=>{if(desk===CLAUDE_PANEL_DESK){this.openClaudePanel();return;}/* look7 */if(!this.stations.has(desk)){this.feedback='That desk is no longer in this world.';this.update();return;}this.walkToStation(desk);this.focusMode.sync();if(this.deskState(desk).phase==='live')this.focusMode.attachActive();else{this.feedback=`${this.stationName(desk)} is not connected. Click its monitor to reconnect. Nothing was started.`;this.update();}},onChange:()=>this.update()});
         this.toDispose.push({dispose:()=>{this.hudHub?.dispose();this.hudHub=undefined;}});
         // --- end omo parity2 lane ---
         // --- w2:mp-client (mount hook): remote rooms reuse the same presence path; terminals stay local. Starts nothing. ---
@@ -748,6 +756,7 @@ export class OmoWorldWidget extends ReactWidget {
         if (!world) { this.error = 'That starter world could not be loaded.'; this.update(); return; }
         if (this.worldView !== 'world') this.closeWorkspacePanels();
         if (this.seat.seated) this.seat.stand(false); // look2 (persona E): the preview + Apply must be in front, not behind the IDE
+        this.refocusWorld(); // look7: the keys stayed in the hidden editor and typing changed the file
         this.proposeNewWorld(world, `the starter world “${world.name}”`, `Starter world “${world.name}”`);
     };
     private closePalette = (): void => { if (!this.paletteOpen) return; /* look7: a choice closes it twice; the second close took the keys from the editor */ this.paletteOpen = false; this.update(); if (this.paletteFromEditor) { const el = this.paletteReturnFocus; this.paletteFromEditor = false; this.paletteReturnFocus = null; if (el?.isConnected && el !== document.body) { el.focus({ preventScroll: true }); return; } if (this.seat.seated) { this.editors.currentEditor?.editor.focus(); return; } } if (!this.sheet) this.refocusWorld(); };
@@ -1128,6 +1137,17 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
         this.worldScene?.releaseTyping();
         void this.presence?.join({roomId,name,projectUri:this.project.toString(),theme:this.room.theme,layout:this.room.layout??'classic',clientId:this.tabIdentity}).catch(error=>{this.error = plainSentence(error);this.update();});
     };
+    /** look7: a code of a room on a server, typed here, put you alone in a local room that looks the same. Ask once. */
+    private localAsked='';
+    private joinLocal=(roomId:string,name:string):void=>{
+        const id=roomId.trim().toLowerCase(),far=this.remoteRoom?.state.saved.find(r=>r.roomId.toLowerCase()===id||r.roomName.toLowerCase()===id);
+        if(far&&this.localAsked!==id){this.localAsked=id;this.note(`“${far.roomName||far.roomId}” is a remote room you joined before. To go back in, open Remote room and choose it under “Rooms you joined before”. To make a separate local room with this name, press Join again.`,15000,true);return;}
+        this.localAsked='';this.joinPresence(roomId,name);
+    };
+    private leaveLocal=():void=>{
+        const local=this.presenceRouter.route!=='remote'&&!!this.personalRoom;this.leavePresence();
+        if(local)this.note('You left the room. You still see the desks you used in it. Your own desks are still running: reload the page to get them back.',15000,true);
+    };
     private leavePresence=():void=>{this.stations.disarmSetup(); /* t4:polish */this.worldScene?.releaseTyping();void this.presence?.leave().catch(error=>{this.error = plainSentence(error);this.update();});};
     private projectChanged(next: URI | undefined): void {
         if (next?.toString() === this.project?.toString()) return;
@@ -1440,7 +1460,7 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
     };
     private closeWorkspacePanels=():void=>{++this.reviewRequest;this.reviewOpen=false;this.taskOverviewOpen=false;this.taskWorkspacesOpen=false;this.review?.close();this.update();};
     private closeReview=():void=>{++this.reviewRequest;this.reviewOpen=false;this.review?.close();this.update();};
-    private openReviewedFile=(uri:string):void=>{void this.runAction(async()=>{if(this.seat.available&&!this.seat.seated)this.seat.sit();/* look7: the button said "Sit at desk" while you were at the code */await this.editors.open(new URI(uri),{mode:'activate'});});};
+    private openReviewedFile=(uri:string):void=>{void this.runAction(async()=>{if(this.seat.available&&!this.seat.seated)this.seat.sit(false);/* look7: the button said "Sit at desk" while you were at the code */await this.editors.open(new URI(uri),{mode:'activate'});});};
     private async openProjectFile(): Promise<void> {
         if (!this.project) throw new Error('Choose a project folder first.');
         let target = this.project.resolve('README.md');
@@ -1564,7 +1584,7 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
     private dockPieces(taskSourceUri: string | undefined, only?: 'share' | 'voice' | 'desks' | 'agents'): React.ReactNode {
         const all = !only;
         return <>
-                        {(all||only==='share')&&<PresenceStrip state={this.presenceState} onJoin={this.joinPresence} onLeave={this.leavePresence} deskRoom={this.personalRoom?.roomId}/>}
+                        {(all||only==='share')&&<PresenceStrip state={this.presenceState} onJoin={this.joinLocal} onLeave={this.leaveLocal} deskRoom={this.personalRoom?.roomId}/>}
                         {/* w2:mp-client (mount hook) */}{(all||only==='share')&&this.remoteRoom&&<div className="omo-remote-anchor" ref={el=>{this.remoteAnchor=el;}}><RemoteRoomChip view={this.remoteRoom.state} open={this.remotePanelOpen} onToggle={()=>{this.remotePanelOpen=!this.remotePanelOpen;this.update();}}/>
                             {this.remotePanelOpen&&<RemoteRoomPopover anchor={this.remoteAnchor}><RemoteRoomPanel controller={this.remoteRoom} view={this.remoteRoom.state} world={this.worldShareActions()/* promise:share */} desks={this.deskWatch&&<DeskWatchSection controller={this.deskWatch} role={this.remoteRoom.state.status.role} myDesks={this.stationList.map(i=>({id:i.id,name:i.name}))}/>/* presence v1 */} onClose={()=>{this.remotePanelOpen=false;this.update();}}/></RemoteRoomPopover>}</div>}
                         {/* omo voice lane (mount hook) */}{(all||only==='voice')&&this.voiceHub&&<VoicePanel hub={this.voiceHub} view={this.voiceHub.state}/>}
@@ -1669,8 +1689,8 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
                         <AdminPanel controller={this.admin} state={this.adminState} worldName={this.room.projectName} previewSupported={!!this.adminStore()?.preview}/></>}
                     {/* omo parity2 lane (mount hook) */}{this.room && !this.configuring && this.hudHub && <HudOverlay hub={this.hudHub} view={this.hudHub.state} chat={this.hudHub.chat.state}/>}
                     {/* presence v1 (mount hook): read-only copy of a desk someone shares */}{this.room && !this.configuring && this.deskWatch && <DeskWatchWindow controller={this.deskWatch}/>}
-                    {/* omo focus lane (mount hook) */}{this.room && !this.configuring && <FocusOverlay focus={this.focusMode} frames={this.monitors} desk={station => ({ state: this.deskState(station), controller: this.stations.peek(station) })}/>}
-                    {/* omo keys6 lane (mount hook) */}{this.room && !this.configuring && <ShortcutsLane focus={this.focusMode} activeDesk={() => this.activeMode as Workstation} desk={station => ({ state: this.deskState(station), controller: this.stations.peek(station) })} reconnect={station => this.selectStation(station)}/>}
+                    {/* omo focus lane (mount hook) */}{this.room && !this.configuring && <FocusOverlay sharedWith={station => this.deskWatch?.state.view.mine.find(m => m.desk === station)?.watchers.length} focus={this.focusMode} frames={this.monitors} desk={station => ({ state: this.deskState(station), controller: this.stations.peek(station) })}/>}
+                    {/* omo keys6 lane (mount hook) */}{this.room && !this.configuring && <ShortcutsLane inWorld={this.worldView === 'world'} focus={this.focusMode} activeDesk={() => this.activeMode as Workstation} desk={station => ({ state: this.deskState(station), controller: this.stations.peek(station) })} reconnect={station => this.selectStation(station)}/>}
                     <pre className="omo-accessible-terminal" role="log" aria-label="Live in-world terminal" data-testid="in-world-terminal-output" data-ready={String(this.consoleState.phase === 'live')} data-phase={this.consoleState.phase}>{this.consoleState.lines.join('\n')}</pre>
                     {!this.configuring && <aside className="omo-tool-dock" aria-label="Project tools"><span>YOUR WORKSTATIONS</span><button disabled={this.busy} data-testid="terminal-action" onClick={() => this.selectStation(this.stationList[0]?.id ?? 'terminal')}><b>01</b><div><strong>Terminal</strong><small>A real shell. Your project folder.</small></div><span>↗</span></button><button disabled={this.busy} data-testid="code-action" onClick={() => this.selectStation('code')}><b>02</b><div><strong>Code</strong><small>Files, editing and your next change.</small></div><span>↗</span></button><p>Nothing starts unless you choose it.</p></aside>}
                     {this.configuring && <div className="omo-preview-badge"><i/> LIVE ROOM PREVIEW</div>}
