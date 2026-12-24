@@ -660,6 +660,9 @@ export class RoomScene {
         this.paintLinked();
         // Walking: footprint collision, bounds and reset spot of this world.
         if (this.walker) {
+            if (previous && previous.name !== world.name && JSON.stringify(previous.entities) === JSON.stringify(world.entities)) { // look7 K99: only the name changed, so stay where you are
+                if (this.homeKey === `kit:${previous.name}`) this.homeKey = `kit:${world.name}`; else if (this.homeKey === previous.name) this.homeKey = world.name;
+            }
             const firstOpen = world.shell.open && (!previous || !previous.shell.open || this.homeKey !== world.name); // w3:look (6): a newly loaded open world starts in its plaza
             this.walker.mover = worldMover(world, [...(kitShell ? kitBlocksFor(kit!, world).map((b, i) => ({ id: `kit-${i}`, x: b.x, z: b.z, rotation: 0, rect: { left: -b.hx, right: b.hx, front: -b.hz, back: b.hz } })) : []), ...dressingBlocks({ ...world, entities: world.entities.filter(e => !(e.kind === 'room' && roomModule(e))) }), ...moduleRoomBlocks(world)]); // sky:merge M1 — baked furniture collides; room modules: the module's baked furniture
             if (pack) this.walker.mover = worldMover(world, pack.blocks); /* World Director: pack walls (door gaps open) + big props collide */

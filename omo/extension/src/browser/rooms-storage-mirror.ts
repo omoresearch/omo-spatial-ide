@@ -1,5 +1,5 @@
 /* rooms-persist (frontend, no Theia imports: unit-tested in extension/test/rooms-persist.test.cjs). */
-import { OmoRoomsPersistService, ROOMS_DIRTY_KEY, ROOMS_LIST_KEY, ROOMS_PERSIST_PREF, RoomsSnapshot, mergeOnStart, tracksKey, unionRoomLists } from '../common/rooms-persist-protocol';
+import { OmoRoomsPersistService, ROOMS_DIRTY_KEY, ROOMS_LIST_KEY, ROOMS_PERSIST_PREF, RoomsSnapshot, fileWorldIsNewer, mergeOnStart, tracksKey, unionRoomLists } from '../common/rooms-persist-protocol';
 
 /** How long start-up waits for the rooms file before it opens with window storage alone (a late reply still merges). */
 export const LOAD_TIMEOUT_MS = 1500;
@@ -100,7 +100,7 @@ export class RoomsStorageMirror {
         // 2. keys this window wrote before the merge: the saved file wins (they are fresh defaults written while the
         //    file was still loading); the rooms list keeps both sides; keys the file lacks are uploaded
         //    except for keys journaled at start (changed here and never saved): their current local value is newer
-        const ownedAtStart = (k: string): boolean => this.startDirty.includes(k); // changed here last session and never saved
+        const ownedAtStart = (k: string): boolean => this.startDirty.includes(k) && !fileWorldIsNewer(k, disk[k], this.startLocal[k]); // changed here last session and never saved
         for (const k of this.sessionWrites) {
             delete restore[k]; delete upload[k];
             const now = this.get(k), has = Object.prototype.hasOwnProperty.call(disk, k);

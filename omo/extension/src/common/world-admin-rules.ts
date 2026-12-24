@@ -14,7 +14,7 @@ import {
     applyWorldOps, defaultStation, entityRadius, growOpsFor, roomRect, rooms, stations, validateWorld,
     ROOM_MAX, ROOM_MIN, SHELL_MAX, SHELL_MIN, WALL_SIDES, WORLD_ID_RE, WORLD_MAX_ENTITIES, WORLD_MAX_STATIONS
 } from './world-model';
-import { KIT_PROPS, STYLE_KITS, activeKit, kitForTheme, propEntity } from './world-style-kits'; // sky:merge M7
+import { KIT_PROPS, STYLE_KITS, activeKit, kitArrival, kitForTheme, kitProp as propById, propEntity } from './world-style-kits'; // sky:merge M7
 import type { StyleKit, StyleKitProp } from './world-style-kits';
 import { WORLD_TEMPLATES } from './world-templates'; // sky:merge M7
 import { addFloorOps } from './floor-size'; // look7
@@ -229,7 +229,13 @@ function rectOf(e: WorldEntity, t: Transform = e.transform): Rect {
 }
 
 const overlaps = (a: Rect, b: Rect, gap: number): boolean => Math.abs(a.x - b.x) < a.hx + b.hx + gap && Math.abs(a.z - b.z) < a.hz + b.hz + gap;
-const isRug = (e: WorldEntity): boolean => e.kind === 'decor' && e.decor === 'rug';
+const isRug = (e: WorldEntity): boolean => e.kind === 'decor' && e.decor === 'rug' && !e.prop; // look7: a kit table is stored as a rug, but it is solid
+/** look7: a kit chair is stored as a lamp; “remove all lamps” must not take it. */
+function isDecorKind(e: WorldEntity, kind: string): boolean {
+    if (e.kind !== 'decor' || e.decor !== kind) return false;
+    const prop = propById(e.prop), re = DECOR_WORDS.find(([k]) => k === kind)?.[1];
+    return !prop || !re || prop.words.some(w => re.test(w));
+}
 /** Wall-mounted things hang above the floor: they only clash with other wall things and tall furniture. */
 const isWallThing = (e: WorldEntity): boolean => e.kind === 'web-wall' || e.kind === 'monitor-wall' || e.kind === 'mirror' || (e.kind === 'decor' && (e.decor === 'window' || e.decor === 'whiteboard'));
 
@@ -360,6 +366,13 @@ class Planner {
     /** look7: the separate floor the person stands on, if any. */
     hereFloor: string | undefined;
     hereRoom: string | undefined; // look7: also a room that is not a floor
+    at: { x: number; z: number } | undefined; // look7: where the person stands
+    /** look7 K93: a new thing landed on the person, or on the spot where you arrive. */
+    private inTheWay(e: WorldEntity, t: Transform): boolean {
+        if (e.kind === 'room' || isRug(e) || isWallThing(e)) return false;
+        const kit = activeKit(this.draft);
+        return [this.at, kit ? kitArrival(kit) : undefined].some(p => !!p && overlaps(rectOf(e, t), { x: p.x, z: p.z, hx: 0.5, hz: 0.5 }, 0.3));
+    }
     private quotes: string[] = [];
 
     constructor(readonly world: WorldSpec) { this.draft = world; }
@@ -423,7 +436,10 @@ class Planner {
             if (e.station.kind === 'shell') out.push(['shell desk', 2]);
             out.push(['desk', 1], ['station', 1], ['workstation', 1]);
         } else if (e.kind === 'decor') {
-            out.push([e.decor, 1]);
+            if (isDecorKind(e, e.decor)) out.push([e.decor, 1]);
+            const prop = propById(e.prop);
+            if (prop?.category === 'table') out.push(['table', 1]);
+            if (prop?.words.some(w => /chair$/.test(w))) out.push(['chair', 1]);
         } else if (e.kind === 'room') { // w3:admin
             const stem = (e.label ?? e.id).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N} -]+/gu, ' ').replace(/\s+(rooms?|wings?|lounges?|offices?|labs?)$/, '').trim();
             if (stem) for (const noun of ['room', 'wing', 'area', 'lounge', 'office', 'lab']) out.push([`${stem} ${noun}`, 4]);
@@ -511,7 +527,8 @@ class Planner {
         for (let attempt = 0; attempt < 80; attempt++) {
             const target = room ? this.draft.entities.find((x): x is RoomEntity => x.id === room && x.kind === 'room') : undefined;
             const region = target ? roomRegion(target) : worldRegion(this.draft);
-            for (const t of candidates(this.draft, e, mode, prefer, region)) if (fits(this.draft, e, t, new Set())) {
+            const free = candidates(this.draft, e, mode, prefer, region).filter(t => fits(this.draft, e, t, new Set())), spot = free.find(t => !this.inTheWay(e, t)) ?? free[0];
+            for (const t of spot ? [spot] : []) {
                 if (fellOut && !this.roomAt(t)) this.notes.push(`“${fellOut}” is full and cannot grow, so the new ${KIND_NAME[e.kind]} stands just outside it.`);
                 return t;
             }
@@ -637,12 +654,14 @@ class Planner {
         for (const raw of this.clauses(prompt)) {
             const clause = raw.replace(/^(?:please|pls|can you|could you|would you|will you|let'?s|ok(?:ay)?|now|and|also|then|hermes,?|admin,?)\s+/i, '').replace(/^(?:please)\s+/i, '');
             let lower = ` ${clause.toLowerCase()} `;
-            if (clearing && !detectIntent(lower)) lower = ` clear${lower}`; // look7: “clear the meeting room, then the studio”
+            if (clearing && !detectIntent(lower) && this.exactRoom(lower)) lower = ` clear${lower}`; // look7: “clear the meeting room, then the studio”
             clearing = /^\s*clear\b/.test(lower);
             if (WHOLE_WORLD_RE.test(lower)) { inherited = undefined; this.wholeWorld(clause, lower); continue; } // sky:merge M7
             const look = detectIntent(lower) === 'add' ? CHANGE_ONE.exec(lower) : null, thing = look ? this.lookup(look[1]) : []; // look7 K88: “make desk five red” added a desk
+            if (look && thing.length > 1 && this.lastScore >= 200) { inherited = undefined; this.notes.push(`${thing.length} things match “${this.restore(look[1]).trim()}”: ${thing.slice(0, 5).map(e => `“${entityName(e)}”`).join(', ')}. Rename one first, then say which one to change.`); continue; }
             if (look && thing.length === 1 && this.lastScore >= 200) {
-                if (SIZE_CHANGE.test(look[2])) { inherited = undefined; this.resize(lower); if (!this.ops.length && !this.notes.length) this.notes.push(`I cannot change the size of “${entityName(thing[0])}”.`); }
+                if (SIZE_CHANGE.test(look[2]) && !['room', 'monitor-wall', 'web-wall'].includes(thing[0].kind)) { inherited = undefined; this.notes.push(`I cannot change the size of “${entityName(thing[0])}”. I can resize rooms, monitor walls and web walls.`); }
+                else if (SIZE_CHANGE.test(look[2])) { inherited = undefined; this.resize(lower); if (!this.ops.length && !this.notes.length) this.notes.push(`I cannot change the size of “${entityName(thing[0])}”.`); }
                 else { inherited = undefined; this.notes.push(`I cannot change the colour or look of “${entityName(thing[0])}”. I can move, turn, rename or remove it.`); }
                 continue;
             }
@@ -706,7 +725,11 @@ class Planner {
         const into = this.roomRefIn(lower);
         const previous = this.targetRoom;
         if (into) this.targetRoom = into.id;
-        try { this.addMany(kind, lower, count, name, size, kitProp?.prop); } finally { this.targetRoom = previous; }
+        const own = kind === 'station' && count > 1 ? deskNames(clause, count, this) : [];
+        try {
+            if (own.length) { const ids: string[] = []; for (const label of own) { const id = this.addOne(kind, lower, label, size, kitProp?.prop); if (!id) break; ids.push(id); } if (ids.length) this.lastRefs = ids; }
+            else this.addMany(kind, lower, count, name, size, kitProp?.prop);
+        } finally { this.targetRoom = previous; }
     }
 
     /**
@@ -715,7 +738,7 @@ class Planner {
      */
     kitPropIn(lower: string, kind: EntityKind | DecorKind | undefined): { prop: StyleKitProp; index: number } | undefined {
         if (kind && !DECOR_WORDS.some(([k]) => k === kind)) return undefined; // desks, walls and rooms are never props
-        const head = lower.replace(/\u0001\d+\u0001/g, ' ').split(/\s(?:in|inside|into|within|to|next to|near|beside|by|close to|behind|called|named|with)\s/)[0];
+        const head = lower.replace(/\u0001\d+\u0001/g, ' ').split(/\s(?:in|inside|into|within|to|next to|near|beside|by|close to|behind|around|under|opposite|facing|called|named|with)\s/)[0];
         let found = findProp(head);
         const t = head.search(/\btables?\b/), other = (re: RegExp): boolean => { const m = re.exec(head); return !!m && (m.index < t || /^tables?[\s-]+(?:style\s+)?$/.test(head.slice(t, m.index))); };
         if (found?.word === 'table' && DECOR_WORDS.some(([, re]) => other(re))) found = findProp(head.replace(/\btables?\b/g, w => ' '.repeat(w.length))); // look7: “a table lamp” is a lamp
@@ -868,6 +891,13 @@ class Planner {
         return undefined;
     }
 
+    /** look7: the text is exactly one room's name (“the studio”), nothing more. */
+    exactRoom(text: string): RoomEntity | undefined {
+        const said = plainWords(this.restore(text)).replace(/^(?:the|my)\s+/, '').replace(/\s+(?:please|pls|too|as well)$/, '');
+        const hit = rooms(this.draft).filter(r => this.aliases(r).some(([a, weight]) => weight >= 2 && plainWords(a) === said));
+        return hit.length === 1 ? hit[0] : undefined;
+    }
+
     /** A specific room named in the text ("the research room", "the lounge"); undefined for just "the room". */
     roomRef(lower: string): RoomEntity | undefined {
         if (!rooms(this.draft).length) return undefined;
@@ -903,6 +933,7 @@ class Planner {
     /** "add a room for research (with 4 desks)", "add a research wing", "add a lounge", "add a room called Ops". */
     addRooms(clause: string, lower: string, count: number, given: string | undefined): void {
         const list = roomNames(clause, this); // look7 K91: “3 rooms: frontend, backend and design”
+        if (count > 1 && list.names.length > count) { this.notes.push(`You asked for ${count} rooms, but I read ${list.names.length} names: ${list.names.map(x => `“${x}”`).join(', ')}. Put each name in quotes.`); return; }
         const n = Math.max(1, Math.min(8, Math.max(count, list.names.length)));
         const added: string[] = [];
         for (let i = 0; i < n; i++) {
@@ -1107,12 +1138,19 @@ class Planner {
     }
 
     nearRef(lower: string): { x: number; z: number } | undefined {
-        const m = /\b(?:next to|beside|near|by|close to|behind|in front of|opposite)\s+(.+)$/.exec(lower);
+        const m = /\b(?:next to|beside|near|by|close to|behind|in front of|opposite|around|under)\s+(.+)$/.exec(lower);
         if (!m) return undefined;
         const found = this.lookup(m[1]);
         if (found.length === 1) return { x: found[0].transform.x, z: found[0].transform.z };
+        if (found.length > 1) { // look7: several match: one in the room you are in, else the first; say which
+            const here = found.filter(e => this.roomAt(e.transform)?.id === this.hereRoom), pick = here[0] ?? found[0];
+            const text = `There are ${found.length} that match, so I used “${entityName(pick)}”${here.length ? ' in this room' : ''}.`; if (!this.notes.includes(text)) this.notes.push(text);
+            return { x: pick.transform.x, z: pick.transform.z };
+        }
         // shape: a baked kit has its glass in the shell, not as a window entity: "by the window" means the kit's window spot.
         if (/\b(windows?|glass|the view)\b/.test(m[1])) { const spot = activeKit(this.draft)?.windowSpot; if (spot) return { ...spot }; }
+        const thing = /^(?:the|my|our)\s+([a-z][a-z -]*?)\s*$/.exec(m[1])?.[1];
+        if (thing && !/\b(windows?|glass|view|walls?|corners?|doors?|entrance)\b/.test(thing)) { const text = `I could not find “${thing}” to place it by, so I chose a free spot.`; if (!this.notes.includes(text)) this.notes.push(text); } // look7
         return undefined;
     }
 
@@ -1121,13 +1159,15 @@ class Planner {
         const decor = DECOR_WORDS.find(([, re]) => re.test(lower));
         let targets: WorldEntity[];
         const clear = /^\s*clear\b/.test(lower);
-        if (clear) lower = ` ${lower.replace(/[!?.,]+(?=\s|$)/g, ' ').replace(/\b(?:please|pls|plz|whole|entire|completely|totally|fully|right now|now|for me|thanks|thank you)\b/g, ' ').replace(/\s+/g, ' ').trim()} `; // look7: “clear the meeting room please” removed the room too
+        if (clear) lower = ` ${this.restore(lower).toLowerCase().replace(/["“”]/g, ' ').replace(/[!?.,]+(?=\s|$)/g, ' ').replace(/\b(?:please|pls|plz|whole|entire|completely|totally|fully|right now|now|for me|thanks|thank you)\b/g, ' ').replace(/\s+/g, ' ').trim()} `; // look7: “clear the meeting room please” removed the room too
         let where = /\s(?:in|inside|from|on)\s+(.+)$/.exec(lower); const quiet = this.notes.length;
         let head = where ? lower.slice(0, where.index) : '';
         const bareClear = clear ? this.one(stripVerb((where ? head : lower).replace(/^\s*clear (?:out|up)\b/, 'clear')), 'thing') : undefined; this.notes.length = quiet; // a look only: no notes
-        const label = bareClear?.kind === 'room' ? (bareClear.label ?? bareClear.id).toLowerCase() : '', stem = label.replace(/\s+(?:room|wing|lounge|office|lab)$/, ''), text = where ? head : lower;
-        let whole = bareClear?.kind === 'room' && (!where || text.includes(label)) ? bareClear : undefined; // “clear” empties a room, it never removes it; “the plants in …” is not the Plant room
-        const key = whole ? [label, `${stem} room`, stem].find(k => k && text.includes(k)) : undefined;
+        const label = bareClear?.kind === 'room' ? plainWords(bareClear.label ?? bareClear.id) : '', text = ` ${plainWords(where ? head : lower)} `;
+        let whole = bareClear?.kind === 'room' && (!where || text.includes(` ${label} `)) ? bareClear : undefined; // “clear” empties a room, it never removes it; “the plants in …” is not the Plant room
+        const keys = whole ? this.aliases(whole).map(([a]) => plainWords(a)).filter(Boolean).sort((a, b) => b.length - a.length) : [];
+        const key = keys.flatMap(k => [` ${k} `, ` ${k}s `]).find(k => text.includes(k)); // the longest name that was said
+        if (whole && !key) { this.notes.push(`I am not sure what to clear. Say for example “clear the ${label}” or “clear the plants in the ${label}”.`); return; }
         if (whole && key) {
             const at = text.indexOf(key), before = text.slice(0, at).replace(/^\s*clear(?: out| up)?\b/, '').replace(/\b(?:the|my|all|every|each)\b/g, ' ').trim(), after = text.slice(at + key.length).replace(/\b(?:out|up|again|first|too)\b/g, ' ').trim();
             if (after || before) {
@@ -1144,11 +1184,11 @@ class Planner {
             const items = this.draft.entities.filter(e => e.kind !== 'room' && (within ? this.roomAt(e.transform)?.id === within.id : thisRoom ? !this.roomAt(e.transform) : !floorAt(this.draft, e.transform)));
             const kinds = DECOR_WORDS.filter(([, re]) => re.test(head)).map(([k]) => k as string), plain = head.replace(/\b(?:web|browser|code ?review|review|diff) ?(?:walls?|screens?)\b/g, ' ');
             const want = (e: WorldEntity): boolean => !!whole || /\b(everything|things?|stuff)\b/.test(head) || e.kind === 'station' && /\b(desks?|stations?|workstations?|terminals?)\b/.test(head) || e.kind === 'mirror' && /\bmirrors?\b/.test(head)
-                || e.kind === 'decor' && (kinds.includes(e.decor) || /\b(decor|decorations?|furniture)\b/.test(head)) || e.kind === 'monitor-wall' && /\b(monitors?|screens?|monitor walls?)\b/.test(plain)
+                || e.kind === 'decor' && (kinds.some(k => isDecorKind(e, k)) || /\b(decor|decorations?|furniture)\b/.test(head)) || e.kind === 'monitor-wall' && /\b(monitors?|screens?|monitor walls?)\b/.test(plain)
                 || e.kind === 'web-wall' && /\b(?:web|browser) ?(?:walls?|screens?)\b/.test(head) || e.kind === 'review-screen' && /\b(?:code ?review|review|diff) ?screens?\b/.test(head);
             targets = items.filter(want);
             if (!targets.length) { this.notes.push(`Nothing in ${within ? `“${entityName(within)}”` : 'this place'} matched.`); return; }
-        } else if (all && decor) targets = this.draft.entities.filter(e => e.kind === 'decor' && e.decor === decor[0]);
+        } else if (all && decor) targets = this.draft.entities.filter(e => isDecorKind(e, decor[0]));
         else if (all && /\b(decor|decorations?|furniture)\b/.test(lower)) targets = this.draft.entities.filter(e => e.kind === 'decor');
         else if (all) targets = this.lookup(lower);
         else {
@@ -1160,14 +1200,14 @@ class Planner {
             const ends = /\s\d+$/.test(said) ? here.filter(e => digits(entityName(e)) === said || digits(entityName(e)).endsWith(` ${said}`)) : []; // look7: “desk 1 in the meeting room” is “Meeting room desk 1”
             if (place && /\s\d+$/.test(said) && !ends.length) { const world = this.lookup(inside![1]); if (world.length === 1 && this.lastScore >= 200 && here.includes(world[0]) && !here.some(e => e.kind === 'station' && /\s\d+$/.test(digits(entityName(e))))) ends.push(world[0]); } // “desk one”, when it stands there
             if (place && /\s\d+$/.test(said) && !ends.length) { this.notes.push(`I could not find “${this.restore(inside![1]).trim()}” in ${room ? `“${entityName(room)}”` : 'this place'}. Here: ${here.slice(0, 8).map(e => `“${entityName(e)}”`).join(', ') || 'nothing'}.`); return; } // not the 4th desk of the whole world
-            const one = ends.length === 1 ? ends[0] : place ? this.one(inside![1], 'thing', e => here.includes(e)) : this.one(stripVerb(lower), 'thing'); targets = one ? [one] : []; // look7: it tried to remove the room
+            const one = ends.length === 1 ? ends[0] : main && this.exactRoom(inside![1]) ? this.exactRoom(inside![1]) : place ? this.one(inside![1], 'thing', e => here.includes(e)) : this.one(stripVerb(lower), 'thing'); targets = one ? [one] : []; // look7: it tried to remove the room
         }
         if (clear && targets.some(e => e.kind === 'room')) { // “clear all rooms” empties them
             const ids = new Set(targets.filter(e => e.kind === 'room').map(e => e.id));
             targets = this.draft.entities.filter(e => e.kind !== 'room' && (targets.includes(e) || ids.has(this.roomAt(e.transform)?.id ?? '')));
             if (!targets.length) { this.notes.push('There is nothing in there to clear.'); return; }
         }
-        const mine = all && activeKit(this.draft) ? targets.find(e => e.kind === 'decor') : undefined;
+        const mine = all && activeKit(this.draft) ? targets.find(e => e.kind === 'decor' && isDecorKind(e, e.decor)) : undefined;
         if (mine?.kind === 'decor') this.notes.push(`This removes the ${mine.decor === 'bookshelf' ? 'bookshelves' : `${mine.decor}s`} you added. The ones that belong to the room's design stay.`); // look7
         if (!targets.length) { if (all) this.notes.push('Nothing matched to remove.'); return; }
         for (const e of targets) {
@@ -1294,6 +1334,11 @@ class Planner {
     nameWorld(clause: string, lower: string): void {
         const m = /\b(?:to|as)\s+(.+)$/.exec(lower) ?? /\b(?:room|world|space)\s+(.+)$/.exec(lower);
         if (!m) { this.notes.push('Say “rename the world to <name>”.'); return; }
+        const here = /\bthis (?:room|place|office|space)\b/.test(lower) ? this.draft.entities.find(e => e.kind === 'room' && e.id === this.hereRoom) : undefined;
+        if (here) { // look7 K99: the room you stand in, not the whole world
+            const label = cleanName(this.restoreCase(clause, m[1])); if (!label) { this.notes.push('The new name is empty.'); return; }
+            this.push({ op: 'rename', id: here.id, label }); this.lastRefs = [here.id]; return;
+        }
         this.nameFrom(this.restoreCase(clause, m[1]));
     }
 
@@ -1338,11 +1383,11 @@ class Planner {
     resize(lower: string): void {
         if (!/\b(walls?|monitors?|web|screens?)\b/.test(lower)) { const room = this.roomRef(lower); if (room) return this.reshapeRoom(room, lower); }
         if (/\b(room|world|space|floor)\b/.test(lower) && !/\b(wall|monitor|web)\b/.test(lower)) return this.roomSize(lower);
-        const target = this.one(stripVerb(lower).replace(/\b(bigger|larger|smaller|wider|taller|huge|giant|tiny|\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d+(?:\.\d+)?\s*(?:m|metres?|meters?)?)\b.*$/, ''), 'monitor wall or web wall', e => e.kind === 'monitor-wall' || e.kind === 'web-wall');
+        const target = this.one(stripVerb(lower).replace(/\b(bigger|larger|smaller|wider|narrower|taller|shorter|huge|giant|tiny|\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d+(?:\.\d+)?\s*(?:m|metres?|meters?)?)\b.*$/, ''), 'monitor wall or web wall', e => e.kind === 'monitor-wall' || e.kind === 'web-wall');
         if (!target || (target.kind !== 'monitor-wall' && target.kind !== 'web-wall')) return;
         const dims = dimensions(lower);
         const factor = /\b(smaller|tiny|shrink)\b/.test(lower) ? 0.7 : /\b(huge|giant|massive)\b/.test(lower) ? 1.8 : 1.4;
-        const [w, h] = dims ?? [target.width * factor, target.height * factor];
+        const [w, h] = dims ?? (/\bnarrower\b/.test(lower) ? [target.width * 0.7, target.height] : /\bshorter\b/.test(lower) ? [target.width, target.height * 0.7] : [target.width * factor, target.height * factor]);
         const minW = target.kind === 'monitor-wall' ? 0.6 : 0.8, minH = target.kind === 'monitor-wall' ? 0.4 : 0.6;
         const width = round(clamp(w, minW, 8)), height = round(clamp(h, minH, 4));
         this.push({ op: 'resize', id: target.id, width, height, elevation: round(clamp(Math.min(target.elevation, 3 - height - 0.1), 0, 3)) });
@@ -1462,7 +1507,8 @@ function startsClause(text: string): boolean { return VERB_START.test(text) || N
 
 /** look7: “make <a thing that is there> red / bigger”. */
 const SIZE_CHANGE = /^(?:bigger|larger|smaller|wider|narrower|taller|shorter|huge|giant|tiny)$/;
-const CHANGE_ONE = /^\s*(?:make|turn|set)\s+(?!(?:a|an|another|some|me|us|new|it|this|that|them)\b)(.+?)\s+(?:a (?:bit|little|lot) |much |look )?(bigger|larger|smaller|wider|narrower|taller|shorter|huge|giant|tiny|red|blue|green|yellow|orange|purple|pink|black|white|gr[ae]y|brown|gold|silver|darker|lighter|brighter|nicer|prettier|cooler)\s*[.!]*\s*$/;
+const CHANGE_ONE = /^\s*(?:make|turn|set)\s+(?!(?:a|an|another|some|me|us|new|it|this|that|them|\d+|two|three|four|five|six|seven|eight|nine|ten)\b)(.+?)\s+(?:a (?:bit|little|lot) |much |look )?(bigger|larger|smaller|wider|narrower|taller|shorter|huge|giant|tiny|red|blue|green|yellow|orange|purple|pink|black|white|gr[ae]y|brown|gold|silver|darker|lighter|brighter|nicer|prettier|cooler)\s*[.!]*\s*$/;
+function plainWords(text: string): string { return text.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N} -]+/gu, ' ').replace(/\s+/g, ' ').trim(); }
 function detectIntent(lower: string): Intent | undefined {
     const s = lower.trim();
     if (/^unlock\b/.test(s)) return 'unlock';
@@ -1480,7 +1526,7 @@ function detectIntent(lower: string): Intent | undefined {
     if (/^(make|resize|enlarge|shrink|grow|set|expand)\b.*\b(room|world|floor|wing|lounge|office|lab)\b.*\b(bigger|larger|smaller|wider|narrower|deeper|longer|shorter|huge|giant|massive|enormous|vast|gigantic|as big as (?:possible|it gets)|max(?:imum)?|biggest|largest|endless|infinite|minecraft|\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d+)/.test(s) || /^(enlarge|grow|shrink|expand)\s+(?:the |this |my )?(room|world)\b/.test(s)) return 'room-size';
     if (/^(resize|enlarge|shrink)\b/.test(s)) return 'resize';
     if (/^(make|set)\s+(?:the|my|that|this|it|its|both)\b/.test(s) && /\b(bigger|larger|smaller|wider|taller|huge|giant|tiny|\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d+)/.test(s)) return 'resize';
-    if (/^(turn|rotate|spin)\b/.test(s) || /^(?:make|have|let)\s+(?:all|both|every|each|the|my|this|that)\b.*\bfac(?:e|ing)\b/.test(s)) return 'rotate';
+    if (/^(turn|rotate|spin)\b/.test(s) || /^(?:make|have|let)\s+(?!(?:a|an|another|some|me|us|new|\d+|two|three|four|five|six|seven|eight)\b).+\bfac(?:e|ing)\b/.test(s) || /^(?:make|have|let)\s+(?:all|both|every|each|the|my|this|that)\b.*\bfac(?:e|ing)\b/.test(s)) return 'rotate';
     if (/^(put|place|set)\s+(?:a|an|another|one more|some|a few|\d+|two|three|four|five)\b/.test(s)) return 'add';
     if (/^(move|shift|slide|push|bring|put|place)\b/.test(s)) return 'move';
     if (/^(add|create|build|make|give(?: me| us)?|install|set ?up|spawn|i want|i need|we need|i'?d like|id like|insert|include)\b/.test(s)) return 'add';
@@ -1588,10 +1634,21 @@ function extractName(lower: string, clause: string, p: Planner): string | undefi
     return name ? (m[1].startsWith('\u0001') ? name : titleCase(name)) : undefined;
 }
 
+/** look7 K96: “3 more desks for frontend, backend and tests” -> one name for each desk. Empty when the names do not fit the number. */
+function deskNames(clause: string, count: number, p: Planner): string[] {
+    const m = /\b(?:desks|stations|workstations)\s*(?::|\s(for|called|named)\s)\s*(.+)$/i.exec(clause); if (!m) return [];
+    const body = m[2].split(/\s(?:with|using|in|inside|on|at|near|next to|beside|by)\s/i)[0].replace(/[\s,]*(?:please|pls)?[\s.!]*$/i, '');
+    if (!/,|&|\band\b/i.test(body) || AGENT_WORDS.some(([, re]) => re.test(` ${body.toLowerCase()} `))) return [];
+    const split = (re: RegExp): string[] => body.split(re).map(x => cleanName(p.restore(x)).replace(/^(?:a|an|the|my|our)\s+/i, '')).filter(Boolean);
+    const list = split(/\s*(?:,\s*(?:and\s+)?|&|\band\b)\s*/i), words = split(/\s*(?:,|&|\band\b|\s)\s*/i), names = list.length === count ? list : words.length === count && !body.includes('\u0001') ? words : [];
+    if (!names.length) { p.notes.push(`I could not match those names to ${count} desks, so they have standard names. Rename one with “rename desk two to API”.`); return []; }
+    if (names.some(x => /^(?:me|us|you|them|him|her|people|team|agents|work)$/i.test(x))) return [];
+    return names.map(x => { const t = x === x.toLowerCase() ? titleCase(x) : x; return /^(?:called|named)$/i.test(m[1] ?? '') || /\bdesk$/i.test(t) ? t : `${t} desk`; });
+}
 /** look7 K91: the names in “3 rooms: a, b and c” or “two rooms called A and B”, and what follows them (“with 2 desks”). */
 function roomNames(clause: string, p: Planner): { names: string[]; tail: string } {
     const m = /\brooms\s*(?::|-\s|,?\s*(?:called|named)\s)\s*(.+)$/i.exec(clause); if (!m) return { names: [], tail: '' };
-    const cut = m[1].search(/\s(?:with|using|next to|near|beside|each)\s/i), body = cut < 0 ? m[1] : m[1].slice(0, cut), tail = cut < 0 ? '' : m[1].slice(cut);
+    const cut = m[1].search(/\s(?:with|using|next to|near|beside|each)\s/i), body = (cut < 0 ? m[1] : m[1].slice(0, cut)).replace(/[\s,]*(?:please|pls|thanks|thank you)[\s.!]*$/i, '').replace(/\s+(?:in|inside|on|at)\s+(?:the |my |this )?(?:hq|headquarters|penthouse|world|place|office|building)[\s.!]*$/i, ''), tail = cut < 0 ? '' : m[1].slice(cut);
     const names = body.split(/\s*(?:,\s*(?:and\s+)?|&|\band\b)\s*/i).map(x => { const name = cleanName(p.restore(x)).replace(/^(?:a|an|the|one)\s+/i, ''); return name && name === name.toLowerCase() ? titleCase(name) : name; }).filter(Boolean);
     return names.length > 1 ? { names: names.slice(0, 8), tail } : { names: [], tail: '' };
 }
@@ -1688,7 +1745,7 @@ export function planWithRules(world: WorldSpec, prompt: string, options: RulePla
     const s = options.wallSpot;
     if (s && [s.x, s.z, s.rotation, s.elevation].every(Number.isFinite)) p.wallSpot = { x: s.x, z: s.z, rotation: s.rotation, elevation: s.elevation };
     p.keepKit = options.openGround !== true;
-    if (options.at && Number.isFinite(options.at.x) && Number.isFinite(options.at.z)) { const r = p.roomAt(options.at); p.hereFloor = r?.floor ? r.id : undefined; p.hereRoom = r?.id; }
+    if (options.at && Number.isFinite(options.at.x) && Number.isFinite(options.at.z)) { const r = p.roomAt(options.at); p.hereFloor = r?.floor ? r.id : undefined; p.hereRoom = r?.id; p.at = { x: options.at.x, z: options.at.z }; }
     p.run(String(prompt ?? '').slice(0, 2000));
     const final = p.ops.length ? applyWorldOps(world, p.ops) : undefined;
     if (final && !final.ok) {

@@ -138,9 +138,20 @@ export function unionRoomLists(a: string | undefined, b: string | undefined, cap
 }
 
 /**
+ * look7 K101: true when the file holds a later revision of this world than the window copy. The browser writes window
+ * storage to disk late, so after a hard kill it can come back with an old world that is still marked "not saved".
+ */
+export function fileWorldIsNewer(key: string, disk: string | undefined, local: string | null | undefined): boolean {
+    if (!key.startsWith('omo.world.v2:') || !disk || !local) return false;
+    const revision = (text: string): number => { try { const v = (JSON.parse(text) as { revision?: unknown } | null)?.revision; return typeof v === 'number' && Number.isInteger(v) ? v : -1; } catch { return -1; } };
+    const mine = revision(local); return mine >= 0 && revision(disk) > mine;
+}
+
+/**
  * Start-up merge between window storage and the file.
  * - `dirty` keys (changed in this window profile and not yet confirmed on disk, e.g. a quit inside the flush delay)
  *   are authoritative locally: their current value is uploaded, or removed from the file when absent locally.
+ *   Exception (look7): a world with a later revision in the file wins, see `fileWorldIsNewer`.
  * - Every other tracked key on disk is restored when window storage lacks it (wiped profile, new window) or
  *   differs (another window/profile saved a newer value since: each local write is journaled, so a clean key that
  *   differs is older than the file).
@@ -149,7 +160,7 @@ export function unionRoomLists(a: string | undefined, b: string | undefined, cap
  */
 export function mergeOnStart(local: Record<string, string>, disk: Record<string, string>, dirty: readonly string[] = []): { restore: Record<string, string>; upload: Record<string, string>; remove: string[] } {
     const restore: Record<string, string> = {}, upload: Record<string, string> = {}, remove: string[] = [];
-    const isDirty = new Set(dirty.filter(tracksKey));
+    const isDirty = new Set(dirty.filter(k => tracksKey(k) && !fileWorldIsNewer(k, disk[k], local[k])));
     const has = (o: Record<string, string>, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
     for (const k of isDirty) { if (k === ROOMS_LIST_KEY) continue; if (has(local, k)) { if (disk[k] !== local[k]) upload[k] = local[k]; } else if (has(disk, k)) remove.push(k); }
     for (const [k, v] of Object.entries(disk)) if (tracksKey(k) && k !== ROOMS_LIST_KEY && !isDirty.has(k) && local[k] !== v) restore[k] = v;

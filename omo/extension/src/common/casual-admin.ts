@@ -3,7 +3,7 @@
  * Backend"). In look6 half of 32 such requests got "I did not understand". Pure rules, no agent: a line becomes either a
  * request the planner already knows (`rewrite`) or a plain answer that says what works instead (`answer`).
  */
-import type { WorldSpec } from './world-model';
+import { roomRect, type WorldSpec } from './world-model';
 import { activeKit } from './world-style-kits';
 import { answerQuestion, worldSnapshot } from './omo-agent';
 import { planWithRules } from './world-admin-rules';
@@ -63,6 +63,8 @@ type RulePlan = ReturnType<typeof planWithRules>;
 export function planRequest(world: WorldSpec, prompt: string, options: Parameters<typeof planWithRules>[2] = {}): RulePlan {
     // Two whole lines the planner reads as something else: “it” and “this” mean the place you are in.
     const short = politeless(prompt), whole = !!newNameHere(prompt) || /^(?:make|get) (?:it|this|this place|everything)(?: a (?:bit|little|lot))?(?: much| way)? (?:bigger|larger|smaller)$/.test(short);
+    const name = newNameHere(prompt), at = options.at; // look7 K99: inside a room, “this” is that room
+    if (name && at && !/\bthis (?:world|project)\b/i.test(prompt) && world.entities.some(e => { if (e.kind !== 'room') return false; const b = roomRect(e); return at.x >= b.minX && at.x <= b.maxX && at.z >= b.minZ && at.z <= b.maxZ; })) return planWithRules(world, `rename this room to ${name}`, options);
     if (whole) { const c = casualRequest(world, prompt); if (c && 'rewrite' in c) return planWithRules(world, c.rewrite, options); }
     const plan = planWithRules(world, prompt, options), said = `${plan.explanation} ${plan.notes.join(' ')}`;
     const nearWindow = /could not find|Where should/i.test(said) && /\bwindows?\b/i.test(prompt);

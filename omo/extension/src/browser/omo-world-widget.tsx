@@ -755,15 +755,15 @@ export class OmoWorldWidget extends ReactWidget {
     /** look7 K92: Ctrl/Cmd+Z while walking takes back the last world change. Never while typing, at a desk, in the code, or in build or Shape (they have their own). */
     private walkUndoKey(event: KeyboardEvent): void {
         const c = this.focusMode.controls, a = document.activeElement, store = this.currentWorldStore();
-        if (!store || !this.room || this.configuring || this.isDisposed || !this.isVisible || this.paletteOpen || this.seat.seated || this.buildMode.active || document.body.classList.contains('omo-shaping')) return;
+        if (!store || !this.room || this.configuring || this.isDisposed || !this.isVisible || this.paletteOpen || this.worldView !== 'world' || !!this.sheet || this.dataDialogOpen || this.seat.seated || this.buildMode.active || document.body.classList.contains('omo-shaping')) return;
         if (c && (c.attached || c.typing) || !a || !this.node.contains(a) || a.matches('input, textarea, select, [contenteditable="true"]')) return;
         event.preventDefault(); event.stopImmediatePropagation(); if (event.repeat) return;
         if (!this.canEditWorld()) { this.note('You cannot change this world.'); return; }
         if (store.proposal) { this.note('Apply or discard the pending change first.'); return; }
         const label = store.undoLabel;
-        if (event.shiftKey) { if (!store.canRedo) { this.note('There is nothing to redo.'); return; } this.redoWorldChange(); this.note(this.error || 'The change is back.'); return; }
+        if (event.shiftKey) { if (!store.canRedo) { this.note('There is nothing to redo.'); return; } this.redoWorldChange(); this.note(this.error || 'The change is back.', 5000, true); return; }
         if (!store.canUndo) { this.note('There is nothing to undo.'); return; }
-        this.undoWorldChange(); this.note(this.error || `Undone: ${label ?? 'the last change'}. Ctrl+Shift+Z puts it back.`);
+        this.undoWorldChange(); this.note(this.error || `Undone: ${label ?? 'the last change'}. Ctrl+Shift+Z puts it back.`, 5000, true);
     }
     private undoWorldChange = (): void => {
         const store = this.currentWorldStore(); if (!store) return;
