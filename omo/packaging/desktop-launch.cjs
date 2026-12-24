@@ -232,14 +232,15 @@ function clearLeftover(env, log) {
     if (!python || !fs.existsSync(script) || !fs.existsSync(data)) return;
     const r = spawnSync(python, ['-I', '-B', script, data], { encoding: 'utf8', timeout: 25000 });
     log(`leftover check: ${(r.stdout || '').trim() || `exit ${r.status}`}`);
+    return /"stopped"/.test(r.stdout || '');
 }
 const FALLBACK_PORTS = 9; // DEFAULT_PORT + 1 .. + 9, in order, so a busy usual port gives the same second choice every time
 async function choosePort(settings, env = process.env, { free = portFree, leftover = clearLeftover, log = () => undefined, waitMs = 8000 } = {}) {
     const wanted = [...new Set([env.OMO_SPATIAL_PORT, settings.port, DEFAULT_PORT].map(Number).filter(p => Number.isInteger(p) && p > 0 && p < 65536))];
     if (await free(wanted[0])) return wanted[0];
     log(`port ${wanted[0]} is busy`);
-    leftover(env, log);
-    for (const end = Date.now() + waitMs; Date.now() < end; await new Promise(r => setTimeout(r, 250))) if (await free(wanted[0])) return wanted[0];
+    const stopped = leftover(env, log) === true;
+    for (const end = Date.now() + (stopped ? waitMs : 0); Date.now() < end; await new Promise(r => setTimeout(r, 250))) if (await free(wanted[0])) return wanted[0];
     for (const p of [...wanted.slice(1), ...Array.from({ length: FALLBACK_PORTS }, (_, i) => DEFAULT_PORT + 1 + i)]) if (await free(p)) return p;
     return anyFreePort();
 }

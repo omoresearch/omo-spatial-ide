@@ -1053,8 +1053,8 @@ export class RuntimeConsoleController {
                 try {
                     result = await this.service.deleteWorkspace({ workspaceId, confirmedDelete: true, confirmedBusy: action.type === 'deleteWorkspaceBusy' });
                 } catch (error) {
-                    if (epoch === this.epoch && action.type === 'deleteWorkspace' && /still has work running/.test(message(error))) {
-                        this.set({ acting: false, pending: { type: 'deleteWorkspaceBusy', workspaceId, confirmLabel: 'Delete anyway', message: message(error) } });
+                    if (epoch === this.epoch && action.type === 'deleteWorkspace' && /still has work running/.test(String((error as Error)?.message ?? error))) {
+                        this.set({ acting: false, pending: { type: 'deleteWorkspaceBusy', workspaceId, confirmLabel: 'Delete anyway', message: 'This desk still has work running. Delete it anyway? The work stops.' } });
                         return;
                     }
                     throw error;

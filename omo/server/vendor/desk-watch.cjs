@@ -45,14 +45,17 @@ const KEYISH = [
 ];
 /** `password: x`, `API_KEY=x`, `Bearer x`: hide the value, keep the name so the screen still reads. */
 const ASSIGN = /\b((?:[A-Za-z0-9]+_)*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)(?:_[A-Za-z0-9]+)*|bearer)\b(\s*[:=]\s*|\s+)("[^"]*"|'[^']*'|\S+)/gi;
+const MARK = '\u0001';
 /** Hide key/token-looking spans in one terminal line. */
 function redactDeskLine(line) {
-    let out = String(line);
-    out = out.replace(ASSIGN, (_m, name, sep, value) => (/^(bearer)$/i.test(name) && /^[a-z]+$/i.test(value) && value.length < 12) ? _m : `${name}${sep}${exports.DESK_HIDDEN}`);
-    for (const re of KEYISH)
-        out = out.replace(re, exports.DESK_HIDDEN);
+    let out = String(line).split(exports.DESK_HIDDEN).join(MARK); // look7: a line hidden once stays as it is
+    out = out.replace(ASSIGN, (_m, name, sep, value) => (/^(bearer)$/i.test(name) && /^[a-z]+$/i.test(value) && value.length < 12) || value === MARK ? _m : `${name}${sep}${MARK}`);
+    // look7: postgres://user:password@host, up to the LAST @ (a password can contain one). After ASSIGN, which hides more.
+    out = out.replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:)[^\s/]+(?=@)/gi, `$1${MARK}`);
+    for (const re of KEYISH) out = out.replace(re, MARK);
     // Long mixed letter+digit runs (API keys, hashes): one linear scan, no backtracking lookaheads.
-    out = out.replace(/[A-Za-z0-9+/_=-]{32,}/g, run => /\d/.test(run) && /[A-Za-z]/.test(run) ? exports.DESK_HIDDEN : run);
+    out = out.replace(/[A-Za-z0-9+/_=-]{32,}/g, run => /\d/.test(run) && /[A-Za-z]/.test(run) ? MARK : run);
+    out = out.split(MARK).join(exports.DESK_HIDDEN);
     return out;
 }
 function deskLineLooksKeyish(line) { return redactDeskLine(line) !== line; }

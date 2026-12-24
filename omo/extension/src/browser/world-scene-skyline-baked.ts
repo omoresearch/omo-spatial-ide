@@ -113,6 +113,22 @@ function splitPendants(mesh: THREE.Mesh, room: THREE.Object3D): THREE.Mesh | und
     mesh.add(p); return p;
 }
 
+/** look7 — move the triangles of one baked desk (baked space box) to a child mesh that can be hidden. Vertices are shared. */
+function splitDesk(mesh: THREE.Mesh, room: THREE.Object3D, box: THREE.Box3): THREE.Mesh | undefined {
+    const g = mesh.geometry, idx = g.index; if (!idx || g.groups.length) return undefined;
+    const m = new THREE.Matrix4(); for (let n: THREE.Object3D | null = mesh; n && n !== room; n = n.parent) { n.updateMatrix(); m.premultiply(n.matrix); }
+    const pos = g.getAttribute('position') as THREE.BufferAttribute, v = new THREE.Vector3(), keep: number[] = [], move: number[] = [];
+    for (let t = 0; t < idx.count; t += 3) {
+        let inside = true; for (let k = 0; k < 3 && inside; k++) inside = box.containsPoint(v.fromBufferAttribute(pos, idx.getX(t + k)).applyMatrix4(m));
+        (inside ? move : keep).push(idx.getX(t), idx.getX(t + 1), idx.getX(t + 2));
+    }
+    if (!move.length) return undefined;
+    const g2 = new THREE.BufferGeometry(); for (const [name, a] of Object.entries(g.attributes)) g2.setAttribute(name, a);
+    g2.setIndex(move); g.setIndex(keep);
+    const p = new THREE.Mesh(g2, mesh.material); p.name = `${mesh.name}-desk`; p.raycast = () => undefined; p.receiveShadow = mesh.receiveShadow; p.castShadow = mesh.castShadow;
+    mesh.add(p); return p;
+}
+
 /** world-ui r4/5 — shift a live prop (baked space: x 0..W, z -D..0) so its whole bounding box stays 5 cm inside the walls. */
 function keepInside(o: THREE.Object3D, W: number, D: number, pad = 0.05): void {
     o.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(o);
@@ -202,6 +218,14 @@ export class SkylineKitLoader {
         });
         const hanging: THREE.Mesh[] = []; room.traverse(n => { const mesh = n as THREE.Mesh; if (mesh.isMesh && !mesh.userData.pendant) hanging.push(mesh); });
         for (const mesh of hanging) splitPendants(mesh, room); // world-ui r4 fix 1
+        const deskParts: THREE.Mesh[][] = []; // look7: per baked desk, what to hide when no station stands there
+        const db = this.kit.deskBox;
+        if (db) this.kit.desks.forEach((d, i) => {
+            const x = d.x - this.kit.offset.x, z = d.z - this.kit.offset.z;
+            const box = new THREE.Box3(new THREE.Vector3(x - db.x, db.y0, z - db.back), new THREE.Vector3(x + db.x, db.y1, z + db.front));
+            deskParts[i] = [];
+            for (const mesh of hanging) { let g: THREE.Object3D | null = mesh; while (g && !/^LM_/.test(g.name)) g = g.parent; if (g?.name !== 'LM_FURN' && g?.name !== 'LM_EMIT') continue; const p = splitDesk(mesh, room, box); if (p) deskParts[i].push(p); }
+        });
         const lampByName = new Map<string, THREE.PointLight>();
         for (const L of lamps) {
             const pl = new THREE.PointLight(new THREE.Color(...L.color), L.intensity * (/^DeskLamp/.test((L as { name?: string }).name ?? '') ? 0.45 : 0.8), L.distance, 2); // world-ui (1): desk lamps no longer burn the desk tops
@@ -250,6 +274,13 @@ export class SkylineKitLoader {
             holders.set(g.id, h);
         });
         root.userData.kitGroupHolders = holders;
+        /** look7: show only the baked desks a station stands on. The lamp goes dark, it is not removed (a changed light count recompiles every shader). */
+        const deskLamps = this.kit.desks.map(d => [...lampByName].filter(([n, l]) => /^DeskLamp/.test(n) && Math.abs(l.position.x + this.kit.offset.x - d.x) < 1.2 && Math.abs(l.position.z + this.kit.offset.z - d.z) < 1.2).map(([, l]) => ({ l, full: l.intensity })));
+        root.userData.showDesks = (used: ReadonlySet<number>): number => {
+            let hidden = 0;
+            deskParts.forEach((parts, i) => { const on = used.has(i); if (!on && parts.length) hidden++; for (const p of parts) p.visible = on; for (const { l, full } of deskLamps[i]) l.intensity = on ? full : 0; });
+            return hidden;
+        };
         /** Move every group to `places` (world spots; missing = home). */
         root.userData.placeGroups = (places: ReadonlyMap<string, { x: number; z: number; rotation: number }>): number => {
             let moved = 0;

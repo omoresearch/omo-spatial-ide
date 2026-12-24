@@ -4,7 +4,7 @@ const ROOT = path.resolve(__dirname, '../..'), lib = p => require(path.join(ROOT
 const { planWithRules } = lib('common/world-admin-rules.js'), { casualRequest } = lib('common/casual-admin.js');
 const { applyWorldOps } = lib('common/world-model.js'), { activeKit } = lib('common/world-style-kits.js'), { WORLD_TEMPLATES } = lib('common/world-templates.js');
 const kitWorld = () => { const t = WORLD_TEMPLATES.find(x => activeKit(x.world)); assert.ok(t, 'a template with a finished kit room'); return { ...JSON.parse(JSON.stringify(t.world)), revision: 0 }; };
-const plan = (w, q) => { const c = casualRequest(w, q); if (c && 'answer' in c) return { explanation: c.answer, ops: [], notes: [], answered: true }; return planWithRules(w, c ? c.rewrite : q); };
+const plan = (w, q) => lib('common/casual-admin.js').planRequest(w, q); // the same path the app uses
 
 test('casual requests get a change or a useful answer, never "I did not understand"', () => {
     for (const q of ['can u make it bigger', 'this room is ugly make it nicer', 'where is my terminal', 'rename this to Backend', 'make it night', 'its too dark in here', 'clean this place up', 'can we have a library',
@@ -51,7 +51,7 @@ test('PATH from the login shell: noisy profile, slow profile, other shells', asy
 test('port: the usual port is waited for after a leftover check, and the second choice is steady', async () => {
     const { choosePort } = require(path.join(ROOT, 'packaging/desktop-launch.cjs'));
     let busy = 3, checks = 0; const free = async p => p !== 3290 || --busy < 0;
-    assert.equal(await choosePort({}, {}, { free, leftover: () => { checks++; }, waitMs: 3000 }), 3290); assert.equal(checks, 1);
+    assert.equal(await choosePort({}, {}, { free, leftover: () => { checks++; return true; }, waitMs: 3000 }), 3290); assert.equal(checks, 1);
     assert.equal(await choosePort({}, {}, { free: async p => p > 3291, leftover: () => {}, waitMs: 10 }), 3292);
 });
 test('code-base arrange: everything in a room moves with it (a coffee table stayed behind)', () => {
@@ -127,4 +127,52 @@ test('bell with Claude status on: a job with an approval in it still says finish
     step(24000, 'working'); assert.equal(hub.unread, 0, 'answered'); step(300, 'idle');
     assert.deepEqual(got, ['approval', 'finished']);
     step(250, 'working'); step(1000, 'idle'); assert.equal(got.length, 2, 'a short reply stays quiet');
+});
+test('review M3: ordinary requests are never captured by the casual rules', () => {
+    let w = kitWorld(); w = applyWorldOps(w, planWithRules(w, 'add a lamp').ops).world; w = applyWorldOps(w, planWithRules(w, 'add a room called Library').ops).world;
+    for (const q of ['remove the lamp', 'add a room called Cafe', 'add 2 desks to the library', 'rename this room to Kitchen', 'tidy up and add 2 plants', 'add a dark sofa', 'add a room called Night Shift', 'rename the library to Night lab'])
+        assert.deepEqual(plan(w, q).steps, planWithRules(w, q).steps, q);
+    const n = applyWorldOps(w, plan(w, 'rename this room to Kitchen').ops); assert.ok(n.ok); assert.doesNotMatch(n.world.name, /room to/);
+});
+test('review M2: sharing never shows more than look6 did, and the server hides the same', () => {
+    const C = lib('common/desk-watch.js'), S = require(path.join(ROOT, 'server/vendor/desk-watch.cjs'));
+    for (const l of ['git clone https://token:p@TAILSECRET@github.com/a/b', 'https://token:x1@h/p?api_key=SHORTKEY', 'postgres://app:a@TAILSECRET@db/x', 'API_TOKEN=abc123secret', 'password: hunter2hunter2']) {
+        const out = C.redactDeskLine(l); assert.doesNotMatch(out, /TAILSECRET|SHORTKEY|abc123secret|hunter2/, out); assert.equal(S.redactDeskLine(out), out, 'client then server'); assert.equal(S.redactDeskLine(l), out, 'server alone');
+    }
+});
+test('review S5/S7: microphone, Git and web addresses', () => {
+    const { plainError } = lib('common/plain-error.js');
+    assert.match(plainError(new DOMException('Permission denied', 'NotAllowedError')), /microphone is not allowed/);
+    assert.match(plainError(new Error('spawn git ENOENT')), /Git is not installed/);
+    assert.match(plainError(new Error('/home/k/work/app already exists and is not empty. Use Open folder.')), /already exists and is not empty/);
+    assert.match(plainError(new Error('Could not load https://example.com/docs/page')), /https:\/\/example\.com\/docs\/page/);
+    assert.match(plainError(new Error("'websocketd' is running in this tab; finish or interrupt it first")), /websocketd/);
+});
+test('a new room beside a floor stays near you (the world grew to 388 m)', () => {
+    const { planLayout } = lib('common/project-arrange.js'); let w = kitWorld(); w = applyWorldOps(w, planWithRules(w, 'make a meeting room').ops).world;
+    const p = planLayout(w, { summary: 's', zones: [{ name: 'Backend', why: 'a', desks: [{ name: 'Api', tabs: [{ name: 'Shell', kind: 'shell' }] }] }] }); w = applyWorldOps(w, p.proposal.ops).world;
+    const n = applyWorldOps(w, planWithRules(w, 'add a room called Library').ops); assert.ok(n.ok); assert.ok(n.world.shell.width < 120, String(n.world.shell.width));
+});
+test('review S1: undo history never stops a world from being saved', () => {
+    const { WorldStore } = lib('browser/world-store.js'), map = new Map(), LIMIT = 700_000;
+    const storage = { getItem: k => map.get(k) ?? null, removeItem: k => void map.delete(k), setItem: (k, v) => { let n = v.length; for (const [a, b] of map) if (a !== k) n += b.length; if (n > LIMIT) throw new Error('QuotaExceededError'); map.set(k, String(v)); } };
+    for (let i = 0; i < 40; i++) { const s = new WorldStore({ projectUri: `file:///p${i}`, storage }); s.load(); for (const q of ['add a plant', 'add a lamp', 'add a plant', 'add a desk']) { s.propose({ source: 'admin', summary: q, ops: planWithRules(s.world, q).ops }); assert.ok(s.apply().ok, `project ${i}: ${q}`); } }
+});
+test('a desk is found by the exact name the app shows, and a new floor gets the agent that was asked for', () => {
+    const w = kitWorld(), name = w.entities.find(e => e.kind === 'station' && /·/.test(e.label ?? e.station.name)); assert.ok(name);
+    const r = planWithRules(w, `move ${name.label ?? name.station.name} left 1 m`); assert.doesNotMatch(r.explanation, /could not find/); 
+    const f = planWithRules(w, 'make a meeting room with 3 claude desks'), desks = f.ops.filter(o => o.op === 'add' && o.entity.kind === 'station'); assert.equal(desks.length, 3);
+    for (const d of desks) assert.equal(d.entity.station.tabs[0].kind, 'claude'); assert.ok(applyWorldOps(w, f.ops).ok);
+});
+test('blocker: after an arrange with a floor present, home is on the ground, not on the floor 200 m away', () => {
+    const { worldArrival } = lib('browser/world-scene-collision.js'), { planLayout } = lib('common/project-arrange.js'); let w = kitWorld();
+    w = applyWorldOps(w, planWithRules(w, 'make a meeting room').ops).world;
+    const p = planLayout(w, { summary: 's', zones: ['Backend', 'Frontend', 'Tests'].map(name => ({ name, why: 'x', desks: [{ name: `${name} desk`, tabs: [{ name: 'Shell', kind: 'shell' }] }] })) });
+    assert.ok(p.proposal, p.explanation); w = applyWorldOps(w, p.proposal.ops).world;
+    const home = worldArrival(w.shell, w.entities); assert.ok(Math.abs(home.x) < 60, `home x ${home.x}`); assert.ok(w.shell.width < 150, `world width ${w.shell.width}`);
+});
+test('rooms with a named thing, and "face the window", do what was asked', () => {
+    const w = kitWorld(), r = planWithRules(w, 'make a room with a sofa'); assert.ok(r.ops.some(o => o.entity?.decor === 'sofa'), r.steps.join('; ')); assert.ok(!r.ops.some(o => o.entity?.kind === 'station'), 'no desks nobody asked for');
+    const f = plan(w, 'make the first desk face the window'); assert.ok(!f.ops.some(o => o.op === 'add'), f.steps.join('; '));
+    assert.match(plan(w, 'take me to the meeting room').explanation, /Ctrl\+K/); assert.match(plan(w, 'make it bigger').explanation, /built at one size/);
 });

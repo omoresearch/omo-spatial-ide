@@ -7,6 +7,8 @@
  * recent-workspaces all follow. A project with no room gets the starter penthouse straight away (no world wizard):
  * the world is the background of work, not a setup step.
  */
+import { WindowService } from '@theia/core/lib/browser/window/window-service'; // look7
+import { StopReason } from '@theia/core/lib/common/frontend-application-state'; // look7
 import URI from '@theia/core/lib/common/uri';
 import type { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import type { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service';
@@ -34,6 +36,8 @@ export interface HomeHost {
 export interface HomeDeps {
     service?: OmoHomeService;
     workspace: WorkspaceService;
+    /** look7: asks about unsaved files before a project switch. */
+    windows?: WindowService;
     dialogs: FileDialogService;
     files: FileService;
     editors: EditorManager;
@@ -140,18 +144,21 @@ export class HomeController {
         this.open(path); return undefined;
     }
     /** Open a folder as THE project (same window, Theia reloads onto it). */
-    open(path: string): void {
+    open(path: string): void { void this.openNow(path); }
+    /**
+     * look7: ask about unsaved files first. Theia changed the page address before it asked, so after Cancel the next load
+     * opened the other project, and this screen stayed on "Opening…" with every button off.
+     */
+    private async openNow(path: string): Promise<void> {
+        const name = path.split('/').pop() || 'project', windows = this.deps.windows;
+        this.busy = `Opening ${name}…`; this.host.update();
+        if (windows && !await windows.isSafeToShutDown(StopReason.Reload)) {
+            this.busy = ''; this.error = `${name} is ready, but it was not opened: you have unsaved changes. Save them, then open it from Recent or Open folder.`;
+            this.host.update(); return;
+        }
+        windows?.setSafeToShutDown();
         try { session()?.removeItem(SKIP_REOPEN_KEY); local()?.setItem(LAST_PROJECT_KEY, path); } catch { /* private mode */ }
-        this.busy = `Opening ${path.split('/').pop() ?? 'project'}…`; this.host.update();
-        const before = this.host.project()?.path.fsPath();
         this.deps.workspace.open(URI.fromFilePath(path), { preserveWindow: true });
-        // look7: "You have unsaved changes" > Cancel keeps this page. The screen stayed on "Opening…" with every button off.
-        window.setTimeout(() => {
-            if (!this.busy) return;
-            this.busy = ''; this.error = `${path.split('/').pop() ?? 'The project'} was not opened. If you have unsaved changes, save them (Cmd+S or Ctrl+S) and try again.`;
-            try { if (before) local()?.setItem(LAST_PROJECT_KEY, before); } catch { /* private mode */ }
-            this.host.update();
-        }, 6000);
     }
     readonly openFolder = (): void => { void (async () => {
         const start = this.info?.home ? await this.deps.files.resolve(URI.fromFilePath(this.info.home)).catch(() => undefined) : undefined;

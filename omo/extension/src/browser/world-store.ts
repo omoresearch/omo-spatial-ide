@@ -246,7 +246,7 @@ export class WorldStore {
         const before = this.world;
         const result = applyWorldOps(before, pending.ops);
         if (!result.ok) { this.fail(result.error); return result; }
-        if (!this.write(this.key, JSON.stringify(result.world))) { const error = 'The world could not be saved. Check browser storage.'; this.fail(error); return { ok: false, error }; }
+        if (!this.writeWorld(JSON.stringify(result.world))) { const error = 'The world could not be saved. Check browser storage.'; this.fail(error); return { ok: false, error }; }
         this.current = result.world; this.pending = undefined; this.previewWorld = undefined;
         this.push(this.undoStack, { label: pending.summary, before, after: result.world, ops: pending.ops });
         this.redoStack = []; this.saveUndo();
@@ -270,7 +270,7 @@ export class WorldStore {
         if (this.remoteOn) return this.applyRemote(inverse, `Undo ${entry.label}`, 'undo', entry); // t3:mp2
         const result = applyWorldOps(this.world, inverse);
         if (!result.ok) return this.fail(`Could not undo “${entry.label}”: ${result.error}`);
-        if (!this.write(this.key, JSON.stringify(result.world))) return this.fail('The world could not be saved. Check browser storage.');
+        if (!this.writeWorld(JSON.stringify(result.world))) return this.fail('The world could not be saved. Check browser storage.');
         this.undoStack.pop(); this.redoStack.push(entry); this.saveUndo();
         this.current = result.world; this.lastError = '';
         this.emit('undo');
@@ -284,7 +284,7 @@ export class WorldStore {
         if (this.remoteOn) return this.applyRemote(entry.ops, entry.label, 'redo', entry); // t3:mp2
         const result = applyWorldOps(this.world, entry.ops);
         if (!result.ok) return this.fail(`Could not redo “${entry.label}”: ${result.error}`);
-        if (!this.write(this.key, JSON.stringify(result.world))) return this.fail('The world could not be saved. Check browser storage.');
+        if (!this.writeWorld(JSON.stringify(result.world))) return this.fail('The world could not be saved. Check browser storage.');
         this.redoStack.pop(); this.push(this.undoStack, { ...entry, before: this.world, after: result.world }); this.saveUndo();
         this.current = result.world; this.lastError = '';
         this.emit('redo');
@@ -326,19 +326,31 @@ export class WorldStore {
     private get undoKey(): string { return `omo.undo.v1:${this.options.projectUri}`; }
     private saveUndo(): void {
         if (this.remoteOn) return;
-        for (let keep = 8; keep >= 1; keep = Math.floor(keep / 2)) {
-            const text = JSON.stringify(this.undoStack.slice(-keep));
-            if (text.length < 400_000 && this.write(this.undoKey, text)) return;
+        // review S1: small, and for the last three projects only, so undo never fills the storage the worlds need
+        const keys = [this.undoKey, ...this.undoKeys().filter(k => k !== this.undoKey)];
+        for (const old of keys.slice(3)) this.drop(old);
+        this.write(UNDO_INDEX, JSON.stringify(keys.slice(0, 3)));
+        for (let keep = 4; keep >= 1; keep--) {
+            const text = JSON.stringify(this.undoStack.slice(-keep).map(({ ops: _ops, ...rest }) => rest));
+            if (text.length < 150_000 && this.write(this.undoKey, text)) return;
         }
-        this.write(this.undoKey, '[]');
+        this.drop(this.undoKey);
+    }
+    private undoKeys(): string[] { try { const v = JSON.parse(this.read(UNDO_INDEX) ?? '[]'); return Array.isArray(v) ? v.filter(k => typeof k === 'string' && k.startsWith('omo.undo.v1:')) : []; } catch { return []; } }
+    private drop(key: string): void { try { this.options.storage?.setItem(key, '[]'); } catch { /* full: nothing to free */ } }
+    /** The world matters more than its history: when storage is full, the history goes first. */
+    private writeWorld(text: string): boolean {
+        if (this.write(this.key, text)) return true;
+        for (const k of new Set([this.undoKey, ...this.undoKeys()])) this.drop(k);
+        return this.write(this.key, text);
     }
     private restoreUndo(): void {
         if (this.remoteOn || this.undoStack.length || !this.current) return;
         try {
             const list = JSON.parse(this.read(this.undoKey) ?? '[]') as HistoryEntry[];
             const last = Array.isArray(list) ? list[list.length - 1] : undefined;
-            if (!last || !list.every(e => typeof e?.label === 'string' && Array.isArray(e.ops) && !!e.before?.entities && !!e.after?.entities) || !sameWorld(last.after, this.current)) return;
-            this.undoStack = list;
+            if (!last || !list.every(e => typeof e?.label === 'string' && !!e.before?.entities && !!e.after?.entities) || !sameWorld(last.after, this.current)) return;
+            this.undoStack = list.map(e => ({ ...e, ops: diffWorlds(e.before, e.after) })); // review N2: JSON drops "cleared" values, so the steps are worked out again
         } catch { /* no history */ }
     }
     private read(key: string): string | null { try { return this.options.storage?.getItem(key) ?? null; } catch { return null; } }
@@ -388,6 +400,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
     return ka.length === kb.length && ka.every(k => deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 /** Same content (entity order and revision ignored). */
+const UNDO_INDEX = 'omo.undo.index';
 export function sameWorld(a: WorldSpec, b: WorldSpec): boolean {
     if (a.name !== b.name || !deepEqual(a.shell, b.shell) || !deepEqual(a.site, b.site) || a.entities.length !== b.entities.length) return false; // r4: + site
     const map = new Map(b.entities.map(e => [e.id, e]));

@@ -49,6 +49,7 @@ function loginShellPath(shell, env, timeoutMs = 5000) {
         try {
             child = spawn(shell, ['-ilc', `printf '${PATH_MARK}%s${PATH_MARK}' "$PATH"`], { env: { ...env, TERM: 'dumb', DISABLE_AUTO_UPDATE: 'true' }, stdio: ['ignore', 'pipe', 'ignore'], detached: true });
         } catch { finish(''); return; }
+        process.once('exit', stop); child.once('close', () => process.removeListener('exit', stop)); // quitting meanwhile leaves no shell behind
         child.stdout.on('data', c => { if (out.length < 1 << 20) out += c; if (parseLoginPath(out)) { stop(); finish(parseLoginPath(out)); } });
         child.on('error', () => finish(''));
         child.on('close', () => finish(parseLoginPath(out)));

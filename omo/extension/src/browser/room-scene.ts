@@ -612,6 +612,8 @@ export class RoomScene {
         }
         if (this.skyFx) this.skyFx.useEnvironment(pack?.env ?? kitShell?.env); /* World Director: the pack's probe */ // sky:merge M1 — the kit's baked reflection probe replaces the generic room environment
         this.applyKitView(); // world-ui (1, 3)
+        { const show = kitShell?.root.userData.showDesks as ((used: ReadonlySet<number>) => number) | undefined; // look7: a removed desk left its baked desk and a dead screen
+            this.renderer.domElement.dataset.kitDesksHidden = String(show ? show(new Set(stations.map(e => kitDeskIndex(kit!, e.transform)))) : 0); }
         { const place = kitShell?.root.userData.placeGroups as ((p: Map<string, { x: number; z: number; rotation: number }>) => number) | undefined; // arrange-kit-furniture: the kit's furniture where the world puts it
             const n = place ? place(kitGroupPlaces(kit!, world)) : 0; this.renderer.domElement.dataset.kitGroupsMoved = String(n); if (place) this.renderer.shadowMap.needsUpdate = true;
             // Test hook: where each group's holder REALLY is in the scene (its world matrix, world metres), not where it was asked to be.
@@ -893,6 +895,12 @@ export class RoomScene {
     /** Test hook: stand the walker at a pose (walk mode) and draw it at once. */
     /** look2: the world this scene draws (read-only), for code that must stand at a world desk (bell "Go to desk"). */
     currentWorld(): WorldSpec | undefined { return this.world; }
+    /** look7: stand in front of a desk that is on another floor than you. On the same floor nothing moves. */
+    standNearDesk(id: string): void {
+        const world = this.world, desk = world?.entities.find(e => e.id === id && e.kind === 'station'); if (!world || !desk || !this.walker) return;
+        const at = this.walker.pose, t = desk.transform; if (floorAt(world, at)?.id === floorAt(world, t)?.id) return;
+        this.standAt({ ...at, x: t.x + Math.sin(t.rotation) * 1.3, z: t.z + Math.cos(t.rotation) * 1.3, yaw: t.rotation, pitch: -0.1 }); this.floorChanged();
+    }
     standAt(pose: PlayerPose): void {
         if (!this.walker) return;
         this.walker.pose = { ...pose }; this.smoother.snap(this.walker.pose);

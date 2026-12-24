@@ -102,7 +102,7 @@ export class NotificationsHub {
             const label = `${agentLabel(agent.kind, agent.tabName)} (${DESK_NAME[agent.desk] ?? agent.desk})`;
             const quiet = watching === agent.desk;
             if (real && old.ready !== false) { // t2:agents: the first real reading after load is history, not news
-                if (busy(old.real) && real.status === 'idle' && now - (old.busySince ?? now) >= FINISH_MIN_MS && !quiet && !approval) this.add('finished', agent.desk, label, tab?.id);
+                if (busy(old.real) && real.status === 'idle' && now - (old.busySince ?? now) >= FINISH_MIN_MS && !quiet) this.add('finished', agent.desk, label, tab?.id);
                 if (real.status === 'waiting-approval' && old.real !== 'waiting-approval') this.add('approval', agent.desk, label, tab?.id, SOURCE_TEXT[real.source]);
                 if (real.status === 'exited' && old.real !== 'exited' && old.state === 'running' && tab?.state === 'running') this.add('ended', agent.desk, label, tab?.id, SOURCE_TEXT[real.source]);
             } else if (!real) {

@@ -439,7 +439,8 @@ class Planner {
         for (const e of this.draft.entities) {
             if (filter && !filter(e)) continue;
             let score = 0;
-            for (const [alias, weight] of this.aliases(e)) {
+            for (const [raw, weight] of this.aliases(e)) {
+                const alias = raw.toLowerCase().replace(/[^a-z0-9 -]+/g, ' ').replace(/\s+/g, ' ').trim(); // look7: “Code · Claude” was not found by its own name
                 if (!alias) continue;
                 if (text.includes(` ${alias} `) || text.includes(` ${alias}s `)) score = Math.max(score, weight * 100 + alias.length);
             }
@@ -527,7 +528,7 @@ class Planner {
         if (recent) return recent.id;
         if (e.kind !== 'station' && e.kind !== 'monitor-wall' && e.kind !== 'web-wall' && e.kind !== 'review-screen' && e.kind !== 'mirror') return undefined;
         let best: RoomEntity | undefined, most = -1;
-        for (const r of list) { const n = stations(this.draft).filter(d => this.roomAt(d.transform)?.id === r.id).length; if (n > most) { most = n; best = r; } }
+        for (const r of list.filter(x => !x.floor)) { const n = stations(this.draft).filter(d => this.roomAt(d.transform)?.id === r.id).length; if (n > most) { most = n; best = r; } }
         return best?.id;
     }
 
@@ -841,7 +842,7 @@ class Planner {
     openUp(): boolean {
         const shell = this.draft.shell;
         if (shell.open) return true;
-        if (rooms(this.draft).length) return this.push({ op: 'shell', shell: { open: true } }, ' — rooms stay as they are');
+        if (rooms(this.draft).some(r => !r.floor)) return this.push({ op: 'shell', shell: { open: true } }, ' — rooms stay as they are');
         if (shell.width > ROOM_MAX || shell.depth > ROOM_MAX) return this.push({ op: 'shell', shell: { open: true } });
         const before = this.ops.length;
         const main: RoomEntity = { id: this.uniqueId('main-room'), kind: 'room', label: 'Main room', transform: { x: 0, z: 0, rotation: 0 }, width: shell.width, depth: shell.depth, doors: ['front'] };
@@ -877,13 +878,16 @@ class Planner {
         const module = lounge ? 'lounge' : /\b(library|reading|books?)\b/.test(lower) ? 'library' : 'studio';
         const ops = addFloorOps(this.draft, module);
         if (!ops.length) { this.notes.push('This place already has the most floors it can hold.'); return undefined; }
-        const max = ops.length - 1, keep = desks ? Math.min(desks, max) : module === 'studio' ? max : 0;
+        const max = ops.length - 1, things = desks ? [] : DECOR_WORDS.filter(([, re]) => re.test(/\bwith\b(.*)$/.exec(lower)?.[1] ?? '')).map(([k]) => k), keep = desks ? Math.min(desks, max) : module === 'studio' && !things.length ? max : 0;
         const room = (ops[0] as { entity: RoomEntity }).entity;
         if (!this.push({ op: 'add', entity: { ...room, label } }, ' — its own floor, so this room stays as it is')) return undefined;
         ops.slice(1, 1 + keep).forEach((op, i) => {
             const e = (op as { entity: StationEntity }).entity, name = `${label} desk${keep > 1 ? ` ${i + 1}` : ''}`;
-            this.push({ op: 'add', entity: { ...e, label: name, station: { ...e.station, name } } });
+            const agent = AGENT_WORDS.find(([k, re]) => k !== 'shell' && re.test(lower))?.[0]; // review S4: the agent that was asked for
+            const station = agent ? { ...e.station, name, kind: 'shell' as const, tabs: [{ name: TAB_TITLE[agent], kind: agent }, { name: 'Shell', kind: 'shell' as TabKind }] } : { ...e.station, name };
+            this.push({ op: 'add', entity: { ...e, label: name, station: station as StationEntity['station'] } });
         });
+        if (things.length) { const was = this.targetRoom; this.targetRoom = room.id; try { for (const k of things) this.addMany(k, ` add a ${k} `, 1, undefined, 1); } finally { this.targetRoom = was; } } // look7: “a room with a sofa” gave three desks and no sofa
         if (desks > keep) this.notes.push(`A new floor starts with ${keep} desk${keep === 1 ? '' : 's'}.`);
         this.notes.push(`To go there: Ctrl+K, then “Go to ${label}”.`);
         return room.id;
@@ -940,8 +944,8 @@ class Planner {
      */
     placeRoom(room: RoomEntity, near?: { x: number; z: number }): { x: number; z: number; door: WallSide; neighbour?: RoomEntity } | undefined {
         const hw = room.width / 2, hd = room.depth / 2, gap = 2;
-        const list = rooms(this.draft);
-        const things = this.draft.entities.filter(e => e.kind !== 'room');
+        const floors = rooms(this.draft).filter(r => r.floor), list = rooms(this.draft).filter(r => !r.floor); // look7: next to a floor, the world grew to 388 m
+        const things = this.draft.entities.filter(e => e.kind !== 'room' && !floors.some(f => within(rectOf(e), rectOf(f), 0)));
         const anchors: Array<{ rect: { minX: number; maxX: number; minZ: number; maxZ: number }; room?: RoomEntity }> = list.map(r => ({ rect: roomRect(r), room: r }));
         if (!anchors.length && things.length) {
             const xs = things.map(e => e.transform.x), zs = things.map(e => e.transform.z);
@@ -1143,7 +1147,19 @@ class Planner {
         return t;
     }
 
+    /** Turn a thing towards another thing, or towards the nearest outer wall for “the window”. A person at a desk looks at -z of the desk. */
+    face(what: string, where: string): void {
+        const target = this.one(what, 'thing'); if (!target || this.locked(target)) return;
+        const t = target.transform; let dx = 0, dz = 0;
+        if (/\b(window|windows|glass|view|outside|city)\b/.test(where)) dz = -1; // the glass side is the back (-z) in every built room
+        else { const to = this.one(where, 'thing'); if (!to) return; dx = to.transform.x - t.x; dz = to.transform.z - t.z; }
+        const seat = target.kind === 'station', q = Math.round((seat ? Math.atan2(-dx, -dz) : Math.atan2(dx, dz)) / (Math.PI / 2)); let rotation = q * Math.PI / 2; if (rotation > Math.PI - 1e-9) rotation -= 2 * Math.PI;
+        if (Math.abs(rotation - t.rotation) < 0.01) { this.notes.push(`${entityName(target)} already faces that way.`); return; }
+        this.push({ op: 'move', id: target.id, transform: { ...t, rotation: round(rotation * 1000) / 1000 + 0 } }); this.lastRefs = [target.id];
+    }
     rotate(lower: string): void {
+        const facing = /^\s*(?:(?:make|have|let|turn|rotate|spin)\s+)?(.+?)\s+(?:to\s+)?fac(?:e|ing)\s+(?:the\s+|a\s+)?(.+?)\s*$/.exec(lower); // look7: “make the first desk face the window”
+        if (facing) { this.face(facing[1], facing[2]); return; }
         const target = this.one(stripVerb(lower).replace(/\b(around|round|by|\d+\s*(?:degrees?|°)|left|right|clockwise|counter-?clockwise|anti-?clockwise|to face.*)\b/g, ' '), 'thing');
         if (!target || this.locked(target)) return;
         const deg = /(\d+)\s*(?:degrees?|°)/.exec(lower);
@@ -1343,7 +1359,7 @@ function detectIntent(lower: string): Intent | undefined {
     if (/^(make|resize|enlarge|shrink|grow|set|expand)\b.*\b(room|world|floor|wing|lounge|office|lab)\b.*\b(bigger|larger|smaller|wider|narrower|deeper|longer|shorter|huge|giant|massive|enormous|vast|gigantic|as big as (?:possible|it gets)|max(?:imum)?|biggest|largest|endless|infinite|minecraft|\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d+)/.test(s) || /^(enlarge|grow|shrink|expand)\s+(?:the |this |my )?(room|world)\b/.test(s)) return 'room-size';
     if (/^(resize|enlarge|shrink)\b/.test(s)) return 'resize';
     if (/^(make|set)\s+(?:the|my|that|this|it|its|both)\b/.test(s) && /\b(bigger|larger|smaller|wider|taller|huge|giant|tiny|\d+(?:\.\d+)?\s*(?:x|×|by)\s*\d+)/.test(s)) return 'resize';
-    if (/^(turn|rotate|spin)\b/.test(s)) return 'rotate';
+    if (/^(turn|rotate|spin)\b/.test(s) || /^(?:make|have|let)\s+(?:the|my|this|that)\b.*\bfac(?:e|ing)\b/.test(s)) return 'rotate';
     if (/^(put|place|set)\s+(?:a|an|another|one more|some|a few|\d+|two|three|four|five)\b/.test(s)) return 'add';
     if (/^(move|shift|slide|push|bring|put|place)\b/.test(s)) return 'move';
     if (/^(add|create|build|make|give(?: me| us)?|install|set ?up|spawn|i want|i need|we need|i'?d like|id like|insert|include)\b/.test(s)) return 'add';

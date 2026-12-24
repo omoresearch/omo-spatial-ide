@@ -22,7 +22,7 @@
  *           - the answer must be JSON {summary, explanation, ops}; ops are checked with
  *             applyWorldOps against the sent world plus a no-secrets / no-host-paths scan.
  */
-import { casualRequest } from '../common/casual-admin'; // look7
+import { planRequest } from '../common/casual-admin'; // look7
 import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -319,9 +319,7 @@ export class WorldAdminBackend implements WorldAdminService {
             // smart-arrange — "undo that", "move the tests closer", "arrange it based on the code base" come first.
             const smart = await this.smartPlan(world, prompt, input);
             if (smart) return smart;
-            const casual = casualRequest(world, prompt); // look7: how people really type
-            if (casual && 'answer' in casual) return { proposal: null, explanation: casual.answer, planner, steps: [], notes: [] };
-            const result = planWithRules(world, casual ? casual.rewrite : prompt, input.wallSpot ? { wallSpot: input.wallSpot } : {});
+            const result = planRequest(world, prompt, input.wallSpot ? { wallSpot: input.wallSpot } : {}); // look7: also how people really type
             // smart-arrange — the rules did not understand: the user's own agent may plan it (asked once), never a bare "did not understand".
             if (!result.proposal && /did not understand|could not tell what/.test(`${result.explanation} ${result.notes.join(' ')}`)) {
                 const free = await this.freeFormPlan(world, prompt, input);

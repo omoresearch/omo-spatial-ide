@@ -1,6 +1,8 @@
+import { activeKit } from '../common/world-style-kits'; // look7
 import { looksLikeApproval } from './notifications-hub'; // look7
 import { plainSentence } from '../common/plain-error'; // look7
 import { MessageService } from '@theia/core/lib/common/message-service';
+import { WindowService } from '@theia/core/lib/browser/window/window-service'; // look7
 import { starterTheme } from './starter-world'; // world-ui (g)
 import { worldLoadGate } from './world-load-gate'; // r6
 import * as React from 'react';
@@ -237,6 +239,7 @@ export class OmoWorldWidget extends ReactWidget {
     @inject(OmoHomeService) @optional() protected readonly homeService?: OmoHomeService;
     @inject(OmoSeatService) protected readonly seat!: OmoSeatService;
     @inject(MessageService) protected readonly messages!: MessageService; // look7
+    @inject(WindowService) protected readonly windows!: WindowService; // look7
     @inject(OmoClaudePanel) @optional() protected readonly claudePanel?: OmoClaudePanel;
     private home?: HomeController;
     private homeController(): HomeController {
@@ -249,7 +252,7 @@ export class OmoWorldWidget extends ReactWidget {
                         c.pose = { ...c.pose, ...pose }; this.worldScene?.invalidate(); canvas.dataset.seatPose = `${pose.x.toFixed(2)},${pose.z.toFixed(2)}`; return; }
                     if (++tries < 60 && !this.isDisposed) window.setTimeout(go, 200); }; go(); },
             update: () => this.update()
-        }, { service: this.homeService, workspace: this.workspace, dialogs: this.dialogs, files: this.files, editors: this.editors, seat: this.seat, claude: this.claudePanel });
+        }, { service: this.homeService, workspace: this.workspace, windows: this.windows, dialogs: this.dialogs, files: this.files, editors: this.editors, seat: this.seat, claude: this.claudePanel });
     }
     /** ide-home: the open-project home screen or seating decided the first run; the old first-run screens stay away. */
     private homeOwnsFirstRun(): boolean { return this.homeController().suppressOnboarding; }
@@ -286,6 +289,7 @@ export class OmoWorldWidget extends ReactWidget {
         return undefined;
     }
     /** Desk agents (Claude/Codex/Hermes/dsh tabs) as loops of the room each desk stands in; idle/exited are not loops. */
+    private askedSince = new Map<string, number>(); // look7: when the question first showed, so "oldest first" is true
     private deskLoopInputs(now: number): DeskAgentInput[] {
         const out: DeskAgentInput[] = [], tabRefs: string[] = [];
         for (const info of this.stationList) {
@@ -296,7 +300,8 @@ export class OmoWorldWidget extends ReactWidget {
                 tabRefs.push(`${ws.id}:${tab.id}:${tab.kind}`);
                 const readings = [...(this.agentSignalPoller?.get(`${info.id}:${tab.id}`) ?? [])], st = this.deskState(info.id);
                 // look7: without the opt-in Claude hook nothing said "needs you"; the approval question on the screen does
-                if (st.phase === 'live' && st.activeTabId === tab.id && looksLikeApproval(st.lines)) readings.push({ status: 'waiting-approval', source: 'screen', at: now });
+                if (st.phase === 'live' && st.activeTabId === tab.id && looksLikeApproval(st.lines)) { const k = `${info.id}:${tab.id}`; if (!this.askedSince.has(k)) this.askedSince.set(k, now); readings.push({ status: 'waiting-approval', source: 'screen', at: this.askedSince.get(k)! }); }
+                else this.askedSince.delete(`${info.id}:${tab.id}`);
                 if (!readings.length) continue;
                 const m = mergeStatus(readings, now);
                 out.push({ desk: info.id, deskName: info.name, tabId: tab.id, agent: tab.name || tab.kind, status: m.status, at: m.at, area });
@@ -640,7 +645,7 @@ export class OmoWorldWidget extends ReactWidget {
         document.addEventListener('visibilitychange', onVisible);
         this.toDispose.push({dispose:()=>{window.clearInterval(omoTick);document.removeEventListener('visibilitychange',onVisible);this.saveReturnRecord();}});
         { const loopTick = window.setInterval(() => void this.refreshLoops(), 3000); void this.refreshLoops(); this.toDispose.push({ dispose: () => window.clearInterval(loopTick) }); } // open loops v1
-        this.hudHub=new HudHub({chatNotice:text=>{if(this.seat.seated)void this.messages.info(text.replace(/ · Enter to reply$/,''),{timeout:10000});}/* look7 */,presenceService:this.presenceService,presence:()=>this.presenceState,scene:()=>this.worldScene,layout:()=>this.room?.layout??'classic',signals:key=>this.agentSignalPoller?.get(key)??[],signalsReady:()=>!!this.agentSignalPoller?.ready/* t2:agents */,
+        this.hudHub=new HudHub({chatNotice:text=>{if(!this.seat.seated)return;const who=text.split(':')[0].replace(/[^\p{L}\p{N} ]/gu,'').trim().slice(0,40)||'someone';void this.messages.info(`New room message from ${who}. Press Alt+Shift+D to go to the room and read it.`,{timeout:10000});/* review M1: never the message itself, this box renders Markdown and links */}/* look7 */,presenceService:this.presenceService,presence:()=>this.presenceState,scene:()=>this.worldScene,layout:()=>this.room?.layout??'classic',signals:key=>this.agentSignalPoller?.get(key)??[],signalsReady:()=>!!this.agentSignalPoller?.ready/* t2:agents */,
             desk:desk=>({state:this.deskState(desk),controller:this.stations?.peek(desk)}),activeDesk:()=>this.activeMode,agents:()=>this.voiceHub?.state.agents??[],
             voice:()=>this.voiceHub?.state.voice,goToDesk:desk=>{if(!this.stations.has(desk)){this.feedback='That desk is no longer in this world.';this.update();return;}this.chooseStation(desk);this.focusMode.sync();if(this.deskState(desk).phase==='live')this.focusMode.attachActive();else{this.feedback=`${this.stationName(desk)} is not connected. Click its monitor to reconnect. Nothing was started.`;this.update();}},onChange:()=>this.update()});
         this.toDispose.push({dispose:()=>{this.hudHub?.dispose();this.hudHub=undefined;}});
@@ -990,7 +995,9 @@ export class OmoWorldWidget extends ReactWidget {
     private chooseWorldLook = (id: WorldLookId): void => {
         saveWorldLook(id); this.worldScene?.setWorldLook(id);
         const label = WORLD_LOOKS.find(l => l.id === id)?.label ?? id; // look7: outside the bright hall nothing changed and nothing said why
-        if (this.worldScene && !this.worldScene.worldLookApplies()) this.note(`World look “${label}” is saved. It changes the bright office hall only; this world keeps its own style.`, 9000, true);
+const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; // the world asked for, not what has loaded
+        if (this.worldScene && !hall) this.note(`World look “${label}” is saved. It shows in the bright office hall. This world keeps its own style.`, 9000, true);
+        else if (this.worldScene && !this.worldScene.worldLookApplies()) this.note(`World look “${label}” is saved. The bright hall has not loaded yet, so you see a simple room for now.`, 9000, true);
         this.update();
     };
     private worldLookPicker(): React.ReactNode {
@@ -1269,6 +1276,7 @@ export class OmoWorldWidget extends ReactWidget {
     };
     private chooseStation = (station: string): void => {
         if (station !== 'web' && !this.stations.has(station)) return; // w2:runtime: any world station id
+        if (station !== 'web') this.worldScene?.standNearDesk(station); // look7: on another floor the keys went to a screen you could not see
         this.worldScene?.releaseTyping(); this.activeMode = station;
         this.omoAgent.visit(station === 'web' ? (this.currentWorldStore()?.world.entities.find(e => e.kind === 'web-wall')?.id ?? 'web') : station); // promise-agent: memory you can walk
         if (station !== 'web') { this.activeStation = station; this.console = this.stations.controller(station); this.consoleState = this.deskState(station); }
@@ -1452,7 +1460,7 @@ export class OmoWorldWidget extends ReactWidget {
     // w2:templates — the saved v2 world for this project, or the v1 room migrated (never written here).
     /** r2 bug hunt (personas C, E): the name to show for where you are. A generated world (or any world whose name differs)
      *  was still shown as the room's old name ("Quiet coding studio" in the lighthouse). World name first, room name fallback. */
-    private shownWorldName(): string { const w = this.currentWorldStore()?.world; return (w && worldPackId(w) ? w.name : '') || this.room?.projectName || ''; }
+    private shownWorldName(): string { const w = this.currentWorldStore()?.world; return w?.name || this.room?.projectName || ''; /* look7: "rename this to Backend" shows here too */ }
     private savedWorld(): WorldSpec | undefined {
         if (!this.project) return undefined;
         try { const raw = safeStorage()?.getItem(worldStorageKey(this.project.toString())); if (raw) { const checked = readWorld(JSON.parse(raw)); if (checked.ok) return checked.world; } } catch { /* fall back to the v1 room */ }
