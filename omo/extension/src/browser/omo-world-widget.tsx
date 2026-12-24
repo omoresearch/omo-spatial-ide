@@ -666,11 +666,12 @@ export class OmoWorldWidget extends ReactWidget {
             dropped:room=>{const text='The page was reloaded, so this tab is no longer in the shared room. Desks you shared from this tab are not shared any more.';
                 void this.messages.info(text,{timeout:0},'Go back in').then(async a=>{
                     const r=this.remoteRoom;if(!a||!r)return;
-                    if(r.state.status.phase!=='idle'&&r.state.status.phase!=='failed'){void this.messages.info('You are already in a shared room. Leave it first.',{timeout:8000});return;}
+                    const free=()=>r.state.status.phase==='idle'||r.state.status.phase==='failed',gone=()=>this.isDisposed||this.remoteRoom!==r;
                     for(;;){ // a room server that is down now can be back in a minute
-                        await r.rejoin(room);if((r.state.status.phase as string)==='joined')return;
+                        if(gone())return;
+                        if(!free()){void this.messages.info('You are already in a shared room. Leave it first.',{timeout:8000});return;}
+                        await r.rejoin(room);if(gone()||!free())return;
                         if(await this.messages.error(`You are not back in the room. ${r.state.error||'Open Remote room and try again.'}`,{timeout:0},'Try again')!=='Try again')return;
-                        if((r.state.status.phase as string)==='joined')return;
                     }
                 });}/* look7 */,
             presence:()=>this.presenceState,agents:()=>this.voiceHub?.state.agents??[],seedWorld:()=>{const w=this.savedWorld();if(!w)return undefined;try{return cleanShareWorld(w).world;}catch{return undefined;}}/* promise:share: the CURRENT world, cleaned like a shared world file (no plan text, no Hermes profiles, no private labels) */,
@@ -969,6 +970,7 @@ export class OmoWorldWidget extends ReactWidget {
         if (this.homeService) out.push({ id: 'new-project-room', group: 'Rooms', label: 'New project room…', hint: 'A new project folder with its room ready: desks, a live shell, agents one click away', icon: 'plus', run: this.newProjectRoom });
         { const w = this.currentWorldStore()?.world; // HQ floors: seed the HQ floors; 'Go to <room>' for each floor
             if (w) out.push({ id: 'hq-floors', group: 'World', label: 'Make HQ floors', hint: 'Library, Lounge and Studio, each its own floor above the city', icon: 'plus', disabled: !this.canEditWorld() || !hqFloorOps(w).length, run: this.makeHqFloors });
+            if (w && !railEntries(w).length) out.push({ id: 'go-floor-hq', group: 'Rooms', label: 'Go to HQ', icon: 'walk', run: () => { this.closePalette(); this.worldScene?.goFloor('hq'); } }); // look7: “HQ” + Enter built the floors
             railEntries(w ?? { entities: [], name: '' }).forEach((e, i) => out.push({ id: `go-floor-${e.id}`, group: 'Rooms', label: `Go to ${e.label}`, keys: i <= 9 ? `Ctrl+${i}` : undefined, icon: 'walk', run: () => this.worldScene?.goFloor(e.id) }));
             if (w && floorRooms(w).length) for (const m of ['studio', 'library', 'lounge'] as const) { /* space:rooms C: more floors, up to MAX_FLOORS */
                 const full = floorRooms(w).length >= MAX_FLOORS;

@@ -49,6 +49,9 @@ class FakeProcs:
         c = self.conns.get(str(pid), 0)
         return c() if callable(c) else c
 
+    def children(self, pid):
+        return [k for k, v in self.table.items() if v[1] == str(pid)]
+
     def signal(self, pid, token):
         self.sent.append(str(pid))
         return self.alive(pid, token)
@@ -230,19 +233,34 @@ class RealLock(unittest.TestCase):
         self.assertEqual(p.wait(5), -signal.SIGKILL)
 
     def test_port_leftover_is_stopped_only_when_everything_is_proven(self):
+        import json as _json, time as _time
         me = "/app/browser-app/lib/backend/main.js"
         base = {"1": (LAUNCHD, "0"), "500": (START, "1"), "600": (BACKEND, "500")}
+        good = dict(pid=600, port=3290, ago=600)
 
-        def run(tbl=None, conns=0, age=600, backend=me):
+        def run(tbl=None, conns=0, age=600, backend=me, rec=good, kids=None):
+            path = os.path.join(self.data, "app-server.json")
+            if os.path.exists(path):
+                os.unlink(path)
+            if rec:
+                with open(path, "w", encoding="utf-8") as stream:
+                    _json.dump({"pid": rec["pid"], "port": rec["port"], "started": (_time.time() - rec["ago"]) * 1000}, stream)
             fake = FakeProcs(dict(tbl or base), conns={"600": conns})
-            gone = lambda pid, token: str(pid) in fake.table and not fake.sent
-            fake.alive = gone
+            fake.alive = lambda pid, token: str(pid) in fake.table and not fake.sent
             fake.signal = lambda pid, token: (fake.sent.append(str(pid)) or True)
+            if kids is not None:
+                fake.children = lambda pid: None
             return ht.free_port(self.data, 3290, backend, procs=fake, owner=lambda p: "600", age=lambda p: age, settle=0, grace=0.2), fake.sent
         self.assertEqual(run(), ({"result": "stopped", "what": "port"}, ["600"]))
+        spaced = "/Applications/Omo Spatial IDE.app/Contents/Resources/omo/browser-app/lib/backend/main.js"   # macOS: argv is split at spaces
+        self.assertEqual(run(tbl={**base, "600": (["node"] + spaced.split() + ["--port", "3290"], "500")}, backend=spaced)[0]["result"], "stopped")
         for why, kw in {"a window": dict(conns=1), "unknown windows": dict(conns=None), "just started": dict(age=3), "unknown age": dict(age=None),
                         "another app folder": dict(backend="/other/browser-app/lib/backend/main.js"),
-                        "its launcher lives": dict(tbl={**base, "500": (START, "400"), "400": (["node", "/app/scripts/desktop-launch.cjs"], "1")})}.items():
+                        "its launcher lives": dict(tbl={**base, "500": (START, "400"), "400": (["node", "/app/scripts/desktop-launch.cjs"], "1")}),
+                        "no record: another data folder, a background or dev server": dict(rec=None),
+                        "the record names another pid": dict(rec=dict(good, pid=601)), "another port": dict(rec=dict(good, port=3291)),
+                        "a recycled pid": dict(rec=dict(good, ago=9000)),
+                        "it runs a desk host": dict(tbl={**base, "700": (HOST, "600")}), "unknown children": dict(kids="unknown")}.items():
             out, sent = run(**kw)
             self.assertNotEqual(out["result"], "stopped", why)
             self.assertEqual(sent, [], why)

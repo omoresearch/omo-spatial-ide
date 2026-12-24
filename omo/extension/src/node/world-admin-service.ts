@@ -42,7 +42,7 @@ import { assertHermesProfileTurnLeaseFree, inspectHermesProfileTurnLeases } from
 import type { LocalAgentId, WorldAdminConsent } from '../common/world-admin-protocol';
 import { LOCAL_AGENT_IDS, LOCAL_AGENT_TITLE } from '../common/world-admin-protocol';
 import type { Layout, LayoutPlan, ProjectFacts } from '../common/project-arrange';
-import { floorAt } from '../common/world-model'; // look7
+import { roomRect, type RoomEntity } from '../common/world-model'; // look7
 import { buildLayoutPrompt, checkLayout, closerRequest, isSmartArrangeRequest, isUndoRequest, layoutFromFacts, planCloser, planLayout, scrubText, scrubWorld } from '../common/project-arrange'; // smart-arrange
 import { readProjectFacts } from './project-facts'; // smart-arrange
 import { AGENT_PLAN_TIMEOUT_MS, agentArgv, agentFailure, findLocalAgent, installedAgents, spawnAgent, tempCwd, unknownCodexFeature } from './local-agents'; // smart-arrange
@@ -185,7 +185,7 @@ ${kits}
 
 export function buildHermesPrompt(world: WorldSpec, request: string, at?: { x: number; z: number }): string {
     // look7: without this "a table here" always went to HQ
-    const ok = at && Number.isFinite(at.x) && Number.isFinite(at.z), room = ok ? floorAt(world, at) : undefined;
+    const ok = at && Number.isFinite(at.x) && Number.isFinite(at.z), room = ok ? world.entities.filter((e): e is RoomEntity => e.kind === 'room').filter(e => { const b = roomRect(e); return at.x >= b.minX && at.x <= b.maxX && at.z >= b.minZ && at.z <= b.maxZ; }).sort((a, b) => a.width * a.depth - b.width * b.depth)[0] : undefined;
     const where = ok ? `\n\nTHE USER STANDS AT x ${at.x.toFixed(1)}, z ${at.z.toFixed(1)}, in ${room ? `the room ${JSON.stringify(room.label ?? room.id)} (id ${room.id})` : 'the main place (HQ)'}. "here" and "this room" mean that place; put new things there unless the request names another place.` : '';
     return `${HERMES_ADMIN_SYSTEM}\n\nCURRENT WORLD (JSON):\n${JSON.stringify(world)}${where}\n\nUSER REQUEST:\n${request}\n\nYOUR ANSWER (one JSON object only):`;
 }
@@ -429,7 +429,7 @@ export class WorldAdminBackend implements WorldAdminService {
         if (!consent.agents.length || input.agent === 'none') return undefined;
         if (input.agentForThis !== true) {
             return { proposal: null, consent: { ...consent, freeForm: true }, planner: 'rules', steps: [], notes: [],
-                explanation: `The built-in planner only knows fixed phrases, and this is not one of them. Your own agent can plan it instead (${consent.agents.map(a => a.title).join(', ')}): it gets the world and these words only, with no tools, and you still press Apply. I ask each time, because your words go to the agent.` };
+                explanation: `The built-in planner only knows fixed phrases, and this is not one of them. Your own agent can plan it instead (${consent.agents.map(a => a.title).join(', ')}): it gets the world, where you stand and these words only, with no tools, and you still press Apply. I ask each time, because your words go to the agent.` };
         }
         if (input.confirmedAgent !== true || !input.agent || !LOCAL_AGENT_IDS.includes(input.agent)) return undefined;
         const id = input.agent;

@@ -333,7 +333,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
     const serverArgs = [path.join(APP_ROOT, 'scripts', 'start.cjs'), '--workspace', workspace, '--port', String(port)];
     const child = background
         ? spawn(process.execPath, serverArgs, { env: launchEnv, stdio: ['ignore', fd, fd], detached: true })
-        : spawn(process.execPath, serverArgs, { env: launchEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+        : spawn(process.execPath, serverArgs, { env: { ...launchEnv, OMO_APP_WINDOW_SERVER: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
     if (!background) for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { fs.writeSync(fd, chunk); if (env.OMO_APP_LOG_TEE === '1') process.stdout.write(chunk); });
     const exited = new Promise(resolve => child.on('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0))));
     // pid = the process to signal to stop Omo (start.cjs forwards SIGTERM to the server and cleans up).

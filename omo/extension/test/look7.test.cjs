@@ -261,3 +261,14 @@ test('the agent planner is told where the person stands', () => {
     const { buildHermesPrompt } = lib('node/world-admin-service.js'), w = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'make a meeting room').ops).world, f = w.entities.find(e => e.kind === 'room' && e.floor);
     assert.match(buildHermesPrompt(w, 'add a table here', { x: f.transform.x, z: f.transform.z }), /in the room "Meeting room"/); assert.match(buildHermesPrompt(w, 'x', { x: 0, z: 0 }), /main place \(HQ\)/); assert.doesNotMatch(buildHermesPrompt(w, 'x'), /STANDS AT/);
 });
+test('review 6: clear empties and never removes a room; one desk stays one desk; a table lamp is a lamp', () => {
+    const w = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'make a meeting room').ops).world, f = w.entities.find(e => e.kind === 'room' && e.floor);
+    const gone = (q, at) => lib('common/casual-admin.js').planRequest(w, q, at ? { at } : {}).ops.filter(o => o.op === 'remove').map(o => o.id);
+    for (const q of ['clear the meeting room', 'clear the meeting room please', 'clear the meeting room!', 'clear the whole meeting room', 'clear out meeting room now']) { const g = gone(q); assert.ok(g.length, q); assert.ok(!g.includes(f.id), `${q}: keeps the room`); }
+    for (const q of ['clear desk 1 in the meeting room', 'remove desk one in the meeting room']) assert.deepEqual(gone(q), ['floor-studio-desk-1'], q);
+    assert.equal(gone('remove desk 9 in the meeting room').length, 0);
+    assert.ok(gone('clear desk one in this room', { x: 0, z: 0 }).length <= 1);
+    assert.ok(gone('clear the desks in the meeting room').length > 1);
+    const add = q => planWithRules(w, q).ops.filter(o => o.op === 'add').map(o => JSON.stringify(o.entity)).join(' ');
+    assert.match(add('add a table lamp'), /lamp/i); assert.match(add('add a rug under the table'), /rug|carpet/i); assert.match(add('add a table'), /table/i);
+});

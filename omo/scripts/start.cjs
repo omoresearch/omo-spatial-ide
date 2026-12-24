@@ -78,6 +78,13 @@ function main(args = process.argv.slice(2)) {
     };
     try {
         child = spawn(process.execPath, backendArguments(selected, runtime.pluginDir), { env, stdio: 'inherit', shell: false });
+        // look7: proof for runtime/host_takeover.py that this server belongs to an app window on this data folder
+        if (process.env.OMO_APP_WINDOW_SERVER === '1' && child.pid) try {
+            const data = path.resolve(env.OMO_SPATIAL_DATA || path.join(env.HOME || require('node:os').homedir(), '.local', 'share', 'omo-spatial-ide'));
+            fs.mkdirSync(data, { recursive: true, mode: 0o700 });
+            const file = path.join(data, 'app-server.json'), tmp = `${file}.${process.pid}`;
+            fs.writeFileSync(tmp, JSON.stringify({ pid: child.pid, port: Number(selected.port), started: Date.now() }), { mode: 0o600 }); fs.renameSync(tmp, file);
+        } catch { /* no record: the port check then leaves this server alone */ }
         let stopping = false;
         for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { if (!stopping) { stopping = true; child.kill(signal); } });
         child.on('error', error => { console.error(error.message); finish(1); });

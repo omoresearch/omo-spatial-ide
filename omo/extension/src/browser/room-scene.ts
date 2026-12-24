@@ -328,6 +328,7 @@ export class RoomScene {
     private packLoaders = new Map<string, DirectorPackLoader>(); private packs = new Map<string, LoadedPack>(); private packMissing = new Set<string>(); // World Director — generated world packs
     private moduleErrors: string[] = [];
     private rail?: FloorRail; // HQ floors — the left room rail
+    private walkerFloor: string | undefined; private hadFloors = false; // look7
     private floorId = HQ_ID; // HQ floors — where the camera is
     /** beauty:foundation — loads CC0 kit props for decor in EVERY world (not only kit worlds); never builds a shell. */
     private propLoader?: SkylineKitLoader;
@@ -1426,11 +1427,29 @@ export class RoomScene {
         const world = this.world; if (!world) return;
         const floors = floorRooms(world);
         // look7: the floor you stood on was removed (or undone): go back to HQ, not into the air above the city
-        if (this.walker && this.floorId && this.floorId !== HQ_ID && !floors.some(f => f.id === this.floorId) && !floorAt(world, this.walker.pose)) { this.standAt({ ...(this.walker.home ?? PLAYER_HOME) }); pose = undefined; }
+        if (this.walker) {
+            const w = this.walker.pose, on = floorAt(world, w)?.id;
+            if (!on && this.walkerFloor && !floors.some(f => f.id === this.walkerFloor) && (Math.abs(w.x) > world.shell.width / 2 || Math.abs(w.z) > world.shell.depth / 2)) {
+                const home = { ...(this.walker.home ?? PLAYER_HOME) };
+                if (this.navigation === 'walk') this.standAt(home); else { this.walker.pose = home; this.smoother.snap(home); } // the overview camera stays
+                pose = undefined;
+            }
+            this.walkerFloor = on;
+        }
         const p = pose ?? (this.navigation === 'walk' && this.walker ? this.walker.pose : { x: this.camera.position.x, z: this.camera.position.z });
         const here = floors.length ? floorAt(world, p) : undefined, id = here?.id ?? HQ_ID;
         this.rail?.render(railEntries(world), id);
-        if (!floors.length) { this.floorId = HQ_ID; return; }
+        if (!floors.length) {
+            if (this.hadFloors) { // look7: HQ stayed hidden after its only extra floor was removed
+                this.hadFloors = false;
+                for (const v of this.entities.values()) { v.built.root.visible = true; if (v.label) v.label.style.visibility = ''; }
+                const kit = activeKit(world), root = kit ? this.loadedShell(kit)?.root : undefined, baked = root?.getObjectByName('omo-kit-baked');
+                if (baked) baked.visible = true;
+                root?.userData.setPanoShift?.(0, 0); this.setData('floor', HQ_ID); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
+            }
+            this.floorId = HQ_ID; return;
+        }
+        this.hadFloors = true;
         const roots = new Map([...this.entities].map(([k, v]) => [k, v.built.root] as const));
         floorVisibility(world, here, roots);
         for (const [k, v] of this.entities) if (v.label) v.label.style.visibility = roots.get(k)?.visible === false ? 'hidden' : '';

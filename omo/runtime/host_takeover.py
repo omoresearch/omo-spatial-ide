@@ -67,6 +67,9 @@ class Procs:
     def parent(self, pid):
         return self.ident.parent_pid(pid)
 
+    def children(self, pid):
+        return _identity().children(pid)
+
     def token(self, pid):
         return self.ident.start_time(pid)
 
@@ -299,10 +302,33 @@ def age_seconds(pid):
         return None
 
 
+def recorded_server(data, pid, port, age):
+    """True only when the app window's own server on this data folder wrote this pid, port and start time (scripts/start.cjs)."""
+    try:
+        with open(os.path.join(data, "app-server.json"), "r", encoding="utf-8") as stream:
+            rec = json.loads(stream.read(4096))
+        return str(rec["pid"]) == str(pid) and rec["port"] == port and abs(time.time() - age - rec["started"] / 1000) <= 5
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def runs_no_host(procs, pid):
+    """True only when the server provably has no desk host child (a host may hold the lock of another data folder)."""
+    kids = procs.children(pid)
+    if kids is None:
+        return False
+    for kid in kids:
+        argv = procs.argv(kid)
+        if argv is None or _has(argv, "omo_spatial_host.py"):
+            return False
+    return True
+
+
 def free_port(data, port, backend, procs=None, owner=port_owner, age=age_seconds, settle=1.5, grace=REAP_GRACE, min_age=20):
     """look7: after a hard kill of the app window the old server can release the desks and still hold the usual port, so
     Omo moved to another port and the window's saved choices looked reset. Stop that server only when ALL are proven:
-    nobody holds the desk lock, the listener runs THIS app's backend file, its launcher chain is orphaned, it has no
+    nobody holds the desk lock, the listener is the server an app window started on THIS data folder, it runs no desk
+    host, it runs THIS app's backend file, its launcher chain is orphaned, it has no
     window (checked twice) and it is not just starting. SIGTERM first; SIGKILL only after the same checks again."""
     procs = procs or Procs()
     if lock_state(data)[0] != "free":
@@ -314,7 +340,7 @@ def free_port(data, port, backend, procs=None, owner=port_owner, age=age_seconds
 
     def unused():
         argv = procs.argv(pid)
-        if not argv or not any(backend in part for part in argv) or not procs.alive(pid, token):
+        if not argv or backend not in " ".join(argv) or not runs_no_host(procs, pid) or not procs.alive(pid, token):  # joined: macOS splits a path with spaces
             return False
         orphan = _reparented(procs, pid)
         if orphan is False:
@@ -323,7 +349,7 @@ def free_port(data, port, backend, procs=None, owner=port_owner, age=age_seconds
         return orphan is True and procs.connections(pid) == 0
 
     old = age(pid)
-    if old is None or old < min_age or not unused():
+    if old is None or old < min_age or not recorded_server(data, pid, port, old) or not unused():
         return {"result": "busy", "why": "the port is used by something that is not a leftover"}
     time.sleep(settle)
     if not unused() or lock_state(data)[0] != "free" or not procs.signal(pid, token):
