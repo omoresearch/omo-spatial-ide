@@ -48,10 +48,10 @@ function secretMask(text: string): Uint8Array {
     for (const m of text.matchAll(ASSIGN)) {
         const [all, name, , value] = m;
         if ((/^(bearer)$/i.test(name) && /^[a-z]+$/i.test(value) && value.length < 12) || value === MARK) continue;
-        hide(m.index! + all.length - value.length, m.index! + all.length); names.fill(1, m.index!, m.index! + all.length - value.length);
+        hide(m.index! + all.length - value.length, m.index! + all.length); if (name.length < 20 || !/\d/.test(name)) names.fill(1, m.index!, m.index! + all.length - value.length);
     }
     // postgres://user:password@host, up to the LAST @ (a password can contain one)
-    for (const m of text.matchAll(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]*:)[^\s/]+(?=@)/gi)) hide(m.index! + m[1].length, m.index! + m[0].length);
+    for (const m of text.matchAll(/(\b[a-z][a-z0-9+.-]{0,20}:\/\/[^\s:@/]*:)[^\s/]+(?=@)/gi)) hide(m.index! + m[1].length, m.index! + m[0].length);
     for (const re of KEYISH) for (const m of text.matchAll(re)) hide(m.index!, m.index! + m[0].length);
     // Long mixed letter+digit runs (API keys, hashes): one linear scan, no backtracking lookaheads.
     for (const m of text.matchAll(/[A-Za-z0-9+/_=-]{32,}/g)) if (/\d/.test(m[0]) && /[A-Za-z]/.test(m[0])) for (let i = m.index!; i < m.index! + m[0].length; i++) if (!names[i]) mask[i] = 1;
@@ -70,7 +70,7 @@ export function redactDeskLine(line: string): string {
 }
 /** Columns a row takes on screen (wide East Asian characters and emoji take two). */
 function columnsOf(row: string): number {
-    let n = 0; for (const ch of row) n += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/.test(ch) || ch.codePointAt(0)! > 0x1f2ff ? 2 : 1;
+    let n = 0; for (const ch of row) n += /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe6f\uff00-\uff60\uffe0-\uffe6]/.test(ch) || /\p{Emoji_Presentation}/u.test(ch) || ch.codePointAt(0)! > 0x1f2ff ? 2 : 1;
     return n;
 }
 /**
@@ -81,10 +81,16 @@ export function redactDeskScreen(rows: readonly string[], cols: number): string[
     const text = rows.map(r => String(r ?? '').split(DESK_HIDDEN).join(MARK)), out: string[] = [];
     for (let i = 0; i < text.length;) {
         let end = i; while (end + 1 < text.length && columnsOf(text[end]) >= cols - 1) end++;
-        const block = text.slice(i, end + 1), joined = block.join(''), mask = secretMask(joined);
+        const block = text.slice(i, end + 1);
+        // review 4 U1: joining may only hide MORE. Each row alone, the rows joined, and joined with the space a row lost at its end.
+        const masks = block.map(row => secretMask(row));
+        if (block.length > 1) for (const gap of ['', ' ']) {
+            const seps = block.map((row, k) => k < block.length - 1 && columnsOf(row) < cols ? gap : ''), mask = secretMask(block.map((row, k) => row + seps[k]).join(''));
+            let at = 0; block.forEach((row, k) => { for (let c = 0; c < row.length; c++) if (mask[at + c]) masks[k][c] = 1; at += row.length + seps[k].length; });
+        }
         // The top row can be the tail of a line that scrolled away with the key's beginning.
-        if (i === 0) { const tail = /^[A-Za-z0-9+/_=.-]{12,}/.exec(joined)?.[0]; if (tail && /\d/.test(tail) && /[A-Za-z]/.test(tail) && !/^[\w.-]*\/[\w./-]*$/.test(tail)) mask.fill(1, 0, tail.length); }
-        let at = 0; for (const row of block) { out.push(paint(row, mask, at)); at += row.length; }
+        if (i === 0) { const tail = /^[A-Za-z0-9+/_=-]{16,}/.exec(block[0])?.[0]; if (tail && /\d/.test(tail) && /[A-Za-z]/.test(tail) && !tail.includes('/')) masks[0].fill(1, 0, tail.length); }
+        block.forEach((row, k) => out.push(paint(row, masks[k])));
         i = end + 1;
     }
     return out;
@@ -127,7 +133,7 @@ export class DeskFrameDiffer {
     next(screen: { lines: readonly string[]; cols: number; rows: number }): DeskFrameBody[] {
         const cols = Math.max(10, Math.min(DESK_COLS_MAX, Math.floor(screen.cols) || 80));
         const rows = Math.max(3, Math.min(DESK_ROWS_MAX, Math.floor(screen.rows) || screen.lines.length || 22));
-        const shown = redactDeskScreen(Array.from({ length: rows }, (_, i) => String(screen.lines[i] ?? '').replace(/\s+$/, '')), cols);
+        const shown = redactDeskScreen(Array.from({ length: rows }, (_, i) => String(screen.lines[i] ?? '').replace(/\s+$/, '')), Math.max(cols, Math.floor(screen.cols) || 0));
         const lines = shown.map(l => l.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, cols * 2).replace(/\s+$/, ''));
         const size = `${cols}x${rows}`, full = size !== this.size || this.prev.length === 0;
         const changed: Array<[number, string]> = [];

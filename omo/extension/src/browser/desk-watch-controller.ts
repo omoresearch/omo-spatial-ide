@@ -88,7 +88,7 @@ export class DeskWatchController {
             if (st.phase !== 'live') continue;
             const last = this.sentSeq.get(share.desk);
             const watchersKey = share.watchers.map(w => w.id).join(',');
-            const mark = `${st.sequence}|${watchersKey}`; // a new watcher forces one push; the backend's differ then sends the full screen
+            const mark = `${st.sequence}|${watchersKey}|${share.wants ?? 0}`; // a new watcher forces one push; the backend's differ then sends the full screen
             if (last === mark) continue;
             this.sentSeq.set(share.desk, mark);
             void this.service.pushDeskScreen(share.desk, { lines: st.lines, cols: st.cols ?? 80, rows: st.rows ?? (st.lines.length || 22) }).catch(() => this.sentSeq.delete(share.desk));

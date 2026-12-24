@@ -95,7 +95,7 @@ export class RemoteRoomClient {
     private disposed = false;
     // ---- presence v1: read-only desk watching (memory only; the server forgets it all when we leave) ----
     private deskShares: DeskShareInfo[] = [];
-    private mine = new Map<string, { state: DeskStateWord; differ: DeskFrameDiffer; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number; last?: { lines: string[]; cols: number; rows: number }; resendAt?: number }>();
+    private mine = new Map<string, { state: DeskStateWord; differ: DeskFrameDiffer; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number; wants?: number; last?: { lines: string[]; cols: number; rows: number }; resendAt?: number }>();
     private watched = new Map<string, { member: string; desk: string; screen: DeskScreen; frames: number; lastAt: number; ended?: WatchedDesk['ended'] }>();
     private deskSeq = 0;
     private deskWaiters: Array<() => void> = [];
@@ -378,7 +378,7 @@ export class RemoteRoomClient {
     }
     deskView(): DeskWatchView {
         const name = (id: string): string => this.members.find(m => m.id === id)?.name ?? 'Someone';
-        const mine: MyDeskShare[] = [...this.mine].map(([desk, m]) => ({ desk, state: m.state, watchers: m.watchers.map(w => ({ ...w })), sentFrames: m.sentFrames, sentBytes: m.sentBytes }));
+        const mine: MyDeskShare[] = [...this.mine].map(([desk, m]) => ({ desk, state: m.state, watchers: m.watchers.map(w => ({ ...w })), sentFrames: m.sentFrames, sentBytes: m.sentBytes, ...(m.wants ? { wants: m.wants } : {}) }));
         const watching: WatchedDesk[] = [...this.watched.values()].map(w => ({ member: w.member, memberName: name(w.member), desk: w.desk, cols: w.screen.cols, rows: w.screen.rows, lines: [...w.screen.lines], frames: w.frames, lastAt: w.lastAt, ...(w.ended ? { ended: w.ended } : {}) }));
         return { seq: this.deskSeq, shares: this.deskShares.filter(s => s.member !== this.selfId).map(s => ({ ...s, memberName: name(s.member) })), mine, watching };
     }
@@ -632,12 +632,8 @@ export class RemoteRoomClient {
                 const mine = this.mine.get(frame.desk); if (!mine) break;
                 const before = new Set(mine.watchers.map(w => w.id));
                 mine.watchers = frame.watchers;
-                if (frame.watchers.some(w => !before.has(w.id))) {
-                    mine.differ.reset(); // a new watcher needs the full screen
-                    // look7: an idle desk sends nothing by itself, so a quick stop-and-watch stayed blank
-                    const last = mine.last, sent = mine.sentFrames;
-                    if (last) this.schedule(() => { if (this.mine.get(frame.desk) === mine && mine.sentFrames === sent) this.pushDeskScreen(frame.desk, last); }, 400);
-                }
+                if (frame.watchers.some(w => !before.has(w.id))) { mine.differ.reset(); mine.wants = (mine.wants ?? 0) + 1; } // a new watcher needs the full screen: the browser sends the one of now
+                if (!frame.watchers.length) mine.last = undefined; // review 4 U3: never an old screen for the next watcher
                 this.bumpDesks(); break;
             }
             case 'desk-frame': {

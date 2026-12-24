@@ -48,17 +48,25 @@ export function DeskWatchSection(props: { controller: DeskWatchController; role?
     </div>;
 }
 
+/** look7: follows the newest output, unless the watcher scrolled up to read. */
+function WatchScreen(props: { lines: string[]; cols: number; frames: number }): React.ReactElement {
+    const box = React.useRef<HTMLPreElement>(null), follow = React.useRef(true);
+    React.useLayoutEffect(() => { const el = box.current; if (el && follow.current) el.scrollTop = el.scrollHeight; }, [props.frames]);
+    let end = props.lines.length; while (end > 1 && !props.lines[end - 1].trim()) end--;
+    return <pre ref={box} data-testid="desk-watch-screen" style={{ ['--cols' as string]: String(props.cols) }}
+        onScroll={e => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}>{props.lines.slice(0, end).join('\n')}</pre>;
+}
 /** The read-only copy of someone else's desk. Plain text, no input element, no key handler. */
-export function DeskWatchWindow(props: { controller: DeskWatchController }): React.ReactElement | null {
+export function DeskWatchWindow(props: { controller: DeskWatchController; /** look7: give the walking keys back after a click here. */ refocus?: () => void }): React.ReactElement | null {
     const { controller } = props;
     const { view, open } = controller.state;
     const w = view.watching.find(x => `${x.member}:${x.desk}` === open) ?? view.watching.find(x => !x.ended);
     if (!w) return null;
-    return <section className="omo-deskwatch-window" data-testid="desk-watch-window" data-member-id={w.member} data-desk={w.desk} data-frames={w.frames} data-ended={w.ended ?? ''} aria-label={`${w.memberName}'s desk, read-only`}>
+    return <section className="omo-deskwatch-window" onMouseUp={() => { if (!window.getSelection()?.toString()) props.refocus?.(); }} data-testid="desk-watch-window" data-member-id={w.member} data-desk={w.desk} data-frames={w.frames} data-ended={w.ended ?? ''} aria-label={`${w.memberName}'s desk, read-only`}>
         <header><strong>{w.memberName} · {w.desk}</strong><span className="omo-deskwatch-ro">Read-only</span>
             <button type="button" aria-label="Stop watching" data-testid="desk-watch-close" onClick={() => void controller.unwatch(w.member, w.desk)}>×</button></header>
         {w.ended ? <p role="status" data-testid="desk-watch-ended">{w.memberName} {ENDED[w.ended] ?? 'stopped sharing'}. Nothing more is shown.</p>
             : !w.lines.some(l => l.trim()) ? <p role="status" data-testid="desk-watch-empty">Nothing to see yet. {w.memberName} has to open this desk first.</p>
-            : <pre data-testid="desk-watch-screen" style={{ ['--cols' as string]: String(w.cols) }}>{w.lines.join('\n')}</pre>}
+            : <WatchScreen key={`${w.member}:${w.desk}`} lines={w.lines} cols={w.cols} frames={w.frames} />}
     </section>;
 }

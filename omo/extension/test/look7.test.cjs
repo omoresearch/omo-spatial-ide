@@ -225,3 +225,20 @@ test('review 3: group turns, odd desk names, accents and world names', () => {
     const names = q => plan(w, q).ops.filter(o => o.op === 'name').map(o => o.name);
     assert.deepEqual(names('rename this office desk to Backend'), []); assert.deepEqual(names('rename it Backend'), ['Backend']); assert.deepEqual(names("rename this to Kaviru's room"), ["Kaviru's room"]);
 });
+test('review 4 U1-U4: joining rows only ever hides more, and no old screen is kept', () => {
+    const { redactDeskScreen, redactDeskLine } = lib('common/desk-watch.js'), full = 'a1'.repeat(40);
+    for (const l of ['password: hunter2', 'PASSWORD=!hunter2?', 'token: hunter2', 'postgres://app:hunter2@db/x']) for (const above of [full, full.slice(1), 'x'.repeat(80), 'token="abc'.padStart(80, '.')])
+        assert.doesNotMatch(redactDeskScreen(['$ ls', above, l, ''], 80).join('\n'), /hunter2/, l);
+    assert.doesNotMatch(redactDeskLine('pi_3abcDEF123456_secret_FAKEfake1234567890 succeeded'), /FAKEfake/);
+    const key = 'sk-0abcdefFAKE1234567890mlkSECONDfake', line = '\u2705 \u2705 '.concat('x'.repeat(50), ' ', key), a = line.slice(0, 78), b = line.slice(78);
+    assert.doesNotMatch(redactDeskScreen(['', a, b], 80).join('\n'), /SECONDfake|mlkSEC/);
+    assert.equal(redactDeskScreen(['look7.test.cjs ok', 'ubuntu22-server:~$ ls'], 80)[0], 'look7.test.cjs ok');
+});
+test('review 4 U6-U8: rooms named in a request, and every thing of a list, go where they should', () => {
+    const w = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'make a meeting room').ops).world, f = w.entities.find(e => e.kind === 'room' && e.floor), at = { x: f.transform.x, z: f.transform.z }, on = t => Math.abs(t.x - at.x) <= f.width / 2;
+    const go = (q, p) => lib('common/casual-admin.js').planRequest(w, q, p ? { at: p } : {}).ops;
+    for (const q of ['remove all the desks in the meeting room', 'clear the meeting room']) { const ops = go(q); assert.ok(ops.length, q); assert.ok(!ops.some(o => o.id === f.id), q); assert.ok(ops.every(o => on(w.entities.find(e => e.id === o.id).transform)), q); }
+    assert.ok(go('add a desk in HQ', at).filter(o => o.op === 'add').every(o => !on(o.entity.transform)));
+    assert.ok(go('arrange all the desks in HQ in a grid', at).filter(o => o.op === 'move').every(o => !on(o.transform)));
+    const both = go('add a plant and a desk', at).filter(o => o.op === 'add'); assert.equal(both.length, 2); assert.ok(both.every(o => on(o.entity.transform)));
+});

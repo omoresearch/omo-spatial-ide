@@ -154,7 +154,7 @@ export class OmoClaudePanel {
     /** look7: true while the side panel's Claude shows an approval question. Reads its last screen lines only. */
     waiting(): boolean {
         const s = this.session; if (!s || s.isDisposed) return false;
-        try { const n = s.buffer.length, lines = s.buffer.getLines(Math.max(0, n - 40), 40, true).filter(l => l.trim()); return looksLikeApproval(lines); } catch { return false; }
+        try { const n = s.buffer.length, lines = s.buffer.getLines(Math.max(0, n - 200), 200, true).filter(l => l.trim()); return looksLikeApproval(lines); } catch { return false; }
     }
 
     async start(question: string, resume = false): Promise<void> {
