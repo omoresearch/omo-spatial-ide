@@ -116,3 +116,15 @@ test('shared desk: the password in a database address is hidden, the rest stays 
     for (const l of ['postgres://app:s3cretpw@db.local:5432/shop', 'DB is mysql://root:hunter2@localhost/x']) { const out = redactDeskLine(l); assert.doesNotMatch(out, /s3cretpw|hunter2/); assert.match(out, /db\.local|localhost/); }
     assert.equal(redactDeskLine('open http://localhost:3290/path'), 'open http://localhost:3290/path');
 });
+test('bell with Claude status on: a job with an approval in it still says finished, and the answered question is read', () => {
+    const { NotificationsHub } = lib('browser/notifications-hub.js');
+    let now = 0, status = 'idle'; const got = [], tab = { id: 't1', name: 'Claude', kind: 'claude', state: 'running' };
+    const hub = new NotificationsHub({ desk: d => d === 'terminal' ? { workspace: { tabs: [tab] }, activeTabId: 't1', phase: 'live', lines: ['...'], unreadBells: 0 } : { lines: [], unreadBells: 0 },
+        agents: () => [{ key: 'terminal:t1', desk: 'terminal', kind: 'claude', tabName: 'Claude', activity: 'idle' }], watching: () => undefined, now: () => now,
+        signals: () => [{ status, source: 'hook', at: now }], signalsReady: () => true }, n => got.push(n.kind));
+    const step = (ms, s) => { now += ms; status = s; hub.tick(); };
+    step(0, 'idle'); step(250, 'idle'); step(250, 'working'); step(1000, 'waiting-approval'); assert.equal(hub.unread, 1);
+    step(24000, 'working'); assert.equal(hub.unread, 0, 'answered'); step(300, 'idle');
+    assert.deepEqual(got, ['approval', 'finished']);
+    step(250, 'working'); step(1000, 'idle'); assert.equal(got.length, 2, 'a short reply stays quiet');
+});

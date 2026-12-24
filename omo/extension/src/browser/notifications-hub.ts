@@ -50,7 +50,7 @@ export function looksLikeApproval(lines: string[]): boolean {
     return APPROVAL.test(lines.slice(-12).join('\n'));
 }
 
-interface Track { activity?: AgentPresence['activity']; since: number; approval: boolean; state?: SessionTab['state']; real?: AgentStatus; realSince?: number; ready?: boolean; idleSeen?: boolean /* t2:agents */ }
+interface Track { /** look7: when this turn began (working or waiting for an answer), by the real signal. */ busySince?: number; activity?: AgentPresence['activity']; since: number; approval: boolean; state?: SessionTab['state']; real?: AgentStatus; realSince?: number; ready?: boolean; idleSeen?: boolean /* t2:agents */ }
 
 let seq = 0;
 
@@ -91,12 +91,18 @@ export class NotificationsHub {
             const track: Track = { activity: agent.activity, since: old && old.activity === agent.activity ? old.since : now, approval, state: tab?.state,
                 real: real?.status, realSince: old && old.real === real?.status ? old.realSince : now, ready: this.inputs.signalsReady?.() ?? true,
                 idleSeen: !!old?.idleSeen || (!!old && agent.activity === 'idle') };
+            // look7: a turn is working + waiting for your answer together. An approval restarted the clock, so a long job never "finished".
+            const busy = (r?: string): boolean => r === 'working' || r === 'waiting-approval';
+            track.busySince = busy(real?.status) ? (old && busy(old.real) ? old.busySince ?? now : now) : undefined;
             this.tracks.set(agent.key, track);
+            // look7: an answered question is not unread news any more
+            if (old && (real ? old.real === 'waiting-approval' && real.status !== 'waiting-approval' : old.approval && !approval && onScreen && state.phase === 'live'))
+                this.items = this.items.map(i => i.kind === 'approval' && i.desk === agent.desk && i.tabId === tab?.id ? { ...i, read: true } : i);
             if (!old || !this.primed) continue; // first sight is history, not news
             const label = `${agentLabel(agent.kind, agent.tabName)} (${DESK_NAME[agent.desk] ?? agent.desk})`;
             const quiet = watching === agent.desk;
             if (real && old.ready !== false) { // t2:agents: the first real reading after load is history, not news
-                if (old.real === 'working' && real.status === 'idle' && now - (old.realSince ?? now) >= FINISH_MIN_MS && !quiet && !approval) this.add('finished', agent.desk, label, tab?.id);
+                if (busy(old.real) && real.status === 'idle' && now - (old.busySince ?? now) >= FINISH_MIN_MS && !quiet && !approval) this.add('finished', agent.desk, label, tab?.id);
                 if (real.status === 'waiting-approval' && old.real !== 'waiting-approval') this.add('approval', agent.desk, label, tab?.id, SOURCE_TEXT[real.source]);
                 if (real.status === 'exited' && old.real !== 'exited' && old.state === 'running' && tab?.state === 'running') this.add('ended', agent.desk, label, tab?.id, SOURCE_TEXT[real.source]);
             } else if (!real) {
