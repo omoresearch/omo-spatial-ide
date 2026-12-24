@@ -33,6 +33,8 @@ export function casualRequest(world: WorldSpec, prompt: string): Casual | undefi
     if (/^(?:help|what (?:can|do) (?:u|you) do|what can i (?:say|ask|do)|how does this work|examples?)$/.test(s)) return { answer: CAN };
     if (/^(?:thanks?|thank (?:u|you)|thx|nice|cool|great|good)$/.test(s)) return { answer: 'You are welcome. Tell me when you want something changed.' };
     if (/^(?:where|find|locate|whats|what is|list|how many|what do i have)\b/.test(s)) {
+        const mine = /^where(?:s| is| are| r) my (?:terminals?|desks?|shells?)$/.test(s) ? world.entities.filter(e => e.kind === 'station') : [];
+        if (mine.length > 1) return { answer: `You have ${mine.length} desks: ${mine.slice(0, 8).map(e => `“${e.kind === 'station' ? e.station.name : e.id}”`).join(', ')}${mine.length > 8 ? ' and more' : ''}. Each has its own terminal. Press Ctrl+K and type a name to go there.` }; // look7 K89: it named one wrong desk
         const a = answerQuestion(worldSnapshot(world), s.replace(/^whats/, 'what is').replace(/^where(?:s| is| are| r) my (?:terminals?|desks?|shells?)$/, 'where is the desk'));
         if (a) return { answer: a.text.replace(/, highlighted\.$/, '. Press Ctrl+K and type its name to go there.') };
     }
@@ -44,7 +46,7 @@ export function casualRequest(world: WorldSpec, prompt: string): Casual | undefi
     if (size) return { rewrite: `make the room ${size[1]}` };
     if (/^(?:put|move|bring) (?:the )?.+ (?:near|by|next to|at|to) (?:the |a )?windows?$/.test(s)) return { rewrite: s.replace(/ (?:near|by|next to|at|to) (?:the |a )?windows?$/, ' to the back wall') };
     if (/^(?:clean|tidy)\b.*(?:up|room|place|desks?|it|this)?$/.test(s) || /^(?:move|put|bring) (?:the |all |my )*desks (?:closer|nearer)(?: together)?$/.test(s)) return { rewrite: 'arrange the desks in a grid' };
-    if (/\b(?:library|reading room)\b/.test(s) && /^(?:have|add|make|build|give me|i want|i need|we need|create)\b/.test(s)) return { rewrite: 'add a room called Library' };
+    if (/\b(?:library|reading room)\b/.test(s) && !/\brooms\b/.test(s) && /^(?:have|add|make|build|give me|i want|i need|we need|create)\b/.test(s)) return { rewrite: 'add a room called Library' };
     if (/^(?:start over|start again|reset|bring back the old (?:room|one|world)|put it back)\b/.test(s)) return { answer: 'I can take back one change at a time: say “undo”. To begin with a fresh room, press Ctrl+K and type “starter world”. You see it first, and Apply keeps it.' };
     if (/^turn (?:everything|it all|the room) around$/.test(s)) return { answer: 'Say what to turn: “turn desk one around”, or “arrange the desks in a grid” to line them all up.' };
     if (/\b(?:night|dark|darker|brighter|bright|lighting|sunset|evening|day ?time|morning)\b/.test(s) && !/\b(?:lamps?|desks?|theme)\b/.test(s)) {

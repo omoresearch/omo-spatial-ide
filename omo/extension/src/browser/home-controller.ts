@@ -116,7 +116,7 @@ export class HomeController {
         const pose = seatPose(this.host.world());
         if (pose) this.host.placeAt(pose);
         if (fresh || this.deps.seat.preferSeated) { this.deps.seat.sit(false); void this.openStartFile(); }
-        else { worldLoadGate.open('standing'); void this.deps.claude?.reveal(false); } // r6: standing = the world is the view
+        else { this.deps.seat.startStanding(); worldLoadGate.open('standing'); void this.deps.claude?.reveal(false); } // r6: standing = the world is the view
     }
 
     private async openStartFile(): Promise<void> {

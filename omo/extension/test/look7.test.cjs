@@ -281,8 +281,42 @@ test('review 7: clear never removes a room, one named desk stays one, the table 
     assert.deepEqual(gone(one, 'remove desk 4 in the meeting room'), []);
     const campus = WORLD_TEMPLATES.map(t => t.world).find(w => w.entities.filter(e => e.kind === 'room' && !e.floor).length > 1), inRoom = (r, e) => Math.abs(e.transform.x - r.transform.x) <= r.width / 2 && Math.abs(e.transform.z - r.transform.z) <= r.depth / 2;
     for (const r of campus.entities.filter(e => e.kind === 'room')) for (const id of gone(campus, 'clear desk one in this room', { x: r.transform.x, z: r.transform.z })) assert.ok(inRoom(r, campus.entities.find(e => e.id === id)), `${r.label}: ${id}`);
+    assert.equal(gone(campus, 'remove desk one in the agents room').length, 1);
     const n = run(one, 'clear the foo').notes; assert.equal(new Set(n).size, n.length, n.join(' '));
     const add = q => planWithRules(one, q).ops.filter(o => o.op === 'add').map(o => JSON.stringify(o.entity)).join(' ');
     for (const q of ['add a table on the rug', 'add a table under the lamp', 'add a table facing the window', 'add a table opposite the sofa']) assert.match(add(q), /table/i, q);
     assert.match(add('add a lamp on the table'), /lamp/i);
+});
+test('review 8: clear reads the whole line; “make desk … red” adds nothing; “where is my terminal” does not guess', () => {
+    const run = (w, q, at) => lib('common/casual-admin.js').planRequest(w, q, at ? { at } : {}), gone = (w, q, at) => run(w, q, at).ops.filter(o => o.op === 'remove').map(o => o.id), kind = (w, id) => w.entities.find(e => e.id === id).kind;
+    const grow = (w, q) => { const n = applyWorldOps(w, planWithRules(w, q).ops); assert.ok(n.ok, q); return n.world; };
+    const one = grow(kitWorld(), 'make a meeting room'), two = grow(one, 'add a room called Plant room'), plantRoom = two.entities.find(e => e.kind === 'room' && /plant/i.test(e.label ?? '')); assert.ok(plantRoom);
+    const inPlant = id => { const e = two.entities.find(x => x.id === id); return Math.abs(e.transform.x - plantRoom.transform.x) <= plantRoom.width / 2 && Math.abs(e.transform.z - plantRoom.transform.z) <= plantRoom.depth / 2; };
+    for (const q of ['clear the plants in the meeting room', 'clear the plants in HQ']) assert.ok(!gone(two, q).some(inPlant), q);
+    assert.ok(gone(two, 'clear the plants in the plant room').every(id => kind(two, id) !== 'station'));
+    for (const q of ['clear the meeting room except the desks', 'clear the meeting room but keep the desks', 'clear the meeting room so we can add plants', 'clear the meeting room desk 9', 'clear the meeting room desk']) assert.deepEqual(gone(one, q), [], q);
+    assert.deepEqual(gone(one, 'clear meeting room desk 1'), ['floor-studio-desk-1']);
+    const both = gone(two, 'clear the meeting room, then the plant room'); assert.ok(both.length && both.every(id => kind(two, id) !== 'room'), String(both));
+    for (const q of ['remove desk 4 in HQ', 'clear desk 4 from HQ']) assert.deepEqual(gone(one, q, { x: 0, z: 0 }), [], q);
+    assert.equal(gone(one, 'remove desk one in HQ', { x: 0, z: 0 }).length, 1);
+    assert.ok(gone(one, 'remove the lamp in meeting room').every(id => kind(one, id) !== 'room'));
+    for (const q of ['make desk one red', 'make desk one bigger', 'make desk two blue']) { const p = run(one, q); assert.ok(!p.ops.some(o => o.op === 'add'), q); assert.ok(p.notes.length || p.ops.length, q); }
+    assert.ok(run(one, 'make 2 desks').ops.some(o => o.op === 'add'));
+    assert.match(run(one, 'where is my terminal').explanation, /You have 6 desks/);
+});
+test('K90: a load that starts standing always has the full-window world', () => {
+    const src = f => fs.readFileSync(path.join(ROOT, 'extension/src/browser', f), 'utf8');
+    assert.match(src('home-controller.ts'), /else \{ this\.deps\.seat\.startStanding\(\); worldLoadGate\.open\('standing'\)/);
+    assert.match(src('seat-service.ts'), /startStanding\(\): void \{ if \(!this\._seated && !this\.immersive\.mode\.enabled\) \{ this\.immersive\.mode\.setEnabled\(true\)/);
+    assert.match(src('omo-world-widget.tsx'), /openReviewedFile=[^\n]*this\.seat\.sit\(\);/);
+});
+test('K91: a list of room names gives each room its own name', () => {
+    const labels = (w, q) => lib('common/casual-admin.js').planRequest(w, q).ops.filter(o => o.op === 'add' && o.entity.kind === 'room').map(o => o.entity.label);
+    for (const q of ['make 3 rooms: frontend, backend and design', 'make 3 rooms called Frontend, Backend and Design']) assert.deepEqual(labels(kitWorld(), q), ['Frontend', 'Backend', 'Design'], q);
+    assert.deepEqual(labels(kitWorld(), 'make two rooms called Frontend and Design'), ['Frontend', 'Design']);
+    assert.equal(labels(kitWorld(), 'make a room called Library').length, 1);
+});
+test('K92: Ctrl+Z while walking undoes, and never while typing, seated, at a desk, in build or Shape', () => {
+    const s = fs.readFileSync(path.join(ROOT, 'extension/src/browser/omo-world-widget.tsx'), 'utf8'), body = s.slice(s.indexOf('private walkUndoKey'), s.indexOf('private undoWorldChange'));
+    for (const w of ['this.seat.seated', 'this.buildMode.active', 'omo-shaping', 'c.attached || c.typing', 'textarea', 'this.paletteOpen']) assert.ok(body.includes(w), w);
 });

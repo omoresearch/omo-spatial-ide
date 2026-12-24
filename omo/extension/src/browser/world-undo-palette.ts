@@ -8,7 +8,7 @@ export function worldUndoEntries(store: UndoableStore | undefined, canEdit: bool
     const out: UndoEntry[] = [];
     const pending = !!store.proposal;
     if (store.canUndo) out.push({ id: 'world-undo', group: 'Room', label: `Undo: ${(store.undoLabel ?? 'last world change').slice(0, 60)}`,
-        hint: pending ? 'Apply or discard the pending change first' : 'Puts the world back as it was; terminals keep running', keys: 'Ctrl+Z in build mode', icon: 'refresh', disabled: !canEdit || pending, run: undo });
+        hint: pending ? 'Apply or discard the pending change first' : 'Puts the world back as it was; terminals keep running', keys: 'Ctrl+Z', icon: 'refresh', disabled: !canEdit || pending, run: undo });
     if (store.canRedo) out.push({ id: 'world-redo', group: 'Room', label: 'Redo world change', hint: pending ? 'Apply or discard the pending change first' : 'Puts the undone change back',
         icon: 'refresh', disabled: !canEdit || pending, run: redo });
     return out;

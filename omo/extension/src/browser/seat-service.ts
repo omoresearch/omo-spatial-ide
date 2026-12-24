@@ -91,6 +91,8 @@ export class OmoSeatService {
         if (remember) { try { store()?.setItem(SEATED_PREF, '0'); } catch { /* this session only */ } }
         this.apply(false, true);
     }
+    /** look7 K90: a load that starts standing needs the full-window world. A sit that was not remembered had saved it as off, and the reload showed an empty World tab. */
+    startStanding(): void { if (!this._seated && !this.immersive.mode.enabled) { this.immersive.mode.setEnabled(true); this.relayout(); } }
     toggle(): void { if (this._seated) this.stand(); else this.sit(); }
 
     private apply(on: boolean, layout: boolean): void {

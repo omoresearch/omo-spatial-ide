@@ -752,6 +752,19 @@ export class OmoWorldWidget extends ReactWidget {
         } catch (error) { this.error = error instanceof Error ? error.message : 'That generated world could not be opened.'; this.update(); }
     };
     /** r4 (persona n1, 3 min lost): undo an applied world change (a generated world, a template, an arrange) from Ctrl+K. */
+    /** look7 K92: Ctrl/Cmd+Z while walking takes back the last world change. Never while typing, at a desk, in the code, or in build or Shape (they have their own). */
+    private walkUndoKey(event: KeyboardEvent): void {
+        const c = this.focusMode.controls, a = document.activeElement, store = this.currentWorldStore();
+        if (!store || !this.room || this.configuring || this.isDisposed || !this.isVisible || this.paletteOpen || this.seat.seated || this.buildMode.active || document.body.classList.contains('omo-shaping')) return;
+        if (c && (c.attached || c.typing) || !a || !this.node.contains(a) || a.matches('input, textarea, select, [contenteditable="true"]')) return;
+        event.preventDefault(); event.stopImmediatePropagation(); if (event.repeat) return;
+        if (!this.canEditWorld()) { this.note('You cannot change this world.'); return; }
+        if (store.proposal) { this.note('Apply or discard the pending change first.'); return; }
+        const label = store.undoLabel;
+        if (event.shiftKey) { if (!store.canRedo) { this.note('There is nothing to redo.'); return; } this.redoWorldChange(); this.note(this.error || 'The change is back.'); return; }
+        if (!store.canUndo) { this.note('There is nothing to undo.'); return; }
+        this.undoWorldChange(); this.note(this.error || `Undone: ${label ?? 'the last change'}. Ctrl+Shift+Z puts it back.`);
+    }
     private undoWorldChange = (): void => {
         const store = this.currentWorldStore(); if (!store) return;
         const label = store.undoLabel, r = store.undo();
@@ -831,6 +844,7 @@ export class OmoWorldWidget extends ReactWidget {
     private worldHasFloors(): boolean { const w = this.currentWorldStore()?.world; return !!w && railEntries(w).length > 1; }
     private bindFloorKeys(): void { // HQ floors: Ctrl/Cmd+1..9 = rail entry n
         const key = (event: KeyboardEvent): void => {
+            if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'z') { this.walkUndoKey(event); return; }
             if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || !/^[0-9]$/.test(event.key)) return;
             const w = this.currentWorldStore()?.world, rail = w ? railEntries(w) : []; const id = railKeyTarget(rail, event.key); /* space:rooms C: 0 = HQ, 1..9 = floors 1..9 */
             if (!id) {
@@ -1478,7 +1492,7 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
     };
     private closeWorkspacePanels=():void=>{++this.reviewRequest;this.reviewOpen=false;this.taskOverviewOpen=false;this.taskWorkspacesOpen=false;this.review?.close();this.update();};
     private closeReview=():void=>{++this.reviewRequest;this.reviewOpen=false;this.review?.close();this.update();};
-    private openReviewedFile=(uri:string):void=>{void this.runAction(async()=>{if(this.seat.available&&!this.seat.seated)this.seat.sit(false);/* look7: the button said "Sit at desk" while you were at the code */await this.editors.open(new URI(uri),{mode:'activate'});});};
+    private openReviewedFile=(uri:string):void=>{void this.runAction(async()=>{if(this.seat.available&&!this.seat.seated)this.seat.sit();/* K90: remembered, so a reload comes back to the code *//* look7: the button said "Sit at desk" while you were at the code */await this.editors.open(new URI(uri),{mode:'activate'});});};
     private async openProjectFile(): Promise<void> {
         if (!this.project) throw new Error('Choose a project folder first.');
         let target = this.project.resolve('README.md');
