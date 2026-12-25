@@ -763,3 +763,11 @@ test('K162: after a reconnect a watcher never sees the old screen of a desk that
     const src = fs.readFileSync(path.join(__dirname, '../src/node/remote-room-client.ts'), 'utf8'), replay = src.slice(src.indexOf('private replayDesks()'), src.indexOf('private readonly lostWatches'));
     assert.ok(replay.indexOf('w.screen = new DeskScreen()') > 0 && replay.indexOf('w.screen = new DeskScreen()') < replay.indexOf('this.rewatch(key)'));
 });
+test('review 26: right-click Paste follows the same rules as Ctrl+V, and a refused paste never drops the next line', async () => {
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/browser/focus-overlay.tsx'), 'utf8'), /if \(text\) await controller\?\.pasteTyped\(text\);/);
+    const h = require('./frontend-runtime-helpers.cjs'), service = new h.FakeRuntime(), got = []; let down = true;
+    service.input = async x => { got.push(x.data); }; service.paste = async () => { if (down) throw new Error('gone'); };
+    const { controller: c } = h.make({ service }); await c.bind({ stationId: 'terminal', projectUri: 'file:///one', name: 'One' }); await h.settle();
+    assert.equal(await c.pasteTyped('x'), false); down = false; await c.sendInput('\r'); got.length = 0;
+    assert.equal(await c.pasteTyped('one\ntwo'), false); for (const k of 'git status\r') await c.sendInput(k); assert.equal(got.join(''), 'git status\r'); c.dispose();
+});

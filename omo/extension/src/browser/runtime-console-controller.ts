@@ -1189,6 +1189,7 @@ export class RuntimeConsoleController {
      * Multi-line text needs bracketed paste from the app, so nothing runs before Enter.
      */
     async paste(text: string): Promise<boolean> {
+        this.pasteFailed = false; // review 26 N2: also when this paste is refused below
         if (this.disposed || typeof text !== 'string' || !text) return false;
         if (utf8Bytes(text) > PASTE_LIMIT_BYTES) { this.set({ error: `That paste is too large: the limit is ${PASTE_LIMIT_BYTES / 1024} KiB.`, notice: '' }); return false; }
         const multiLine = text.replace(/\r\n?/g, '\n').replace(/\n+$/, '').includes('\n');
@@ -1199,7 +1200,6 @@ export class RuntimeConsoleController {
         const viewId = this.needView('pasting');
         if (!viewId) return false;
         try {
-            this.pasteFailed = false;
             await this.service.paste({ viewId, text });
             if (viewId === this.viewId) this.set({ error: '', notice: multiLine ? 'Pasted as one block. Press Enter to run it.' : '' });
             return true;

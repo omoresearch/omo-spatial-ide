@@ -93,7 +93,7 @@ function TerminalMenu(props: { at: { x: number; y: number }; screen: HTMLElement
         props.close();
         let text = '';
         try { text = await navigator.clipboard.readText(); } catch { /* Permission refused: Ctrl+V still works. */ }
-        if (text) await controller?.paste(text);
+        if (text) await controller?.pasteTyped(text); // review 26 H1: the same rules as Ctrl+V
         props.refocus();
     };
     const selectAll = (): void => {
