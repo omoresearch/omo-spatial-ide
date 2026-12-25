@@ -20,6 +20,10 @@ import type { RuntimeConsoleState } from './runtime-console-controller';
 export interface DeskWatchHost {
     /** Joined to a remote room right now? (Desk watching exists only in remote rooms.) */
     joined(): boolean;
+    /** look7 K154: the room connection is down and Omo tries to get it back. */
+    paused?(): boolean;
+    /** The room is back and these desks are shared again. */
+    onResumed?(desks: number): void;
     role(): RoomRole | undefined;
     /** My desks in this world (id + display name). */
     myDesks(): Array<{ id: string; name: string }>;
@@ -55,11 +59,18 @@ export class DeskWatchController {
 
     get state(): { view: DeskWatchView; error: string; open?: string } { return { view: this.view, error: this.error, open: this.open }; }
 
+    private wasPaused = false;
+    private onlyMine(view: DeskWatchView): DeskWatchView { return { ...EMPTY, mine: view.mine.map(m => ({ ...m, watchers: [] })) }; }
     /** Call when the room connection changes; starts/stops the long poll and the screen pump. */
     sync(): void {
         if (this.disposed) return;
-        if (this.host.joined()) { if (!this.running) { this.running = true; void this.loop(); } this.startPump(); }
-        else { this.running = false; this.stopPump(); if (this.view !== EMPTY) { this.view = EMPTY; this.open = undefined; this.sentSeq.clear(); this.sentWord.clear(); this.host.onChange(); } }
+        if (this.host.joined()) {
+            if (this.wasPaused) { this.wasPaused = false; if (this.view.mine.length) this.host.onResumed?.(this.view.mine.length); }
+            if (!this.running) { this.running = true; void this.loop(); } this.startPump();
+        } else if (this.host.paused?.() && (this.wasPaused || this.view.mine.length)) { // still shared when the room is back: keep it visible, with its Stop button
+            this.running = false; this.stopPump();
+            if (!this.wasPaused) { this.wasPaused = true; this.view = this.onlyMine(this.view); this.open = undefined; this.sentSeq.clear(); this.sentWord.clear(); this.host.onChange(); }
+        } else { this.wasPaused = false; this.running = false; this.stopPump(); if (this.view !== EMPTY) { this.view = EMPTY; this.open = undefined; this.sentSeq.clear(); this.sentWord.clear(); this.host.onChange(); } }
     }
 
     /** Shares already announced: 0 while shared, else when it went away (a short drop is not a new share). */
@@ -110,6 +121,7 @@ export class DeskWatchController {
         else this.stopping.delete(desk);
         await this.run(async () => {
             this.view = await this.service.shareDesk(desk, on, deskWord(this.host.deskState(desk)));
+            if (this.wasPaused) this.view = this.onlyMine(this.view);
             this.sentSeq.delete(desk); this.sentWord.delete(desk);
         });
         if (!on) this.stopping.delete(desk); // the backend's view no longer lists it

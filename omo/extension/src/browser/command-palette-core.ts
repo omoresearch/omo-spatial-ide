@@ -18,7 +18,9 @@ export interface PaletteCommand {
 export function filterCommands(commands: readonly PaletteCommand[], query: string): PaletteCommand[] {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean);
     if (!words.length) return [...commands];
-    const hits = commands.filter(c => { const text = `${c.label} ${c.group} ${c.hint ?? ''}`.toLowerCase(); return words.every(w => text.includes(w)); });
+    // look7 K156: “web · localhost” + Enter undid the last change, because the Undo line names the thing that changed
+    const asksUndo = words.some(w => w.length > 1 && ('undo'.startsWith(w) || 'redo'.startsWith(w)) || w === 'ctrl+z');
+    const hits = commands.filter(c => { if (/^world-(?:undo|redo)$/.test(c.id) && !asksUndo) return false; const text = `${c.label} ${c.group} ${c.hint ?? ''}`.toLowerCase(); return words.every(w => text.includes(w)); });
     // r2 bug hunt (persona D): typing a desk's exact name and Enter opened another desk ("Studio 2 desk 2" -> "Studio desk 2",
     // listed first). An exact label match, then a label that starts with the query, come first; the rest keep their order.
     const q = words.join(' '), rank = (c: PaletteCommand): number => { const l = c.label.toLowerCase().replace(/\s+/g, ' ').trim(); return l === q || l === `go to ${q}` ? 0 : l.startsWith(q) ? 1 : 2; };

@@ -57,8 +57,8 @@ export function WorldTopBar(props: {
                 {members.length > 3 && <span className="omo-topbar-more">+{members.length - 3}</span>}
                 {props.link ? <span className="omo-topbar-people-label is-warn" role="status" data-testid="topbar-link">Reconnecting…</span> : !snapshot && <span className="omo-topbar-people-label">Just you</span>}
             </button>
-            {sharing && !props.link && <button type="button" className="omo-topbar-people" data-testid="topbar-sharing" onMouseDown={keepKeys} onClick={props.onShare} title="People in the room can read this desk. Open Share to stop.">
-                <span className="omo-topbar-people-label is-warn">{sharing.watchers ? `${sharing.watchers} watching your desk` : `Sharing ${sharing.desks} desk${sharing.desks === 1 ? '' : 's'}`}</span></button>}
+            {sharing && <button type="button" className="omo-topbar-people" data-testid="topbar-sharing" onMouseDown={keepKeys} onClick={props.onShare} title="People in the room can read this desk. Open Share to stop.">
+                <span className="omo-topbar-people-label is-warn">{props.link ? `Sharing ${sharing.desks} desk${sharing.desks === 1 ? '' : 's'} · paused` : sharing.watchers ? `${sharing.watchers} watching your desk` : `Sharing ${sharing.desks} desk${sharing.desks === 1 ? '' : 's'}`}</span></button>}
         </div>
         <div className="omo-topbar-views" role="tablist" aria-label="View">
             {props.onSit && <button type="button" className="omo-topbar-sit" data-testid="topbar-sit" onMouseDown={keepKeys} onClick={props.onSit}

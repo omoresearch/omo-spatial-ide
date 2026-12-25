@@ -669,3 +669,35 @@ test('K149: an agent room beside a floor becomes the next floor, with its things
     assert.deepEqual(n.world.shell, w.shell); assert.match(buildHermesPrompt(w, 'x'), /a new room is its own floor/);
     assert.doesNotMatch(buildHermesPrompt(lib('common/world-templates.js').WORLD_TEMPLATES.find(t => t.world.shell.open).world, 'x'), /a new room is its own floor/);
 });
+test('review 22: “desk 7” is “Desk seven”, and face-each-other lines keep their meaning', () => {
+    const plan = (w, q, o) => lib('common/casual-admin.js').planRequest(w, q, o), grow = (w, q) => { const n = applyWorldOps(w, plan(w, q).ops); assert.ok(n.ok, q); return n.world; };
+    let w = grow(grow(kitWorld(), 'make a meeting room'), 'add a desk'); const seven = w.entities.find(e => e.label === 'Desk seven');
+    for (const q of ['remove desk 7', 'remove desk seven', 'move desk 7 left']) assert.deepEqual(plan(w, q).ops.map(o => o.id), [seven.id], q);
+    assert.ok(plan(kitWorld(), 'remove desk 1 and desk 2 that face each other').ops.every(o => o.op === 'remove'));
+    assert.deepEqual(plan(kitWorld(), "don't make desk 1 and desk 2 face each other").ops, []);
+    for (const q of ['add a room with 2 desks facing each other', 'add 4 desks facing each other', 'add 2 sofas facing each other', 'i want to make 2 desks face each other', 'make desk 1 face to face with desk 2']) assert.ok(plan(kitWorld(), q).ops.length, q);
+    for (const q of ['clear all the space next to desk two', 'clear a bit of space next to desk two', 'clear the floor space next to desk two', 'clear the space right next to desk two']) assert.deepEqual(plan(kitWorld(), q).ops, [], q);
+});
+test('K155: “put X on the left of Y” puts it beside Y', () => {
+    const plan = q => lib('common/casual-admin.js').planRequest(kitWorld(), q), at = id => kitWorld().entities.find(e => e.id === id).transform; let planned = 0;
+    for (const [q, way] of [['put desk 1 on the right of desk 3', 1], ['put desk 1 to the right of desk 3', 1], ['move desk 1 right of desk 3', 1], ['put desk 3 on the left of desk 1', -1]]) {
+        const p = plan(q); if (!p.ops.length) { assert.match(p.explanation, /no free spot on the/, q + p.explanation); continue; }
+        planned++; const y = at(way > 0 ? 'desk-3' : 'terminal'), t = p.ops[0].transform; assert.equal(p.ops[0].id, way > 0 ? 'terminal' : 'desk-3', q); assert.ok(way * ((t.x - y.x) * Math.cos(y.rotation) - (t.z - y.z) * Math.sin(y.rotation)) > 1, q + JSON.stringify([y, t])); assert.ok(Math.hypot(t.x - y.x, t.z - y.z) < 6.5, q);
+    }
+    assert.ok(planned > 0); assert.equal(plan('move desk 1 left').ops[0].id, 'terminal');
+});
+test('K156: a thing’s name in Ctrl+K never finds Undo', () => {
+    const { filterCommands } = lib('browser/command-palette-core.js'), list = [{ id: 'world-undo', group: 'Room', label: 'Undo: Move “Web · localhost”', run() {} }];
+    assert.deepEqual(filterCommands(list, 'web · localhost'), []); assert.equal(filterCommands(list, 'undo').length, 1); assert.equal(filterCommands(list, 'undo move').length, 1);
+});
+test('K154: a shared desk stays listed, with Stop, while the room server is down', async () => {
+    const { DeskWatchController } = lib('browser/desk-watch-controller.js'); let phase = 'joined', back = 0; const mine = [{ desk: 'terminal', state: 'idle', watchers: [{ id: 'm', name: 'Mia' }] }], calls = [];
+    const c = new DeskWatchController({ shareDesk: async (d, on) => { calls.push([d, on]); return { seq: 1, shares: [], mine: [], watching: [] }; } }, { joined: () => phase === 'joined', paused: () => phase === 'reconnecting', role: () => 'member', myDesks: () => [], deskState: () => ({ phase: 'live', lines: [] }), onChange() {}, onResumed: n => { back = n; } });
+    c.view = { seq: 1, shares: [], mine, watching: [] }; phase = 'reconnecting'; c.sync(); assert.equal(c.state.view.mine.length, 1); assert.equal(c.state.view.mine[0].watchers.length, 0);
+    await c.share('terminal', false); assert.deepEqual(calls, [['terminal', false]]); assert.equal(c.state.view.mine.length, 0); phase = 'failed'; c.sync(); c.dispose(); assert.equal(back, 0);
+});
+test('K152: a side view never ignores the first click', () => {
+    const theia = fs.readFileSync(require.resolve('@theia/core/lib/browser/view-container.js'), 'utf8');
+    assert.match(theia, /handleResize\(\) \{[\s\S]{0,300}no-pointer-events/, 'Theia changed: check whether view-first-click.ts is still needed');
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/browser/omo-frontend-module.ts'), 'utf8'), /^\s+fixFirstClickInViews\(\);/m);
+});

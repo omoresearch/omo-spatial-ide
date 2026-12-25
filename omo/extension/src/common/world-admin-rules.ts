@@ -356,7 +356,7 @@ function candidates(world: WorldSpec, cand: WorldEntity, mode: Placement, near?:
 type Intent = 'add' | 'remove' | 'move' | 'rename' | 'name' | 'lock' | 'unlock' | 'arrange' | 'link' | 'unlink' | 'resize' | 'rotate' | 'theme' | 'room-size' | 'open' | 'door';
 
 /** “clear the space next to desk two”: about the space, never about the desk. */
-const SPACE_LINE = /^clear\s+(?:up\s+|out\s+)?(?:(?:the|some|this|that|my|a|an)\s+)?(?:(?:space|area|floor|path|way|spot|corner|wall|room|backlog|history|screen|output)\s+(?:next to|near|beside|by|around|behind|in front of|between|under)\b|(?:space|area|path|way|spot|corner|backlog|history|screen|output)\s+(?:to|of|on|at|for|from)\b|(?:space|area|path|way|backlog|history|output)\s*[.!]*$)/;
+const SPACE_LINE = /^clear\s+(?:up\s+|out\s+)?(?:(?:all|the|whole|entire|some|this|that|my|a|an|more|any|extra|bit of|little|lot of|floor)\s+)*(?:(?:space|area|floor|path|way|spot|corner|wall|room|backlog|history|screen|output)\s+(?:right\s+|just\s+|directly\s+)?(?:next to|near|close to|beside|by|around|behind|in front of|between|under|(?:to the\s+)?(?:left|right) of|where)\b|(?:space|area|path|way|spot|corner|backlog|history|screen|output)\s+(?:to|of|on|at|for|from)\b|(?:space|area|path|way|backlog|history|output)\s*[.!]*$)/;
 const HQ_WORD = /\b(?:hq|headquarters|main (?:room|place|floor|office))\b/;
 const MAIN_PLACE = /\b(?:in|inside|into|to|at|of|from)\s+(?:the\s+|my\s+)?(?:hq|headquarters|penthouse|main (?:room|place|floor|office))\b/;
 class Planner {
@@ -439,6 +439,7 @@ class Planner {
             // look7 K151: “desk seven” is never a desk of another floor, nor a desk that is called “Desk ten”
             const index = floorAt(this.draft, e.transform) ? -1 : stations(this.draft).filter(s => !floorAt(this.draft, s.transform)).findIndex(s => s.id === e.id);
             const ownNo = /^desk (\d+|[a-z]+)$/.exec(plainWords(entityName(e)))?.[1], own = ownNo === undefined ? 0 : /^\d+$/.test(ownNo) ? Number(ownNo) : ORDINALS.indexOf(ownNo) + 1;
+            if (own && own !== index + 1) for (const noun of ['desk', 'station', 'workstation']) out.push([`${noun} ${own}`, 4], [`${noun} ${ORDINALS[own - 1] ?? own}`, 4]); // “desk 7” is “Desk seven”
             if (index >= 0 && index < ORDINALS.length && own && own !== index + 1) {
                 if (index < ORDINAL_ADJ.length) for (const noun of ['desk', 'station', 'workstation', 'terminal']) out.push([`${ORDINAL_ADJ[index]} ${noun}`, 3]);
             } else if (index >= 0 && index < ORDINALS.length) {
@@ -521,6 +522,7 @@ class Planner {
             for (const [raw, weight] of this.aliases(e)) {
                 const alias = raw.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N} -]+/gu, ' ').replace(/\s+/g, ' ').trim(); // look7: “Code · Claude” was not found by its own name
                 if (!alias || /^\d+$/.test(alias) && stripVerb(text).trim() !== alias) continue;
+                if (alias === 'terminal' && / terminal (?:\d+|one|two|three|four|five|six|seven|eight|nine|ten) /.test(text)) continue; // the id of desk one
                 if (text.includes(` ${alias} `) || text.includes(` ${alias}s `)) score = Math.max(score, weight * 100 + alias.length);
             }
             if (score > best) { best = score; found = [e]; } else if (score === best && score > 0) found.push(e);
@@ -1373,6 +1375,7 @@ class Planner {
     move(lower: string): void {
         // Split target from destination at the first destination keyword.
         lower = lower.replace(/\sfrom here(?=\s+(?:to|into)\s)/, ' ').replace(/\sright here\b/, ' here');
+        if (this.besideOf(lower)) return;
         const m = /^(.*?)\s(over here|here|to|towards|toward|into|in|next to|beside|near|closer to|by|left|right|forward|forwards|back|backwards|backward|up|down|\d+(?:\.\d+)?\s*(?:m|metres?|meters?))\b(.*)$/.exec(stripVerb(lower).trim() + ' ');
         const far = m && /\s(?:all the way|fully|completely)\s*$/.test(m[1]); // “all the way to the left” is the wall
         const refText = m ? m[1].replace(/\s(?:all the way|fully|completely)\s*$/, '') : stripVerb(lower);
@@ -1401,6 +1404,23 @@ class Planner {
             this.push({ op: 'move', id: e.id, transform: t });
         }
         this.lastRefs = targets.map(e => e.id);
+    }
+
+    /** look7 K155: “put X on the left of Y” moved X one metre left and forgot Y. False: no other thing is named. */
+    private besideOf(lower: string): boolean {
+        const m = /^(.+?)\s+(?:(?:on|to|at)\s+)?(?:the\s+)?(left|right)(?:[- ]hand)?(?:\s+side)?\s+of\s+(.+?)\s*$/.exec(stripVerb(lower).trim());
+        if (!m || /^(?:the |this |my |our )?(?:room|world|place|floor|office|wall|door|window|hq)\b/.test(m[3]) || this.exactRoom(m[3])) return false;
+        const e = this.wordNamed(m[1]) ?? this.one(m[1], 'thing'); if (!e) return true;
+        const y = this.wordNamed(m[3]) ?? this.one(m[3], 'thing', x => x.id !== e.id && x.kind !== 'room'); if (!y || this.locked(e)) return true;
+        if (e.id === y.id) { this.notes.push('Say two different things.'); return true; }
+        if (e.kind === 'room' || isWallThing(e) || isWallThing(y)) { this.notes.push(`I can only put things that stand on the floor beside each other. Say “move ${entityName(e)} next to ${entityName(y)}”.`); return true; }
+        const seat = e.kind === 'station' && y.kind === 'station', turn = y.kind === 'station' ? y.transform.rotation : 0, way = m[2] === 'left' ? -1 : 1; // left and right as seen by the person at that desk
+        const gap = halfSize(y)[0] + (seat ? halfSize(e)[0] : Math.max(...halfSize(e))) + 0.5, room = this.roomAt(y.transform)?.id;
+        for (const far of [0, 0.25, 0.5, 1, 1.5, 2]) for (const deep of [0, 0.5, -0.5, 1, -1]) {
+            const side = way * (gap + far), t: Transform = { x: round(y.transform.x + Math.cos(turn) * side + Math.sin(turn) * deep), z: round(y.transform.z - Math.sin(turn) * side + Math.cos(turn) * deep), rotation: seat ? turn : e.transform.rotation };
+            if (this.roomAt(t)?.id === room && fits(this.draft, e, t, new Set([e.id]))) { this.push({ op: 'move', id: e.id, transform: t }, ` — on the ${m[2]} of “${entityName(y)}”`); this.lastRefs = [e.id]; return true; }
+        }
+        this.notes.push(`There is no free spot on the ${m[2]} of “${entityName(y)}”. Say “move ${entityName(e)} next to ${entityName(y)}” for the nearest free spot, or “swap” with the thing that stands there.`); return true;
     }
 
     destination(e: WorldEntity, dest: string): Transform | undefined {
@@ -1453,6 +1473,11 @@ class Planner {
 
     /** look7 K150: “make desk 1 and desk 2 face each other”, “add 2 desks facing each other”. False: the line is about something else. */
     facePair(lower: string): boolean {
+        if (!/\bfac(?:e|ing)\s+(?:each ?other|one another)\b|\bface to face\b/.test(lower) || /^\s*(?:remove|delete|get rid of|clear|lock|unlock|rename|name|call|copy|duplicate)\b/.test(lower)) return false;
+        if (/\b(?:don'?t|do not|not|never|stop)\b/.test(lower)) { this.notes.push('I left the desks as they are. To turn one, say for example “turn desk one around”.'); return true; }
+        lower = lower.replace(/^\s*(?:(?:i|we) (?:want|need)|i'?d like) (?:you )?to\s+/, ' ').replace(/^(\s*(?:make|put|have|turn)\s+)?(.+?)\s+face to face with\s+(.+?)\s*$/, ' make $2 and $3 face each other ');
+        const other = (): boolean => { this.notes.push('I can make two desks face each other, not the rest of that line. Say it after this, for example “make desk one and desk two face each other”.'); return false; };
+        if (/\b(?:called|named|near|next to|beside|between|room|rooms|sofas?|chairs?)\b/.test(lower) && /^\s*(?:add|create|make|give me|put|place)\s+(?:a|an|\d+|two|three|four|five|six)\b/.test(lower)) return other();
         const m = /^\s*(?:(?:make|have|let|get|turn|rotate|put|place|set|move|add|create|give me|i want|i need)\s+)?(.+?)\s+(?:(?:to|that|which|so they|so that they)\s+)?(?:fac(?:e|ing)\s+(?:each ?other|one another)|face to face)\b/.exec(lower);
         if (!m) return false;
         const what = m[1].trim(), isDesk = (e: WorldEntity): boolean => e.kind === 'station';
@@ -1470,7 +1495,7 @@ class Planner {
         if (/^(?:(?:a|another) pair of|2|two)\s+(?:new\s+|more\s+|extra\s+)?(?:[a-z]+\s+)?(?:desks|stations|workstations)(?:\s+(?:in|to|into)\s.+)?$/.test(what)) {
             if (stations(this.draft).length + 2 > WORLD_MAX_STATIONS) { this.notes.push(`A world holds at most ${WORLD_MAX_STATIONS} desks.`); return true; }
             const probe = (id: string): StationEntity => ({ id, kind: 'station', label: id, transform: { x: 1e6, z: 1e6, rotation: 0 }, station: defaultStation(id, 'hermes') });
-            const a = probe('pair-a'), into = this.roomRefIn(lower)?.id ?? this.targetRoom ?? this.defaultRoom(a), room = this.draft.entities.find((x): x is RoomEntity => x.id === into && x.kind === 'room');
+            const a = probe('pair-a'), into = this.roomRefIn(lower)?.id ?? (this.mainSaid || HQ_WORD.test(lower) ? undefined : this.targetRoom ?? this.defaultRoom(a)), room = this.draft.entities.find((x): x is RoomEntity => x.id === into && x.kind === 'room');
             const at = pairAt(a, probe('pair-b'), spots(a, room));
             if (!at) { this.notes.push('There is no free place here for two desks that face each other. Say “add a room called Studio” for more space.'); return true; }
             const was = this.targetRoom; this.targetRoom = into; this.slots = [...at];
@@ -1484,7 +1509,7 @@ class Planner {
             if (pair.length !== 2) { this.notes.push('Say which two desks, for example “make desk one and desk two face each other”.'); return true; }
         } else {
             const no = /^(?:the\s+)?(?:desks?|stations?)\s+(\d+|[a-z]+)\s+(?:and|&)\s+(\d+|[a-z]+)$/.exec(what), two = no ? [what, `desk ${no[1]}`, `desk ${no[2]}`] : /^(.+?)\s+(?:and|&)\s+(.+)$/.exec(what);
-            if (!two) { this.notes.push('Say which two desks, for example “make desk one and desk two face each other”.'); return true; }
+            if (!two || /^(?:a|an|another)\s/.test(two[1])) return other();
             const first = this.wordNamed(two[1]) ?? this.one(two[1], 'desk', isDesk); if (!first) return true;
             pair = [first, this.wordNamed(two[2]) ?? this.one(two[2], 'desk', isDesk)];
         }

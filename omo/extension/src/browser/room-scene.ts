@@ -1769,9 +1769,9 @@ export class RoomScene {
                     const k = flat > maxFlat ? maxFlat / flat : 1, to = { ...p0, x: center.x + (p0.x - center.x) * k, z: center.z + (p0.z - center.z) * k };
                     if (walker.canWalkTo(to) && walker.walkTo(to, 1100)) {
                         this.renderer.domElement.dataset.clickWalk = id; this.options.onMessage(`Walking to ${this.deskTitle(id)}…`);
-                        const ticket = ++this.clickWalkTicket;
-                        setTimeout(() => { if (this.disposed || ticket !== this.clickWalkTicket || walker.focus.phase !== 'walk' || Math.hypot(walker.pose.x - to.x, walker.pose.z - to.z) > 0.05) return;
-                            this.options.onSelect(action); if (!walker.attachRequest?.()) walker.focusTerminal(); }, 1150);
+                        const ticket = ++this.clickWalkTicket; walker.holdKeys();
+                        setTimeout(() => { if (this.disposed || ticket !== this.clickWalkTicket || walker.focus.phase !== 'walk' || Math.hypot(walker.pose.x - to.x, walker.pose.z - to.z) > 0.05) { if (ticket === this.clickWalkTicket) walker.dropHeldKeys(); return; }
+                            this.options.onSelect(action); if (!walker.attachRequest?.()) walker.focusTerminal(); walker.sendHeldKeys(); }, 1150);
                         return; // not 'terminal': the pointer-up must not attach before the walk ends
                     }
                     // blocked walk: attach from here (the camera flies to the screen). The classic dock (clickAttach off) says why.

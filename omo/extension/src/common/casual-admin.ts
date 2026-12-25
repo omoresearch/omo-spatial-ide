@@ -78,11 +78,11 @@ const READY_WORLDS: ReadonlyArray<readonly [RegExp, string]> = [
 ];
 export function readyWorld(short: string): string | undefined {
     const m = /^((?:(?:i|we) (?:want|need)|i'?d like)(?: to (?:build|make|create|have))?|give me|make(?: me| us)?|build(?: me| us)?|add|create|show me|take me to|open|switch to|change (?:it|this|the world) to|turn (?:it|this) into)(?: to (?:be|work|live) (?:in|on|at))? (?:a |an |the |my )?(.+)$/.exec(short.trim());
-    if (!m || /^make/.test(m[1]) && /^jungle(?: world)?$/.test(m[2])) return undefined; // “make a jungle world” is planned
+    if (!m || /^(?:make|create|build)/.test(m[1]) && /^jungle(?: world)?$/.test(m[2])) return undefined; // “make a jungle world” is planned
     return READY_WORLDS.find(([re]) => re.test(m[2]))?.[1];
 }
 /** look7 K149: a room word the planner does not know as a room. */
-const ROOM_ONLY = /^(?:add|make|build|create|give|set up|(?:i|we) (?:want|need))(?: me| us)?(?: to (?:add|make|build|have))? (?:a |an |another |one |new )*(kitchen|kitchenette|gym|bedroom|bathroom|cafe|café|cafeteria|canteen|pantry|garage)$/;
+const ROOM_ONLY = /^(?:add|make|build|create|give|set up|(?:i|we) (?:want|need))(?: me| us)?(?: to (?:add|make|build|have))? (?:a |an |another |one |new )*(kitchen|kitchenette|gym|bedroom|bathroom|cafeteria|canteen|pantry|garage)$/;
 type RulePlan = ReturnType<typeof planWithRules>;
 /** The built-in answer to one line: the planner first, the casual rules only for a line it did not understand (review M3). */
 export function planRequest(world: WorldSpec, prompt: string, options: Parameters<typeof planWithRules>[2] = {}): RulePlan {

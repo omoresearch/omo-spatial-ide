@@ -97,7 +97,7 @@ export function RemoteRoomPanel(props: { controller: RemoteRoomController; view:
             {view.invite?.code && <p className="omo-room-code" data-testid="remote-room-code-out">Room code <b data-testid="remote-room-code-value">{view.invite.code}</b> · works once · same expiry as the link. Others type it under “Join with a code” with this server: <code>{s.server}</code></p>}
             {view.invite && <label className="omo-field">Invite link{view.invite.role ? ` for a ${view.invite.role}` : ''} · works once · valid until {new Date(view.invite.expiresAt).toLocaleString()}
                 <input readOnly data-testid="remote-room-invite-link" value={view.invite.link} onFocus={e => e.currentTarget.select()} /></label>}
-            {s.phase === 'joined' && props.desks}{/* presence v1: read-only desk watching */}
+            {(s.phase === 'joined' || s.phase === 'reconnecting') && props.desks}{/* presence v1: read-only desk watching */}
             <small>Shared: the room, avatars, chat, voice and the world layout. Your terminals and agents stay on this computer; a desk is shown to others only while you share it read-only.</small>
         </div> : <>
             <nav className="omo-remote-tabs" role="tablist">

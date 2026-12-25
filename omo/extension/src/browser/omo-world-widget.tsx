@@ -711,7 +711,7 @@ export class OmoWorldWidget extends ReactWidget {
             schedule:(fn,ms)=>window.setTimeout(fn,ms),cancel:id=>window.clearTimeout(id as number),onChange:()=>{this.deskWatch?.sync()/* presence v1 */;this.update();},
             voiceTransport:t=>{void this.voiceHub?.useTransport(t);}/* t3:mp2 */});
         // presence v1: read-only desk watching rides the same remote room connection. Starts nothing, types nothing.
-        this.deskWatch=new DeskWatchController(this.remoteRoomService,{joined:()=>this.remoteRoom?.state.status.phase==='joined',role:()=>this.remoteRoom?.state.status.role,
+        this.deskWatch=new DeskWatchController(this.remoteRoomService,{joined:()=>this.remoteRoom?.state.status.phase==='joined',paused:()=>this.remoteRoom?.state.status.phase==='reconnecting',onResumed:n=>{const text=`The room is back. You still share ${n} desk${n===1?'':'s'}. Open Share to stop.`;this.hudHub?.toast('info',text);if(this.seat.seated)void this.messages.info(text,{timeout:8000});},role:()=>this.remoteRoom?.state.status.role,
             myDesks:()=>this.stationList.map(i=>({id:i.id,name:i.name})),deskState:id=>this.deskState(id),onChange:()=>this.update(),
             onShared:name=>{const text=`${name} shares a desk. To watch it, press Ctrl+K and choose “Shared room”.${this.focusMode.controls?.attached||this.focusMode.controls?.typing?' Leave this desk first (Ctrl+Shift+L).':''}`;this.hudHub?.toast('info',text);this.hudHub?.chat.system(text);if(this.seat.seated)void this.messages.info(text,{timeout:8000});}}); // look7 K132
         this.toDispose.push({dispose:()=>{this.deskWatch?.dispose();this.deskWatch=undefined;}});
@@ -1062,7 +1062,7 @@ export class OmoWorldWidget extends ReactWidget {
                 run: () => { if (this.immersive.mode.active) this.leaveImmersive(); else this.toggleImmersiveButton(); } });
         // review 21 S2: from the code view nobody sees whether these are open, so there they open and never close
         const show: Record<string, () => void> = {
-            admin: () => { if (this.buildMode.active && !this.buildMode.exit()) return; this.admin?.toggle(true); },
+            admin: () => { if (this.buildMode.active && !this.buildMode.exit()) return; this.admin?.toggle(true); window.setTimeout(() => document.querySelector<HTMLElement>('[data-testid="admin-prompt"]')?.focus(), 60); },
             immersive: () => { if (!this.immersive.mode.active) this.toggleImmersiveButton(); },
             keys: () => window.dispatchEvent(new CustomEvent('omo:keys-help', { detail: { open: true } })),
             notifications: () => window.dispatchEvent(new CustomEvent('omo:notices-toggle', { detail: { open: true } }))

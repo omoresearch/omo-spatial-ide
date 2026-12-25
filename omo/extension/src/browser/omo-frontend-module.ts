@@ -4,6 +4,7 @@ import { bindViewContribution } from '@theia/core/lib/browser/shell/view-contrib
 import { FrontendApplicationContribution } from '@theia/core/lib/browser/frontend-application-contribution';
 import { OmoDraftRecovery } from './draft-recovery';
 import { fixSaveDialogEnter } from './save-dialog-enter';
+import { fixFirstClickInViews } from './view-first-click';
 import { ServiceConnectionProvider } from '@theia/core/lib/browser/messaging/service-connection-provider';
 import { OmoRuntimeService, OMO_RUNTIME_PATH } from '../common/runtime-protocol';
 import { OmoWebService, OMO_WEB_PATH } from '../common/web-runtime-protocol';
@@ -48,6 +49,7 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     // rooms-persist: bound FIRST so its initialize() (restore rooms from disk) runs before any other contribution reads storage.
     bind(OmoRoomsPersistService).toDynamicValue(ctx => ServiceConnectionProvider.createProxy<OmoRoomsPersistService>(ctx.container, OMO_ROOMS_PERSIST_PATH)).inSingletonScope();
     fixSaveDialogEnter(); // look7 K146
+    fixFirstClickInViews(); // look7 K152
     bind(OmoDraftRecovery).toSelf().inSingletonScope(); // look7 K137
     bind(FrontendApplicationContribution).toService(OmoDraftRecovery);
     bind(OmoRoomsPersistContribution).toSelf().inSingletonScope();

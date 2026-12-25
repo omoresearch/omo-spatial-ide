@@ -186,12 +186,22 @@ ${kits}
 - "Make me a <description> world": remove every entity, set the shell (theme, width, depth, open) of the nearest template, then add its entities; the skyline kit world puts its desks on the desk anchors and the web wall on the web wall anchor. Templates: ${tpl}.`;
 }
 
+/** The next free floor centres, first one first. */
+function nextSpots(world: WorldSpec, count: number): Array<{ x: number; z: number }> {
+    const entities = [...world.entities], out: Array<{ x: number; z: number }> = [];
+    for (let i = 0; i < count; i++) {
+        const slot = nextFloorSlot({ entities }); if (slot < 0) break;
+        const at = floorSpot(slot); out.push(at);
+        entities.push({ id: `next-${i}`, kind: 'room', transform: at, width: LARGE_FLOOR.width, depth: LARGE_FLOOR.depth, floor: true });
+    }
+    return out;
+}
 export function buildHermesPrompt(world: WorldSpec, request: string, at?: { x: number; z: number }): string {
     // look7: without this "a table here" always went to HQ
     const ok = at && Number.isFinite(at.x) && Number.isFinite(at.z), room = ok ? world.entities.filter((e): e is RoomEntity => e.kind === 'room').filter(e => { const b = roomRect(e); return at.x >= b.minX && at.x <= b.maxX && at.z >= b.minZ && at.z <= b.maxZ; }).sort((a, b) => a.width * a.depth - b.width * b.depth)[0] : undefined;
     const where = ok ? `\n\nTHE USER STANDS AT x ${at.x.toFixed(1)}, z ${at.z.toFixed(1)}, in ${room ? `the room ${JSON.stringify(room.label ?? room.id)} (id ${room.id})` : 'the main place (HQ)'}. "here" and "this room" mean that place; put new things there unless the request names another place.` : '';
     const slot = world.shell.open ? -1 : nextFloorSlot(world), spot = slot < 0 ? undefined : floorSpot(slot); // look7 K149
-    const floor = spot && (activeKit(world) || world.entities.some(e => e.kind === 'room' && e.floor)) ? `\n\nNEW ROOMS IN THIS WORLD: a new room is its own floor, far from the others. Do not change the shell. Use exactly {"kind":"room","floor":true,"theme":"skyline","module":"studio"|"lounge"|"library","doors":["front"],"width":${LARGE_FLOOR.width},"depth":${LARGE_FLOOR.depth},"transform":${JSON.stringify(spot)}} plus id and label. Its back half is already furnished: put your things in the front half (x ${spot.x - 7}..${spot.x + 7}, z ${spot.z + 1}..${spot.z + 5}). If the catalogue has no exact furniture for the room, make it with the nearest things and say so.` : '';
+    const floor = spot && (activeKit(world) || world.entities.some(e => e.kind === 'room' && e.floor)) ? `\n\nNEW ROOMS IN THIS WORLD: a new room is its own floor, far from the others. Do not change the shell. Use exactly {"kind":"room","floor":true,"theme":"skyline","module":"studio"|"lounge"|"library","doors":["front"],"width":${LARGE_FLOOR.width},"depth":${LARGE_FLOOR.depth},"transform":${JSON.stringify(spot)}} plus id and label. Its back half is already furnished: put your things in the front half (x ${spot.x - 7}..${spot.x + 7}, z ${spot.z + 1}..${spot.z + 5}). For more than one new room use a different centre for each, in this order: ${nextSpots(world, 4).map(p => `x ${p.x}, z ${p.z}`).join('; ')}; list each room, then its things. If the catalogue has no exact furniture for the room, make it with the nearest things and say so.` : '';
     return `${HERMES_ADMIN_SYSTEM}\n\nCURRENT WORLD (JSON):\n${JSON.stringify(world)}${where}${floor}\n\nUSER REQUEST:\n${request}\n\nYOUR ANSWER (one JSON object only):`;
 }
 
@@ -247,8 +257,9 @@ export interface CheckedHermesAnswer { ops: WorldOp[]; summary: string; explanat
 function roomsOnFloors(world: WorldSpec, ops: WorldOp[]): void {
     const shell = ops.reduce((s, o) => o.op === 'shell' ? { ...s, ...o.shell } : s, world.shell);
     if (shell.open) return;
-    const placed: WorldEntity[] = [...world.entities];
-    for (const op of ops) {
+    let placed: WorldEntity[] = [...world.entities];
+    for (const [index, op] of ops.entries()) {
+        if (op.op === 'remove') { placed = placed.filter(e => e.id !== op.id); continue; }
         if (op.op !== 'add' || op.entity?.kind !== 'room') continue;
         const room = op.entity, t = room.transform;
         if (!t || ![t.x, t.z, t.rotation, room.width, room.depth].every(Number.isFinite)) continue;
@@ -260,9 +271,13 @@ function roomsOnFloors(world: WorldSpec, ops: WorldOp[]): void {
             // The furnished part stands at the back; the hall in front of it is as big as the room the agent drew.
             const w = Math.min(24, was.maxX - was.minX), d = Math.min(24, was.maxZ - was.minZ), at = floorSpot(slot);
             const dx = at.x - (was.minX + was.maxX) / 2, dz = at.z + MODULE_DEPTH / 2 - (was.minZ + was.maxZ) / 2;
-            for (const o of ops) {
-                const p = o === op ? undefined : o.op === 'add' && o.entity?.kind !== 'room' ? o.entity?.transform : o.op === 'move' ? o.transform : undefined;
-                if (p && p.x >= was.minX && p.x <= was.maxX && p.z >= was.minZ && p.z <= was.maxZ) { p.x += dx; p.z += dz; }
+            // Only what the plan says after this room and before the next one, and never a spot in HQ or in a room that is there.
+            const inHq = (p: { x: number; z: number }): boolean => Math.abs(p.x) <= shell.width / 2 && Math.abs(p.z) <= shell.depth / 2;
+            const inRoom = (p: { x: number; z: number }): boolean => world.entities.some(e => { if (e.kind !== 'room') return false; const b = roomRect(e); return p.x >= b.minX && p.x <= b.maxX && p.z >= b.minZ && p.z <= b.maxZ; });
+            for (const o of ops.slice(index + 1)) {
+                if (o.op === 'add' && o.entity?.kind === 'room') break;
+                const p = o.op === 'add' ? o.entity?.transform : o.op === 'move' ? o.transform : undefined;
+                if (p && p.x >= was.minX && p.x <= was.maxX && p.z >= was.minZ && p.z <= was.maxZ && !inHq(p) && !inRoom(p)) { p.x += dx; p.z += dz; }
             }
             room.transform = at; room.width = Math.max(LARGE_FLOOR.width, w); room.depth = Math.max(LARGE_FLOOR.depth, d + MODULE_DEPTH);
             room.floor = true; room.doors = ['front'];

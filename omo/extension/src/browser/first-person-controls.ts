@@ -189,6 +189,7 @@ export class FirstPersonControls {
         on('keydown', event => {
             if (!this.enabled) return;
             event.stopImmediatePropagation();
+            if (this.keepKey(event)) return;
             if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'c') {
                 event.preventDefault(); if (!this.copyOverride?.()) this.selection?.copy(); return;
             }
@@ -302,7 +303,7 @@ export class FirstPersonControls {
             if (new TextEncoder().encode(text).length > 262144 || /[\u0000-\u001f\u007f]/.test(text)) { this.message('Paste one line at a time, without control characters (maximum 256 KiB). Press Enter yourself to run it.'); return; }
             this.input(text);
         }});
-        const release=()=>{this.keys.clear();this.pointer=undefined;this.selecting=false;this.selection?.clear();this.look?.exit();};
+        const release=()=>{this.waiting=undefined;this.keys.clear();this.pointer=undefined;this.selecting=false;this.selection?.clear();this.look?.exit();};
         on('pointercancel', release);
         window.addEventListener('blur',release);canvas.addEventListener('blur',release);
         this.listeners.push(()=>{window.removeEventListener('blur',release);canvas.removeEventListener('blur',release);});
@@ -364,6 +365,19 @@ export class FirstPersonControls {
     }
     get focus(): FocusState { return this.focusState; }
     get element(): HTMLCanvasElement { return this.canvas; }
+    /** look7 K153: keys typed while you walk to a desk you clicked. They wait for the desk; before, the first letters were lost and the rest ran. */
+    private waiting?: string[];
+    holdKeys(): void { this.waiting = []; }
+    dropHeldKeys(): void { this.waiting = undefined; }
+    sendHeldKeys(): void { const held = this.waiting; this.waiting = undefined; if (this.typing) for (const text of held ?? []) this.input(text); }
+    private keepKey(event: KeyboardEvent): boolean {
+        if (!this.waiting || event.ctrlKey || event.metaKey || event.altKey) return false;
+        const key = event.key;
+        if (key === 'Escape' || key.startsWith('Arrow') || event.repeat && ['w', 'a', 's', 'd'].includes(key.toLowerCase())) { this.waiting = undefined; return false; } // walking away
+        const text = key === 'Enter' ? '\r' : key === 'Backspace' ? '\x7f' : key.length === 1 ? key : '';
+        if (!text) return false;
+        event.preventDefault(); if (this.waiting.length < 500) this.waiting.push(text); return true;
+    }
     /** True while focus mode owns the camera (flying to, attached to, or returning from a screen). */
     get cameraOwned(): boolean { return !!this.flight || this.focusState.phase !== 'walk'; }
     /** True while WASD velocity is non-zero (keys held, or easing to a stop), so the loop keeps ticking. */

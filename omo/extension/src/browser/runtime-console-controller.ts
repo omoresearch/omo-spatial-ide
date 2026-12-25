@@ -570,6 +570,7 @@ export class RuntimeConsoleController {
         if (epoch !== this.epoch || gen !== this.viewGen || this.disposed) { this.service.detach(viewId).catch(() => undefined); return; }
         this.viewId = viewId;
         this.sentSize = { viewId, ...size };
+        this.sendEarly();
         // The focus view asked for another grid while this attach was in flight (or walked away): apply it now.
         if (size.cols !== this.size.cols || size.rows !== this.size.rows) void this.flushSize();
         await this.pollOnce(epoch, gen);
@@ -687,9 +688,16 @@ export class RuntimeConsoleController {
                 : `Apply “${recipe.name}” to ${workspace.name}? It will save profile “${recipe.profile}” and start exactly these requested tabs: ${kinds}. Nothing launches until you confirm.` } });
     }
 
+    /** Typed before the desk was connected: sent once, to the same desk, within 10 s. */
+    private early?: { at?: string; since: number; text: string };
+    private sendEarly(): void { const e = this.early; this.early = undefined; if (e?.text && e.at === this.binding?.stationId && Date.now() - e.since <= 10_000) void this.sendInput(e.text); }
     async sendInput(data: string): Promise<void> {
         if (this.disposed || !data) return;
         const viewId = this.viewId;
+        if (!viewId && ['checking', 'opening', 'attaching'].includes(this.current.phase)) { // look7 K153: the desk is still opening
+            const at = this.binding?.stationId, now = Date.now(); if (!this.early || this.early.at !== at || now - this.early.since > 10_000) this.early = { at, since: now, text: '' };
+            if (this.early.text.length + data.length <= 4096) { this.early.text += data; return; }
+        }
         if (!viewId) { this.set({ error: 'The monitor is not connected to a terminal yet, so nothing was typed.' }); return; }
         try { await this.service.input({ viewId, data }); } catch (error) {
             if (viewId === this.viewId) this.set({ error: `Typing was not delivered: ${message(error)}` });
