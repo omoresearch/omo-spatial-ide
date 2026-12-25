@@ -596,8 +596,8 @@ test('review 19 MF1: a kept copy goes into the file only when the file did not c
 });
 test('K143, K144: from the code view, Ctrl+K brings the World forward for everything that shows there', () => {
     const src = fs.readFileSync(path.join(__dirname, '../src/browser/omo-world-widget.tsx'), 'utf8'), stays = new RegExp(/STAYS_SEATED = \/(.+)\/;/.exec(src)[1]);
-    for (const id of ['view-world', 'admin', 'view-tasks', 'view-code', 'share', 'settings', 'build', 'chat', 'notifications', 'agents', 'desk-web', 'desk-mirror', 'go-floor-hq', 'overview']) assert.equal(stays.test(id), false, id);
-    for (const id of ['sit-at-desk', 'open-project', 'new-project-room', 'project-room-/a', 'keys', 'voice', 'desk-terminal', 'desk-desk-3']) assert.equal(stays.test(id), true, id);
+    for (const id of ['view-world', 'admin', 'view-tasks', 'view-code', 'share', 'settings', 'build', 'chat', 'notifications', 'agents', 'keys', 'immersive', 'desk-web', 'desk-mirror', 'go-floor-hq', 'overview']) assert.equal(stays.test(id), false, id);
+    for (const id of ['sit-at-desk', 'open-project', 'new-project-room', 'project-room-/a', 'voice', 'desk-terminal', 'desk-desk-3']) assert.equal(stays.test(id), true, id);
     assert.match(src, /return out\.map\(c => ownView\.has\(c\.id\) \|\| STAYS_SEATED\.test\(c\.id\) \? c : /);
 });
 test('K145: a dragged watch window stays whole on the screen and below the top bar', () => {
@@ -632,4 +632,40 @@ test('review 20: clearing a space never removes the desk beside it, and a named 
     const grow = (w, q, o) => { const n = applyWorldOps(w, plan(w, q, o).ops); assert.ok(n.ok, q); return n.world; };
     const w = grow(grow(kitWorld(), 'add a lamp'), 'make a meeting room'), room = w.entities.find(e => e.kind === 'room'), at = { x: room.transform.x, z: room.transform.z }, desk = w.entities.find(e => /desk 1$/.test(e.label ?? '')).transform;
     const move = plan(w, 'bring the lamp here next to desk 1', { at }).ops.find(o => o.op === 'move'); assert.ok(move); assert.ok(Math.hypot(move.transform.x - desk.x, move.transform.z - desk.z) < 3, JSON.stringify(move.transform));
+});
+test('K149: a room from an agent with a rounded quarter turn is accepted, and “make a kitchen” is planned', () => {
+    const { checkHermesAnswer } = lib('node/world-admin-service.js'), w = lib('common/world-templates.js').WORLD_TEMPLATES.find(t => t.world.shell.open).world;
+    const answer = rotation => ({ summary: 's', explanation: 'e', ops: [{ op: 'shell', shell: { open: true, width: 150, depth: 150 } }, { op: 'add', entity: { id: 'room-kitchen', kind: 'room', label: 'Kitchen', transform: { x: 60, z: 60, rotation }, width: 6, depth: 5, doors: ['front'] } }] });
+    for (const r of [1.5708, -1.5708, 1.571, 3.1416, 0]) assert.equal(checkHermesAnswer(w, answer(r)).ops.length, 2, String(r));
+    assert.throws(() => checkHermesAnswer(w, answer(0.8)), /would not fit there/);
+    const p = lib('common/casual-admin.js').planRequest(kitWorld(), 'make a kitchen'); assert.equal(p.ops[0].entity.kind, 'room'); assert.equal(p.ops[0].entity.label, 'Kitchen'); assert.ok(applyWorldOps(kitWorld(), p.ops).ok);
+});
+test('K150: two desks that face each other look at each other', () => {
+    const plan = (w, q) => lib('common/casual-admin.js').planRequest(w, q), looks = (a, b) => { const l = Math.hypot(b.x - a.x, b.z - a.z); return (-Math.sin(a.rotation) * (b.x - a.x) - Math.cos(a.rotation) * (b.z - a.z)) / l; };
+    const check = (a, b, q) => { assert.ok(looks(a, b) > 0.99 && looks(b, a) > 0.99, q + JSON.stringify([a, b])); assert.ok(Math.hypot(a.x - b.x, a.z - b.z) < 4, q); };
+    for (const q of ['make 2 desks face each other', 'add 2 desks facing each other', 'add two claude desks facing each other']) { const p = plan(kitWorld(), q), e = p.ops.map(o => o.entity); assert.deepEqual(p.ops.map(o => o.op), ['add', 'add'], q + p.explanation); check(e[0].transform, e[1].transform, q); assert.ok(applyWorldOps(kitWorld(), p.ops).ok, q); }
+    for (const q of ['make desk 1 and desk 2 face each other', 'make desks 1 and 2 face each other', 'make Plan · Hermes and Code · Claude face each other']) { const p = plan(kitWorld(), q); assert.ok(p.ops.length && p.ops.every(o => o.op === 'move'), q + p.explanation); const n = applyWorldOps(kitWorld(), p.ops).world, d = n.entities.filter(e => e.kind === 'station'); check(d[0].transform, d[1].transform, q); }
+});
+test('K151: “desk seven” is never a desk of another room, and new desks get a free name', () => {
+    const plan = (w, q, o) => lib('common/casual-admin.js').planRequest(w, q, o), grow = (w, q, o) => { const n = applyWorldOps(w, plan(w, q, o).ops); assert.ok(n.ok, q); return n.world; };
+    let w = grow(kitWorld(), 'make a meeting room'); for (const q of ['remove desk 4', 'remove desk five']) assert.deepEqual(plan(w, q).ops, [], q);
+    w = grow(grow(w, 'add a desk'), 'add a desk'); const names = w.entities.filter(e => e.kind === 'station').map(e => e.label); assert.equal(new Set(names).size, names.length, names.join());
+    w = grow(w, `remove ${names.at(-2)}`); w = grow(w, 'add a desk'); const now = w.entities.filter(e => e.kind === 'station').map(e => e.label); assert.equal(new Set(now).size, now.length, now.join());
+});
+test('review 21: clear on this floor works, clearing a space removes nothing, ready worlds only when a world is meant', () => {
+    const plan = q => lib('common/casual-admin.js').planRequest(kitWorld(), q);
+    assert.ok(plan('clear all desks on this floor').ops.some(o => o.op === 'remove'));
+    for (const q of ['clear the spot next to desk two', 'clear the area next to desk two for 2 plants', 'clear the screen of desk 1 for a demo', 'i want to clear the wall beside desk one']) assert.ok(!plan(q).ops.some(o => o.op === 'remove'), q);
+    for (const q of ['i need space', 'make space', 'make a jungle world']) assert.doesNotMatch(plan(q).explanation, /That is a whole world, and it is ready/, q);
+    for (const q of ['add a mars base', 'i want to build a mars base', 'i want a research base on mars', 'add a space station']) assert.match(plan(q).explanation, /it is ready/, q);
+});
+test('K149: an agent room beside a floor becomes the next floor, with its things inside', () => {
+    const { checkHermesAnswer, buildHermesPrompt } = lib('node/world-admin-service.js'), m = lib('common/world-model.js'), plan = q => lib('common/casual-admin.js').planRequest(kitWorld(), q);
+    const w = applyWorldOps(kitWorld(), plan('add a library room').ops).world, floor = w.entities.find(e => e.kind === 'room'), x = floor.transform.x + 14;
+    const ops = [{ op: 'add', entity: { id: 'music-room', kind: 'room', label: 'Music room', theme: 'skyline', transform: { x, z: 0, rotation: 0 }, width: 8, depth: 8, doors: ['left'] } }, { op: 'add', entity: { id: 'music-sofa', kind: 'decor', decor: 'sofa', transform: { x: x + 1, z: 1, rotation: 0 } } }];
+    const n = applyWorldOps(w, checkHermesAnswer(w, { summary: 's', explanation: 'e', ops }).ops); assert.ok(n.ok, n.error);
+    const room = n.world.entities.find(e => e.id === 'music-room'), sofa = n.world.entities.find(e => e.id === 'music-sofa');
+    assert.equal(room.floor, true); assert.equal(m.floorAt(n.world, sofa.transform)?.id, 'music-room'); assert.ok(Math.abs(room.transform.x - floor.transform.x) >= 30 || Math.abs(room.transform.z - floor.transform.z) >= 30);
+    assert.deepEqual(n.world.shell, w.shell); assert.match(buildHermesPrompt(w, 'x'), /a new room is its own floor/);
+    assert.doesNotMatch(buildHermesPrompt(lib('common/world-templates.js').WORLD_TEMPLATES.find(t => t.world.shell.open).world, 'x'), /a new room is its own floor/);
 });

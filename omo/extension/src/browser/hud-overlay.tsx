@@ -22,7 +22,7 @@ export function HudOverlay(props: { hub: HudHub; view: HudView; chat: ChatState;
     const [open, setOpen] = React.useState(false);
     // omo immersive lane: the immersive pill's bell opens the same list.
     React.useEffect(() => {
-        const toggle = (): void => setOpen(was => !was);
+        const toggle = (event: Event): void => { const show = (event as CustomEvent<{ open?: boolean } | null>).detail?.open === true; setOpen(was => show || !was); };
         window.addEventListener(NOTICES_TOGGLE_EVENT, toggle);
         return () => window.removeEventListener(NOTICES_TOGGLE_EVENT, toggle);
     }, []);

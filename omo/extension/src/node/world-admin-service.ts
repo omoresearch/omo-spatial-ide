@@ -28,7 +28,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { applyWorldOps, readWorld, validateWorld, ROOM_MAX, ROOM_MIN, SHELL_MAX, SHELL_MIN, WORLD_MAX_ENTITIES, WORLD_MAX_STATIONS } from '../common/world-model';
-import type { WorldOp, WorldProposal, WorldSpec } from '../common/world-model';
+import type { WorldEntity, WorldOp, WorldProposal, WorldSpec } from '../common/world-model';
 import {
     WORLD_ADMIN_PROFILE_RE, WORLD_ADMIN_PROMPT_MAX
 } from '../common/world-admin-protocol';
@@ -41,6 +41,9 @@ import { WORLD_TEMPLATES } from '../common/world-templates'; // sky:merge M7
 import { assertHermesProfileTurnLeaseFree, inspectHermesProfileTurnLeases } from './hermes-profile-lease';
 import type { LocalAgentId, WorldAdminConsent } from '../common/world-admin-protocol';
 import { LOCAL_AGENT_IDS, LOCAL_AGENT_TITLE } from '../common/world-admin-protocol';
+import { activeKit } from '../common/world-style-kits';
+import { LARGE_FLOOR, nextFloorSlot } from '../common/floor-size';
+import { FLOOR_PITCH, floorSpot, isRoomModule, MODULE_DEPTH, pickModule } from '../common/room-modules';
 import type { Layout, LayoutPlan, ProjectFacts } from '../common/project-arrange';
 import { roomRect, type RoomEntity } from '../common/world-model'; // look7
 import { buildLayoutPrompt, checkLayout, closerRequest, isSmartArrangeRequest, isUndoRequest, redoRequest, layoutFromFacts, planCloser, planLayout, scrubText, scrubWorld } from '../common/project-arrange'; // smart-arrange
@@ -187,7 +190,9 @@ export function buildHermesPrompt(world: WorldSpec, request: string, at?: { x: n
     // look7: without this "a table here" always went to HQ
     const ok = at && Number.isFinite(at.x) && Number.isFinite(at.z), room = ok ? world.entities.filter((e): e is RoomEntity => e.kind === 'room').filter(e => { const b = roomRect(e); return at.x >= b.minX && at.x <= b.maxX && at.z >= b.minZ && at.z <= b.maxZ; }).sort((a, b) => a.width * a.depth - b.width * b.depth)[0] : undefined;
     const where = ok ? `\n\nTHE USER STANDS AT x ${at.x.toFixed(1)}, z ${at.z.toFixed(1)}, in ${room ? `the room ${JSON.stringify(room.label ?? room.id)} (id ${room.id})` : 'the main place (HQ)'}. "here" and "this room" mean that place; put new things there unless the request names another place.` : '';
-    return `${HERMES_ADMIN_SYSTEM}\n\nCURRENT WORLD (JSON):\n${JSON.stringify(world)}${where}\n\nUSER REQUEST:\n${request}\n\nYOUR ANSWER (one JSON object only):`;
+    const slot = world.shell.open ? -1 : nextFloorSlot(world), spot = slot < 0 ? undefined : floorSpot(slot); // look7 K149
+    const floor = spot && (activeKit(world) || world.entities.some(e => e.kind === 'room' && e.floor)) ? `\n\nNEW ROOMS IN THIS WORLD: a new room is its own floor, far from the others. Do not change the shell. Use exactly {"kind":"room","floor":true,"theme":"skyline","module":"studio"|"lounge"|"library","doors":["front"],"width":${LARGE_FLOOR.width},"depth":${LARGE_FLOOR.depth},"transform":${JSON.stringify(spot)}} plus id and label. Its back half is already furnished: put your things in the front half (x ${spot.x - 7}..${spot.x + 7}, z ${spot.z + 1}..${spot.z + 5}). If the catalogue has no exact furniture for the room, make it with the nearest things and say so.` : '';
+    return `${HERMES_ADMIN_SYSTEM}\n\nCURRENT WORLD (JSON):\n${JSON.stringify(world)}${where}${floor}\n\nUSER REQUEST:\n${request}\n\nYOUR ANSWER (one JSON object only):`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -235,6 +240,38 @@ export function extractJsonObject(text: string): unknown {
 
 export interface CheckedHermesAnswer { ops: WorldOp[]; summary: string; explanation: string; steps: string[] }
 
+/**
+ * look7 K149: beside a finished room every other room is its own floor, far away from it. An agent put a new room next to
+ * such a floor, outside the world, and the whole plan was refused. The room gets the next free floor, with what the plan puts in it.
+ */
+function roomsOnFloors(world: WorldSpec, ops: WorldOp[]): void {
+    const shell = ops.reduce((s, o) => o.op === 'shell' ? { ...s, ...o.shell } : s, world.shell);
+    if (shell.open) return;
+    const placed: WorldEntity[] = [...world.entities];
+    for (const op of ops) {
+        if (op.op !== 'add' || op.entity?.kind !== 'room') continue;
+        const room = op.entity, t = room.transform;
+        if (!t || ![t.x, t.z, t.rotation, room.width, room.depth].every(Number.isFinite)) continue;
+        const was = roomRect(room), outside = was.minX < -shell.width / 2 || was.maxX > shell.width / 2 || was.minZ < -shell.depth / 2 || was.maxZ > shell.depth / 2;
+        const crowded = placed.some(e => e.kind === 'room' && e.floor === true && Math.abs(e.transform.x - t.x) < FLOOR_PITCH / 2 && Math.abs(e.transform.z - t.z) < FLOOR_PITCH / 2);
+        if (room.floor ? crowded : outside) {
+            const slot = nextFloorSlot({ entities: placed });
+            if (slot < 0) throw new Error('This place already has the most floors it can hold.');
+            // The furnished part stands at the back; the hall in front of it is as big as the room the agent drew.
+            const w = Math.min(24, was.maxX - was.minX), d = Math.min(24, was.maxZ - was.minZ), at = floorSpot(slot);
+            const dx = at.x - (was.minX + was.maxX) / 2, dz = at.z + MODULE_DEPTH / 2 - (was.minZ + was.maxZ) / 2;
+            for (const o of ops) {
+                const p = o === op ? undefined : o.op === 'add' && o.entity?.kind !== 'room' ? o.entity?.transform : o.op === 'move' ? o.transform : undefined;
+                if (p && p.x >= was.minX && p.x <= was.maxX && p.z >= was.minZ && p.z <= was.maxZ) { p.x += dx; p.z += dz; }
+            }
+            room.transform = at; room.width = Math.max(LARGE_FLOOR.width, w); room.depth = Math.max(LARGE_FLOOR.depth, d + MODULE_DEPTH);
+            room.floor = true; room.doors = ['front'];
+        }
+        if (room.floor) { room.theme = 'skyline'; if (!isRoomModule(room.module)) room.module = pickModule(room.label); }
+        placed.push(room);
+    }
+}
+
 /** Strictly check a Hermes answer against the world. Throws a readable Error when invalid. */
 export function checkHermesAnswer(world: WorldSpec, answer: unknown): CheckedHermesAnswer {
     if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw new Error('Hermes did not answer with a JSON object.');
@@ -266,12 +303,21 @@ export function checkHermesAnswer(world: WorldSpec, answer: unknown): CheckedHer
         if (op.op === 'rename' && !ops.some(o => o.op === 'update-station' && o.id === op.id && o.station?.name !== undefined)) ops.splice(i + 1, 0, { op: 'update-station', id: op.id, station: { name: op.label } });
         else if (op.op === 'update-station' && typeof op.station?.name === 'string' && !ops.some(o => o.op === 'rename' && o.id === op.id)) { if (op.station.name !== desk.station.name || desk.label === undefined) ops.splice(i, 0, { op: 'rename', id: op.id, label: op.station.name }); } // before it: the same change may lock the desk
     }
+    // look7 K149: a room turns in quarters. An agent writes 1.5708 (as it is told to), and the exact check refused the room.
+    const isRoom = (id: string): boolean => world.entities.some(e => e.id === id && e.kind === 'room') || ops.some(o => o.op === 'add' && o.entity?.id === id && o.entity.kind === 'room');
+    for (const op of ops) {
+        const t = op.op === 'add' && op.entity?.kind === 'room' ? op.entity.transform : op.op === 'move' && isRoom(op.id) ? op.transform : undefined;
+        if (!t || typeof t.rotation !== 'number') continue;
+        const exact = Math.round(t.rotation / (Math.PI / 2)) * (Math.PI / 2);
+        if (Math.abs(exact - t.rotation) < 0.02) t.rotation = exact + 0;
+    }
+    roomsOnFloors(world, ops);
     // Validate op by op for a precise error, then the whole list atomically.
     let draft = world;
     const steps: string[] = [];
     for (const [index, op] of ops.entries()) {
         const step = applyWorldOps(draft, [op]);
-        if (!step.ok) throw new Error(`Change ${index + 1} (${safeDescribe(draft, op)}) is not valid here: ${step.error}`);
+        if (!step.ok) throw new Error(`Change ${index + 1} (${safeDescribe(draft, op)}) is not valid here: ${step.error.replace(/^Entity .+ is invalid\.$|^Room .+ does not fit inside the world\.$/, 'it would not fit there.')}`);
         steps.push(safeDescribe(draft, op));
         draft = step.world;
     }

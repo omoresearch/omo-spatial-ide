@@ -155,7 +155,7 @@ export function ShortcutsLane(props: ShortcutsLaneProps): React.ReactElement | n
     }, [run]);
 
     React.useEffect(() => {
-        const toggle = (): void => setSheet(open => !open);
+        const toggle = (event: Event): void => { const show = (event as CustomEvent<{ open?: boolean } | null>).detail?.open === true; setSheet(open => show || !open); };
         window.addEventListener('omo:keys-help', toggle);
         return () => window.removeEventListener('omo:keys-help', toggle);
     }, []);

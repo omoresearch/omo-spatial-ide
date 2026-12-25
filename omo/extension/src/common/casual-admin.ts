@@ -70,16 +70,19 @@ export function casualRequest(world: WorldSpec, prompt: string): Casual | undefi
 const COLOUR_ROOM = /^(?:make|paint|turn|colou?r|have|i want) (?:the |this |my |our )?(?:room|place|office|world|it|everything|walls?|floor)(?: in here)?(?: (?:to be|look|all|more|a (?:bit|little)))*(?: (?:light|dark|bright))? (?:red|blue|green|yellow|orange|purple|pink|white|black|gr[ae]y|brown|beige|gold|silver|colou?rful)$/;
 /** look7 K148: whole worlds that are ready in Ctrl+K. “I want a mars base” went to an agent and failed; “a space station” added a desk. */
 const READY_WORLDS: ReadonlyArray<readonly [RegExp, string]> = [
-    [/^(?:mars|martian)(?: (?:research )?(?:base|station|colony|world|habitat))?$/, 'Mars'],
-    [/^(?:space ?station|space ?ship|space base|space world|outer space|space)$/, 'Space station'],
+    [/^(?:mars|martian)(?: (?:research )?(?:base|station|colony|world|habitat))?$|^(?:research )?(?:base|station|colony) on mars$/, 'Mars'],
+    [/^(?:space ?station|space ?ship|space base|space world|outer space)$/, 'Space station'],
     [/^(?:jungle|rainforest|dinosaur(?:s| jungle| world| park)?)(?: world| expedition)?$/, 'Jungle'],
     [/^(?:(?:japanese |kyoto )?tea ?house|kyoto(?: world)?)$/, 'tea house'],
     [/^light ?house(?: library| world)?$/, 'lighthouse']
 ];
 export function readyWorld(short: string): string | undefined {
-    const m = /^(?:(?:i|we) (?:want|need)|i'?d like|give me|make(?: me| us)?|build(?: me| us)?|create|show me|take me to|open|switch to|change (?:it|this|the world) to|turn (?:it|this) into)(?: to (?:be|work|live) (?:in|on|at))? (?:a |an |the |my )?(.+)$/.exec(short.trim());
-    return m ? READY_WORLDS.find(([re]) => re.test(m[1]))?.[1] : undefined;
+    const m = /^((?:(?:i|we) (?:want|need)|i'?d like)(?: to (?:build|make|create|have))?|give me|make(?: me| us)?|build(?: me| us)?|add|create|show me|take me to|open|switch to|change (?:it|this|the world) to|turn (?:it|this) into)(?: to (?:be|work|live) (?:in|on|at))? (?:a |an |the |my )?(.+)$/.exec(short.trim());
+    if (!m || /^make/.test(m[1]) && /^jungle(?: world)?$/.test(m[2])) return undefined; // “make a jungle world” is planned
+    return READY_WORLDS.find(([re]) => re.test(m[2]))?.[1];
 }
+/** look7 K149: a room word the planner does not know as a room. */
+const ROOM_ONLY = /^(?:add|make|build|create|give|set up|(?:i|we) (?:want|need))(?: me| us)?(?: to (?:add|make|build|have))? (?:a |an |another |one |new )*(kitchen|kitchenette|gym|bedroom|bathroom|cafe|café|cafeteria|canteen|pantry|garage)$/;
 type RulePlan = ReturnType<typeof planWithRules>;
 /** The built-in answer to one line: the planner first, the casual rules only for a line it did not understand (review M3). */
 export function planRequest(world: WorldSpec, prompt: string, options: Parameters<typeof planWithRules>[2] = {}): RulePlan {
@@ -92,7 +95,12 @@ export function planRequest(world: WorldSpec, prompt: string, options: Parameter
     const early = /^(?:make|get|turn|have|i want) (?:the |this |my |our )?(?:room|place|office|world|it|everything|here)(?: in here)?(?: to be| look| feel)?(?: a (?:bit|little|lot)| much| way)? (?:darker|dark|brighter|bright|lighter)$/.test(short)
         || /^(?:(?:make|get|have|let|i want|i need) )?(?:it|this|everything|(?:the |this |my |our )?(?:room|place|office|world))(?: in here)? (?:to |should )?look(?:s|ing)? (?:more )?like (?!a? ?(?:mess|this|that|it)\b)(?!.*\bwith \d)/.test(short);
     if (early || COLOUR_ROOM.test(short)) { const c = casualRequest(world, prompt); if (c) return 'answer' in c ? { ...planWithRules(world, 'hello', options), ops: [], steps: [], notes: [], summary: '', proposal: null, explanation: c.answer } : planWithRules(world, c.rewrite, options); }
-    const ready = readyWorld(short), named = ready && world.entities.some(e => e.kind === 'room' && (e.label ?? '').toLowerCase().includes(ready.toLowerCase()));
+    const only = ROOM_ONLY.exec(short);
+    if (only) {
+        const plan = planWithRules(world, `add a lounge called ${only[1][0].toUpperCase()}${only[1].slice(1)}`, options);
+        return plan.ops.length ? { ...plan, explanation: `${plan.explanation} It is a lounge with that name: I have no ${only[1]} furniture.` } : plan;
+    }
+    const ready = readyWorld(short), named = ready && world.entities.some(e => { const l = (e.label ?? '').toLowerCase(); return !!l && (e.kind === 'room' && l.includes(ready.toLowerCase()) || new RegExp(`(?:^| )${l.replace(/[^a-z0-9 ]/g, '.')}$`).test(short)); });
     if (ready && !named) return { ...planWithRules(world, 'hello', options), ops: [], steps: [], notes: [], summary: '', proposal: null, explanation: `That is a whole world, and it is ready. Press Ctrl+K and type “${ready}”. You see it first: Apply keeps it, and “undo” brings this world back. For one more room here, say “add a room called ${ready[0].toUpperCase()}${ready.slice(1)}”.` };
     const plan = planWithRules(world, prompt, options), said = `${plan.explanation} ${plan.notes.join(' ')}`;
     const nearWindow = /could not find|Where should/i.test(said) && /\bwindows?\b/i.test(prompt);

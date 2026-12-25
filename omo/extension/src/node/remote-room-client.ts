@@ -419,9 +419,11 @@ export class RemoteRoomClient {
             this.forgetLost(key);
             // Not back yet: wait for them, 45 s at most. Back in the room without the share: they really stopped.
             const until = this.now() + 45_000;
+            let back = 0;
             const look = (): void => {
                 if (this.watched.get(key) !== w || w.ended) { this.lostWatches.delete(key); return; }
-                if (this.now() >= until || this.members.some(m => m.id === w.member)) { this.lostWatches.delete(key); end('unshared'); return; }
+                back = this.members.some(m => m.id === w.member) ? back + 1 : 0; // the share can arrive a moment after the person
+                if (this.now() >= until || back >= 2) { this.lostWatches.delete(key); end('unshared'); return; }
                 this.lostWatches.set(key, this.schedule(look, 3_000));
             };
             this.lostWatches.set(key, this.schedule(look, 3_000));

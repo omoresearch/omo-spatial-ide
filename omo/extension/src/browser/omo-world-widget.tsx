@@ -197,7 +197,7 @@ function SceneView(props: { theme: RoomTheme; layout: RoomLayoutId; kit: RoomKit
 function safeStorage(): Storage | undefined { try { return window.localStorage; } catch { return undefined; } }
 
 /** Ctrl+K commands that do not need the World in front (or that bring it forward themselves). */
-export const STAYS_SEATED = /^(?:sit-at-desk|open-project|new-project-room|project-room-.+|world-share|voice|leave-room|keys|desk-(?!web$|mirror$).+)$/;
+export const STAYS_SEATED = /^(?:sit-at-desk|open-project|new-project-room|project-room-.+|world-share|voice|leave-room|desk-(?!web$|mirror$).+)$/;
 @injectable()
 export class OmoWorldWidget extends ReactWidget {
     static readonly ID = 'omo-world';
@@ -989,11 +989,11 @@ export class OmoWorldWidget extends ReactWidget {
         this.update();
     }
     /** look7 K143, K144: Ctrl+K also works in the code view, but the World is behind it there. Bring it forward first, then run. */
-    private inWorld(run: () => void, remember = false): void {
-        if (!this.seat.seated) { run(); return; }
+    private inWorld(run: (fromCode: boolean) => void, remember = false): void {
+        if (!this.seat.seated) { run(false); return; }
         (document.activeElement as HTMLElement | null)?.blur?.(); // no key may reach the open file while the view changes
         this.seat.stand(remember);
-        const turn = ++this.showDeskTurn, go = (): void => { if (turn === this.showDeskTurn && !this.isDisposed && !this.seat.seated && !this.paletteOpen) run(); };
+        const turn = ++this.showDeskTurn, go = (): void => { if (turn === this.showDeskTurn && !this.isDisposed && !this.seat.seated && !this.paletteOpen) run(true); };
         void this.appShell.activateWidget(this.id).then(go, go);
     }
     private paletteCommands(): PaletteCommand[] {
@@ -1060,7 +1060,14 @@ export class OmoWorldWidget extends ReactWidget {
             { id: 'keys', group: 'App', label: 'Keyboard shortcuts', keys: 'F1', icon: 'keyboard', run: () => window.dispatchEvent(new CustomEvent('omo:keys-help')) },
             { id: 'immersive', group: 'App', label: this.immersive.mode.active ? 'Show the IDE (leave immersive)' : 'Immersive world', keys: 'G', icon: this.immersive.mode.active ? 'collapse' : 'expand',
                 run: () => { if (this.immersive.mode.active) this.leaveImmersive(); else this.toggleImmersiveButton(); } });
-        return out.map(c => ownView.has(c.id) || STAYS_SEATED.test(c.id) ? c : { ...c, run: () => this.inWorld(() => c.run(), c.id === 'view-world') });
+        // review 21 S2: from the code view nobody sees whether these are open, so there they open and never close
+        const show: Record<string, () => void> = {
+            admin: () => { if (this.buildMode.active && !this.buildMode.exit()) return; this.admin?.toggle(true); },
+            immersive: () => { if (!this.immersive.mode.active) this.toggleImmersiveButton(); },
+            keys: () => window.dispatchEvent(new CustomEvent('omo:keys-help', { detail: { open: true } })),
+            notifications: () => window.dispatchEvent(new CustomEvent('omo:notices-toggle', { detail: { open: true } }))
+        };
+        return out.map(c => ownView.has(c.id) || STAYS_SEATED.test(c.id) ? c : { ...c, run: () => this.inWorld(fromCode => (fromCode && show[c.id] || c.run)(), c.id === 'view-world') });
     }
     private sheetSections(taskSourceUri: string | undefined): Partial<Record<SheetSection, React.ReactNode>> {
         return {

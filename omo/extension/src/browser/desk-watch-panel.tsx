@@ -83,10 +83,24 @@ export function DeskWatchWindow(props: { controller: DeskWatchController; /** lo
     };
     const fold = (): void => { const el = box.current; if (el) el.style.height = ''; setSmall(!small); };
     const w = view.watching.find(x => `${x.member}:${x.desk}` === open) ?? view.watching.find(x => !x.ended);
+    const which = w ? `${w.member}:${w.desk}` : '', folded = small && !w?.ended; // “stopped sharing” is always shown
+    React.useEffect(() => { setSmall(false); }, [which]);
+    React.useLayoutEffect(() => {
+        const el = box.current, area = el?.offsetParent; if (!el || !area) return undefined;
+        const keepIn = (): void => { // review 21 S4: a smaller World must not leave the buttons outside
+            if (!el.style.left || drag.current) return;
+            Object.assign(el.style, { maxWidth: '100%', maxHeight: '100%' });
+            const to = watchWindowSpot(el.offsetLeft, el.offsetTop, { width: el.offsetWidth, height: el.offsetHeight }, { width: area.clientWidth, height: area.clientHeight });
+            Object.assign(el.style, { left: `${to.left}px`, top: `${to.top}px`, maxWidth: `calc(100% - ${to.left}px)`, maxHeight: `calc(100% - ${to.top}px)` });
+        };
+        keepIn(); const watch = new ResizeObserver(keepIn); watch.observe(area); return () => watch.disconnect();
+    }, [which, folded]);
+    /** Only a resize from the corner holds the window; a click in the text does not. */
+    const onCorner = (event: React.PointerEvent<HTMLElement>): void => { const el = box.current; if (!el || folded) return; const r = el.getBoundingClientRect(); if (event.clientX > r.right - 20 && event.clientY > r.bottom - 20) pinWindow(el); };
     if (!w) return null;
-    return <section ref={box} className={`omo-deskwatch-window${small ? ' is-small' : ''}`} onPointerDownCapture={() => { if (box.current && !small) pinWindow(box.current); }} onMouseUp={() => { if (!window.getSelection()?.toString()) props.refocus?.(); }} data-testid="desk-watch-window" data-member-id={w.member} data-desk={w.desk} data-frames={w.frames} data-ended={w.ended ?? ''} aria-label={`${w.memberName}'s desk, read-only`}>
+    return <section ref={box} className={`omo-deskwatch-window${folded ? ' is-small' : ''}`} onPointerDownCapture={onCorner} onMouseUp={() => { if (!window.getSelection()?.toString()) props.refocus?.(); }} data-testid="desk-watch-window" data-member-id={w.member} data-desk={w.desk} data-frames={w.frames} data-ended={w.ended ?? ''} aria-label={`${w.memberName}'s desk, read-only`}>
         <header title="Drag to move" data-testid="desk-watch-title" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { drag.current = undefined; }} onPointerCancel={() => { drag.current = undefined; }}><strong>{w.memberName} · {w.desk}</strong><span className="omo-deskwatch-ro">Read-only</span>
-            <button type="button" aria-label={small ? 'Show the screen' : 'Hide the screen, keep watching'} title={small ? 'Show the screen' : 'Hide the screen, keep watching'} aria-expanded={!small} data-testid="desk-watch-fold" onClick={fold}>{small ? '▢' : '–'}</button>
+            <button type="button" aria-label={folded ? 'Show the screen' : 'Hide the screen, keep watching'} title={folded ? 'Show the screen' : 'Hide the screen, keep watching'} aria-expanded={!folded} data-testid="desk-watch-fold" onClick={fold}>{folded ? '▢' : '–'}</button>
             <button type="button" aria-label="Stop watching" data-testid="desk-watch-close" onClick={() => void controller.unwatch(w.member, w.desk)}>×</button></header>
         {w.ended ? <p role="status" data-testid="desk-watch-ended">{w.memberName} {ENDED[w.ended] ?? 'stopped sharing'}. Nothing more is shown.</p>
             : !w.lines.some(l => l.trim()) ? <p role="status" data-testid="desk-watch-empty">Nothing to see yet. {w.memberName} has to open this desk first.</p>

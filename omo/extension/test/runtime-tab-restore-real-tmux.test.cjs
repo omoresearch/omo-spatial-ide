@@ -73,7 +73,7 @@ function makeHarness() {
       }
     } catch { /* cleanup */ }
     cp.spawnSync(TMUX, ['-L', socket, 'kill-server'], { env: { HOME: home, PATH: '/usr/bin:/bin' } });
-    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }); // a killed shell can still write for a moment
   }
   function tmux(...args) {
     return cp.spawnSync(TMUX, ['-L', socket, ...args], { env: { HOME: home, PATH: '/usr/bin:/bin' }, encoding: 'utf8' });
@@ -144,7 +144,7 @@ test('real tmux tab restore keeps first marker visible and preserves the origina
     await new Promise(resolve => setTimeout(resolve, 300));
     assert.equal(fs.existsSync(good), false, 'single-line paste must wait for Enter');
     await h.request('input', { viewId: firstView.viewId, data: '\r' });
-    await poll(h, firstView.viewId, () => fs.existsSync(good));
+    await poll(h, firstView.viewId, () => fs.existsSync(good) && fs.readFileSync(good, 'utf8').length > 0);
     assert.equal(fs.readFileSync(good, 'utf8'), 'SAFE_PASTE');
 
     const secondWs = await h.request('tab_new', { workspaceId: ws.id, kind: 'shell', confirmedStart: false });
@@ -169,7 +169,7 @@ test('real tmux tab restore keeps first marker visible and preserves the origina
     const restored = await poll(h, firstAgain.viewId, frame => frameText(frame).split('\n').some(line => line.trim() === token), 12000);
     const restoredProofPath = path.join(h.project, 'restored-proof');
     await h.request('input', { viewId: firstAgain.viewId, data: `printf '%s:%s:%s\\n' "$$" "$OMO_E2E_MARK" "$PWD" > ${path.basename(restoredProofPath)}\r` });
-    await poll(h, firstAgain.viewId, () => fs.existsSync(restoredProofPath));
+    await poll(h, firstAgain.viewId, () => fs.existsSync(restoredProofPath) && fs.readFileSync(restoredProofPath, 'utf8').length > 0);
     const restoredProof = fs.readFileSync(restoredProofPath, 'utf8').trim();
 
     assert.ok(frameText(restored).split('\n').some(line => line.trim() === token), `restored frame lost marker; frame=${JSON.stringify(restored)}; pane=${JSON.stringify(paneEvidence(h))}`);
