@@ -277,6 +277,8 @@ export class WorldStations {
         if (binding.host) this.held.delete(id); else if (this.peek(id)?.state.hostDesk) this.held.add(id);
         if (this.held.has(id)) this.peek(id)?.release(); else void this.controller(id)?.reconnect(binding);
     }
+    /** Another project: its own desks follow its own saved state, not the room the last project was in. */
+    projectChanged(): void { this.controllers.forEach(c => { if (c.state.hostDesk) c.release(); }); this.held.clear(); }
     /** The person clicked this desk: it may open where its label says. */
     allow(id: StationId): void { this.held.delete(id); }
     /** Station whose runtime binding id is `stationId` (agent task panel "continue at desk"). */

@@ -73,6 +73,8 @@ test('when the room or its host goes away, a host desk closes and waits for a cl
     for (const ctx of [alone, { ...inRoom, shared: { ...inRoom.shared, host: undefined } }]) { stations.reconnectSaved(ctx); stations.follow('terminal', stations.binding('terminal', ctx)); stations.reconnectSaved(ctx); await H.settle(); }
     assert.equal(service.named('openWorkspace').length, 1, 'nothing opened here'); assert.equal(stations.state('terminal').phase, 'idle'); assert.equal(stations.state('terminal').workspace, undefined);
     stations.allow('terminal'); await stations.controller('terminal').bind(stations.binding('terminal', alone)); await H.settle(); assert.equal(service.named('openWorkspace').length, 2, 'a click opens it');
+    stations.follow('terminal', stations.binding('terminal', inRoom)); await stations.controller('terminal').bind(stations.binding('terminal', inRoom)); await H.settle();
+    stations.projectChanged(); stations.reconnectSaved(alone); await H.settle(); assert.equal(service.named('openWorkspace').length, 3, 'another project reconnects its own saved desks as usual');
     stations.dispose();
 });
 

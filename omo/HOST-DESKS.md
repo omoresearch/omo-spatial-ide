@@ -31,6 +31,8 @@ node omo/server/omo-room-server.cjs host --data DIR --room ROOM --clear    # rem
 ## Limits
 
 - The address must be a full name or an IPv4 address. `localhost` and short names are refused: a short name can be a private alias in your own ssh config.
+- This check is not complete. SSH still reads your own ssh config, so an alias that contains a dot can match, and some public names point back to your own computer. Join only rooms whose owner you trust.
+- An app older than host desks shows no host label and opens desks on its own computer, as before.
 
 - `localhost` links printed by a host desk are not opened: the web wall shows pages from your own computer.
 - Agent tasks (separate worktrees) and Code review use the project on your own computer, so they are off on a host desk. Agents started in a tab run on the host.

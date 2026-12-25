@@ -1330,6 +1330,7 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
         }
         void this.web?.close();
         this.stations.disarmSetup(); // t4:polish: a project change never carries a first-open arm
+        this.stations.projectChanged(); this.deskPlaces.clear(); // host desks
         this.readWorld(false); // w2:runtime
         this.stations.forEach((controller, id) => { const binding = this.binding(id); if (binding) this.stations.follow(id, binding); else controller.release(); });
         if (this.room) this.stations.reconnectSaved(this.bindingContext());
