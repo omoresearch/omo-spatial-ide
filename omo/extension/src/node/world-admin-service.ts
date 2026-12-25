@@ -363,7 +363,7 @@ export class WorldAdminBackend implements WorldAdminService {
             if (run.code !== 0) return refuse(`Hermes stopped with an error${run.code === null ? '' : ` (exit ${run.code})`}. Nothing was changed.${firstLine(run.stderr)}`);
             let checked: CheckedHermesAnswer;
             try { checked = checkHermesAnswer(world, extractJsonObject(run.stdout)); }
-            catch (error) { return refuse(`Hermes answered, but the plan was rejected: ${error instanceof Error ? error.message : String(error)} Nothing was changed.`); }
+            catch (error) { return refuse(`Hermes answered, but the plan was rejected: it does not fit this world. Nothing was changed. Ask for a smaller change, for example “add a room called Lab”, or press Ctrl+K and type “starter world” for a ready one. (Detail: ${error instanceof Error ? error.message : String(error)})`); }
             if (!checked.ops.length) {
                 return { proposal: null, explanation: checked.explanation || 'Hermes did not propose any change.', planner, steps: [], notes: [] };
             }
@@ -447,7 +447,7 @@ export class WorldAdminBackend implements WorldAdminService {
         if ('error' in run) return { proposal: null, explanation: `${run.error}. Try one of the example requests, or say “arrange it based on the code base”.`, planner: 'agent', agent: id, steps: [], notes: [] };
         let checked: CheckedHermesAnswer;
         try { checked = checkHermesAnswer(world, extractJsonObject(run.text)); }
-        catch (error) { return { proposal: null, explanation: `${LOCAL_AGENT_TITLE[id]} answered, but the plan was rejected: ${error instanceof Error ? error.message : String(error)} Nothing was changed.`, planner: 'agent', agent: id, steps: [], notes: [] }; }
+        catch (error) { return { proposal: null, explanation: `${LOCAL_AGENT_TITLE[id]} answered, but the plan was rejected: it does not fit this world. Nothing was changed. Ask for a smaller change, for example “add a room called Lab”, or press Ctrl+K and type “starter world” for a ready one. (Detail: ${error instanceof Error ? error.message : String(error)})`, planner: 'agent', agent: id, steps: [], notes: [] }; }
         if (!checked.ops.length) return { proposal: null, explanation: checked.explanation || `${LOCAL_AGENT_TITLE[id]} did not propose any change.`, planner: 'agent', agent: id, steps: [], notes: [] };
         const proposal: WorldProposal = { id: newProposalId('agent'), source: 'admin', summary: checked.summary || summarize(checked.steps), ops: checked.ops, baseRevision: world.revision };
         return { proposal, explanation: `${checked.explanation || `Here is the plan from ${LOCAL_AGENT_TITLE[id]}.`} Nothing changes until you press Apply.`, planner: 'agent', agent: id, steps: checked.steps, notes: [], ms: Date.now() - t0 };

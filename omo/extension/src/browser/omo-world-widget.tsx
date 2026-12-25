@@ -196,6 +196,8 @@ function SceneView(props: { theme: RoomTheme; layout: RoomLayoutId; kit: RoomKit
 
 function safeStorage(): Storage | undefined { try { return window.localStorage; } catch { return undefined; } }
 
+/** Ctrl+K commands that do not need the World in front (or that bring it forward themselves). */
+export const STAYS_SEATED = /^(?:sit-at-desk|open-project|new-project-room|project-room-.+|world-share|voice|leave-room|keys|desk-(?!web$|mirror$).+)$/;
 @injectable()
 export class OmoWorldWidget extends ReactWidget {
     static readonly ID = 'omo-world';
@@ -401,6 +403,7 @@ export class OmoWorldWidget extends ReactWidget {
         if (l.id.startsWith(`desk:${CLAUDE_PANEL_DESK}:`)) { this.openClaudePanel(); return; } // look7
         const desk = l.kind === 'desk' ? this.stationList.find(i => l.id.startsWith(`desk:${i.id}:`)) : undefined; // look7: a waiting agent opens its desk, not a door
         if (desk) { this.showDesk(desk.id); return; }
+        if (this.seat.seated) { this.inWorld(() => this.goToLoop(l)); return; } // look7 K143
         if (l.state === 'done-check') this.acknowledgeLoops([l.id]);
         const room = this.loopRoomId(l.area); if (room) this.worldScene?.goToRoomDoor(room);
     }
@@ -710,7 +713,7 @@ export class OmoWorldWidget extends ReactWidget {
         // presence v1: read-only desk watching rides the same remote room connection. Starts nothing, types nothing.
         this.deskWatch=new DeskWatchController(this.remoteRoomService,{joined:()=>this.remoteRoom?.state.status.phase==='joined',role:()=>this.remoteRoom?.state.status.role,
             myDesks:()=>this.stationList.map(i=>({id:i.id,name:i.name})),deskState:id=>this.deskState(id),onChange:()=>this.update(),
-            onShared:name=>{const text=`${name} shares a desk. To watch it, press Ctrl+K and choose “Shared room”.`;this.hudHub?.toast('info',text);this.hudHub?.chat.system(text);if(this.seat.seated)void this.messages.info(text,{timeout:8000});}}); // look7 K132
+            onShared:name=>{const text=`${name} shares a desk. To watch it, press Ctrl+K and choose “Shared room”.${this.focusMode.controls?.attached||this.focusMode.controls?.typing?' Leave this desk first (Ctrl+Shift+L).':''}`;this.hudHub?.toast('info',text);this.hudHub?.chat.system(text);if(this.seat.seated)void this.messages.info(text,{timeout:8000});}}); // look7 K132
         this.toDispose.push({dispose:()=>{this.deskWatch?.dispose();this.deskWatch=undefined;}});
         this.currentWorldStore(); // t3:mp2: bind the store to the remote world source now
         this.toDispose.push({dispose:()=>{this.remoteRoom?.dispose();this.remoteRoom=undefined;}});
@@ -985,7 +988,16 @@ export class OmoWorldWidget extends ReactWidget {
         if (r.ok) { this.error = ''; this.feedback = r.message; } else this.error = r.message;
         this.update();
     }
+    /** look7 K143, K144: Ctrl+K also works in the code view, but the World is behind it there. Bring it forward first, then run. */
+    private inWorld(run: () => void, remember = false): void {
+        if (!this.seat.seated) { run(); return; }
+        (document.activeElement as HTMLElement | null)?.blur?.(); // no key may reach the open file while the view changes
+        this.seat.stand(remember);
+        const turn = ++this.showDeskTurn, go = (): void => { if (turn === this.showDeskTurn && !this.isDisposed && !this.seat.seated && !this.paletteOpen) run(); };
+        void this.appShell.activateWidget(this.id).then(go, go);
+    }
     private paletteCommands(): PaletteCommand[] {
+        const ownView = new Set<string>(); // these choose the view themselves
         const out: PaletteCommand[] = [];
         const joined = this.presenceState.phase === 'joined';
         const v = this.voiceHub?.state, voiceOn = v?.voice.phase === 'on';
@@ -1016,7 +1028,7 @@ export class OmoWorldWidget extends ReactWidget {
             for (const p of this.worldPacks) out.push({ id: `world-pack-${p.id}`, group: 'World', label: `Open generated world: ${p.prompt.slice(0, 48)}`, hint: why ?? `${p.walkable ? `${Math.round(p.walkable)} m² walkable, ` : ''}baked on this PC (Apply keeps it)`, icon: 'window', disabled: !edit, run: () => { void this.openWorldPack(p.id); } }); /* World Director */ }
         /* open loops v1: every loop that needs you, oldest first (loop + age + one-line why); then each area's one loop */
         for (const r of paletteLoopRows(this.loopList, this.loopViews, this.loopsShared(), Date.now())) { const room = this.loopRoomId(r.loop.area); // look5: shared rooms get the state word only
-            out.push({ id: r.id, group: r.group, label: r.label, hint: r.hint, keepHint: true, icon: room ? 'walk' : 'window', disabled: !room && r.loop.kind !== 'desk', run: () => this.goToLoop(r.loop) }); }
+            ownView.add(r.id); out.push({ id: r.id, group: r.group, label: r.label, hint: r.hint, keepHint: true, icon: room ? 'walk' : 'window', disabled: !room && r.loop.kind !== 'desk', run: () => this.goToLoop(r.loop) }); }
         /* rooms spike: one room per project — every room this device visited, with what is still running there */
         for (const r of roomEntries(readRooms(safeStorage()), this.project?.path.fsPath(), this.roomActivity, Date.now())) out.push({ id: `project-room-${r.path}`, group: 'Rooms', label: r.label, hint: r.hint, icon: r.running ? 'terminal' : 'walk', disabled: r.current, run: () => this.goToRoom(r.path) });
         if (this.homeService) out.push({ id: 'new-project-room', group: 'Rooms', label: 'New project room…', hint: 'A new project folder with its room ready: desks, a live shell, agents one click away', icon: 'plus', run: this.newProjectRoom });
@@ -1048,7 +1060,7 @@ export class OmoWorldWidget extends ReactWidget {
             { id: 'keys', group: 'App', label: 'Keyboard shortcuts', keys: 'F1', icon: 'keyboard', run: () => window.dispatchEvent(new CustomEvent('omo:keys-help')) },
             { id: 'immersive', group: 'App', label: this.immersive.mode.active ? 'Show the IDE (leave immersive)' : 'Immersive world', keys: 'G', icon: this.immersive.mode.active ? 'collapse' : 'expand',
                 run: () => { if (this.immersive.mode.active) this.leaveImmersive(); else this.toggleImmersiveButton(); } });
-        return out;
+        return out.map(c => ownView.has(c.id) || STAYS_SEATED.test(c.id) ? c : { ...c, run: () => this.inWorld(() => c.run(), c.id === 'view-world') });
     }
     private sheetSections(taskSourceUri: string | undefined): Partial<Record<SheetSection, React.ReactNode>> {
         return {

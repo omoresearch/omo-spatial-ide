@@ -231,7 +231,7 @@ test('source controller restores the first real tmux tab after the exact browser
     await new Promise(resolve => setTimeout(resolve, 300));
     assert.equal(fs.existsSync(good), false);
     await controller.sendInput('\r');
-    await waitUntil(() => fs.existsSync(good));
+    await waitUntil(() => fs.existsSync(good) && fs.readFileSync(good, 'utf8').length > 0); // the shell makes the file before printf writes it
     assert.equal(fs.readFileSync(good, 'utf8'), 'SAFE_PASTE');
     assert.equal(await controller.renameTab(firstTabId, `Primary ${run}`), true);
     await controller.requestNewTab('shell');

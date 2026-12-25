@@ -57,13 +57,36 @@ function WatchScreen(props: { lines: string[]; cols: number; frames: number }): 
         onScroll={e => { const el = e.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}>{props.lines.slice(0, end).join('\n')}</pre>;
 }
 /** The read-only copy of someone else's desk. Plain text, no input element, no key handler. */
+/** look7 K145: where a dragged window goes: always whole inside the World, below the top bar. */
+export function watchWindowSpot(x: number, y: number, size: { width: number; height: number }, area: { width: number; height: number }, top = 48): { left: number; top: number } {
+    return { left: Math.round(Math.max(0, Math.min(x, area.width - size.width))), top: Math.round(Math.max(top, Math.min(y, area.height - size.height))) };
+}
+/** Hold the window by its top left corner, so that it can be moved, and resized from the bottom right corner. */
+function pinWindow(el: HTMLElement): { left: number; top: number } {
+    const left = el.offsetLeft, top = el.offsetTop;
+    Object.assign(el.style, { left: `${left}px`, top: `${top}px`, right: 'auto', bottom: 'auto', width: `${el.offsetWidth}px`, maxWidth: `calc(100% - ${left}px)`, maxHeight: `calc(100% - ${top}px)` });
+    return { left, top };
+}
 export function DeskWatchWindow(props: { controller: DeskWatchController; /** look7: give the walking keys back after a click here. */ refocus?: () => void }): React.ReactElement | null {
     const { controller } = props;
     const { view, open } = controller.state;
+    const box = React.useRef<HTMLElement>(null), drag = React.useRef<{ dx: number; dy: number } | undefined>(undefined), [small, setSmall] = React.useState(false);
+    const onDown = (event: React.PointerEvent<HTMLElement>): void => {
+        const el = box.current; if (!el || event.button !== 0 || (event.target as Element).closest('button')) return;
+        const at = pinWindow(el); drag.current = { dx: event.clientX - at.left, dy: event.clientY - at.top };
+        event.currentTarget.setPointerCapture(event.pointerId); event.preventDefault();
+    };
+    const onMove = (event: React.PointerEvent<HTMLElement>): void => {
+        const el = box.current, d = drag.current, area = el?.offsetParent; if (!el || !d || !area) return;
+        const to = watchWindowSpot(event.clientX - d.dx, event.clientY - d.dy, { width: el.offsetWidth, height: el.offsetHeight }, { width: area.clientWidth, height: area.clientHeight });
+        Object.assign(el.style, { left: `${to.left}px`, top: `${to.top}px`, maxWidth: `calc(100% - ${to.left}px)`, maxHeight: `calc(100% - ${to.top}px)` });
+    };
+    const fold = (): void => { const el = box.current; if (el) el.style.height = ''; setSmall(!small); };
     const w = view.watching.find(x => `${x.member}:${x.desk}` === open) ?? view.watching.find(x => !x.ended);
     if (!w) return null;
-    return <section className="omo-deskwatch-window" onMouseUp={() => { if (!window.getSelection()?.toString()) props.refocus?.(); }} data-testid="desk-watch-window" data-member-id={w.member} data-desk={w.desk} data-frames={w.frames} data-ended={w.ended ?? ''} aria-label={`${w.memberName}'s desk, read-only`}>
-        <header><strong>{w.memberName} · {w.desk}</strong><span className="omo-deskwatch-ro">Read-only</span>
+    return <section ref={box} className={`omo-deskwatch-window${small ? ' is-small' : ''}`} onPointerDownCapture={() => { if (box.current && !small) pinWindow(box.current); }} onMouseUp={() => { if (!window.getSelection()?.toString()) props.refocus?.(); }} data-testid="desk-watch-window" data-member-id={w.member} data-desk={w.desk} data-frames={w.frames} data-ended={w.ended ?? ''} aria-label={`${w.memberName}'s desk, read-only`}>
+        <header title="Drag to move" data-testid="desk-watch-title" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={() => { drag.current = undefined; }} onPointerCancel={() => { drag.current = undefined; }}><strong>{w.memberName} · {w.desk}</strong><span className="omo-deskwatch-ro">Read-only</span>
+            <button type="button" aria-label={small ? 'Show the screen' : 'Hide the screen, keep watching'} title={small ? 'Show the screen' : 'Hide the screen, keep watching'} aria-expanded={!small} data-testid="desk-watch-fold" onClick={fold}>{small ? '▢' : '–'}</button>
             <button type="button" aria-label="Stop watching" data-testid="desk-watch-close" onClick={() => void controller.unwatch(w.member, w.desk)}>×</button></header>
         {w.ended ? <p role="status" data-testid="desk-watch-ended">{w.memberName} {ENDED[w.ended] ?? 'stopped sharing'}. Nothing more is shown.</p>
             : !w.lines.some(l => l.trim()) ? <p role="status" data-testid="desk-watch-empty">Nothing to see yet. {w.memberName} has to open this desk first.</p>

@@ -594,3 +594,42 @@ test('review 19 MF1: a kept copy goes into the file only when the file did not c
     for (const f of ['file:///p/.env', 'file:///p/.env.local', 'file:///p/x.pem']) assert.equal(isSecretFile(f), true, f); assert.equal(isSecretFile('file:///p/environment.ts'), false);
     assert.ok(parseDraft(JSON.stringify({ ...d, uri: 'untitled:/Untitled-1.js' }), 2));
 });
+test('K143, K144: from the code view, Ctrl+K brings the World forward for everything that shows there', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../src/browser/omo-world-widget.tsx'), 'utf8'), stays = new RegExp(/STAYS_SEATED = \/(.+)\/;/.exec(src)[1]);
+    for (const id of ['view-world', 'admin', 'view-tasks', 'view-code', 'share', 'settings', 'build', 'chat', 'notifications', 'agents', 'desk-web', 'desk-mirror', 'go-floor-hq', 'overview']) assert.equal(stays.test(id), false, id);
+    for (const id of ['sit-at-desk', 'open-project', 'new-project-room', 'project-room-/a', 'keys', 'voice', 'desk-terminal', 'desk-desk-3']) assert.equal(stays.test(id), true, id);
+    assert.match(src, /return out\.map\(c => ownView\.has\(c\.id\) \|\| STAYS_SEATED\.test\(c\.id\) \? c : /);
+});
+test('K145: a dragged watch window stays whole on the screen and below the top bar', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../src/browser/desk-watch-panel.tsx'), 'utf8'), body = /export function watchWindowSpot[^{]*\{[^}]*\}[^{]*\{[^}]*\}[^{]*\{[^}]*\} \{\n([\s\S]*?)\n\}/.exec(src)[1];
+    // eslint-disable-next-line no-new-func
+    const spot = new Function('x', 'y', 'size', 'area', 'top', body), size = { width: 600, height: 300 }, area = { width: 1440, height: 757 };
+    assert.deepEqual(spot(100, 200, size, area, 48), { left: 100, top: 200 }); assert.deepEqual(spot(-50, -50, size, area, 48), { left: 0, top: 48 }); assert.deepEqual(spot(9999, 9999, size, area, 48), { left: 840, top: 457 });
+});
+test('K146: Enter in the save dialog presses the button with the focus, else the main one', () => {
+    const js = fs.readFileSync(path.join(__dirname, '../lib/browser/save-dialog-enter.js'), 'utf8'), i = js.indexOf('function enterButton('), body = js.slice(i, js.indexOf('\n}', i) + 2);
+    // eslint-disable-next-line no-new-func
+    const pick = new Function(`${body} return enterButton;`)(), cancel = {}, dont = {}, save = {}, all = [cancel, dont, save];
+    assert.equal(pick(all, save, save), save); assert.equal(pick(all, cancel, save), cancel); assert.equal(pick(all, dont, save), dont); assert.equal(pick(all, {}, save), save);
+    assert.match(fs.readFileSync(path.join(__dirname, '../src/browser/omo-frontend-module.ts'), 'utf8'), /^\s+fixSaveDialogEnter\(\);/m);
+    assert.match(js, /addAcceptAction = function[\s\S]*?element\.click\(\)/, 'the focused main button must not accept before its answer is set');
+});
+test('K147: “Enter to reply” is said only when Enter opens the chat', () => {
+    const chat = fs.readFileSync(path.join(__dirname, '../src/browser/chat-controller.ts'), 'utf8'), hub = fs.readFileSync(path.join(__dirname, '../src/browser/hud-hub.ts'), 'utf8');
+    assert.match(chat, /enterOpensChat\?\.\(\) \? ' · Enter to reply' : ''/); assert.match(hub, /enterOpensChat\(\): boolean \{[^\n]*!c\.typing && !c\.attached/);
+});
+test('K148: a request for a ready world names it, and a room or desk stays a room or desk', () => {
+    const plan = q => lib('common/casual-admin.js').planRequest(kitWorld(), q);
+    for (const [q, name] of [['I want a mars base', 'Mars'], ['build me a space station', 'Space station'], ['I want a jungle pls', 'Jungle'], ['give me a japanese tea house', 'tea house'], ['i want a lighthouse', 'lighthouse']]) { const p = plan(q); assert.deepEqual(p.ops, [], q); assert.ok(p.explanation.includes(`type “${name}”`), q + p.explanation); }
+    for (const q of ['make a mars room', 'add a room called Jungle', 'add a desk called Space', 'make a meeting room']) assert.ok(plan(q).ops.length, q);
+    const { WORLD_TEMPLATES } = lib('common/world-templates.js'); for (const n of ['Space station', 'Jungle']) assert.ok(WORLD_TEMPLATES.some(t => t.label.toLowerCase().includes(n.toLowerCase())), n);
+});
+test('review 20: clearing a space never removes the desk beside it, and a named spot is kept', () => {
+    const plan = (w, q, o) => lib('common/casual-admin.js').planRequest(w, q, o);
+    for (const q of ['i want to clear the space next to desk two', 'clear the area around desk two', 'i want to clear the path to desk one', 'clear the history of desk 1']) assert.deepEqual(plan(kitWorld(), q).ops, [], q);
+    assert.ok(!plan(kitWorld(), 'i want to clear the space beside desk two for a sofa').ops.some(o => o.op === 'remove'));
+    for (const [q, name] of [['rename desk 1 to Many thanks', 'Many thanks'], ['rename desk 1 to Bob please', 'Bob']]) assert.equal(plan(kitWorld(), q).ops.find(o => o.op === 'rename').label, name, q);
+    const grow = (w, q, o) => { const n = applyWorldOps(w, plan(w, q, o).ops); assert.ok(n.ok, q); return n.world; };
+    const w = grow(grow(kitWorld(), 'add a lamp'), 'make a meeting room'), room = w.entities.find(e => e.kind === 'room'), at = { x: room.transform.x, z: room.transform.z }, desk = w.entities.find(e => /desk 1$/.test(e.label ?? '')).transform;
+    const move = plan(w, 'bring the lamp here next to desk 1', { at }).ops.find(o => o.op === 'move'); assert.ok(move); assert.ok(Math.hypot(move.transform.x - desk.x, move.transform.z - desk.z) < 3, JSON.stringify(move.transform));
+});

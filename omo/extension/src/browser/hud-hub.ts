@@ -76,7 +76,7 @@ export class HudHub {
         this.chat = new ChatController({
             service: host.presenceService, room: () => this.room(), desk: desk => host.desk(desk),
             toast: (kind, text, colour) => { this.toast(kind, text, colour); this.host.chatNotice?.(text); /* look7: the code view has no toasts */ }, emote: (id, emote) => this.emote(id, emote),
-            command: (name, arg) => this.command(name, arg), onChange: () => this.changed()
+            command: (name, arg) => this.command(name, arg), onChange: () => this.changed(), enterOpensChat: () => this.enterOpensChat()
         });
         this.notices = new NotificationsHub({
             desk: desk => host.desk(desk).state, agents: () => host.agents(), now: () => Date.now(), signals: key => host.signals?.(key) ?? [], signalsReady: () => host.signalsReady?.() ?? true, // w2:agents, t2:agents
@@ -97,6 +97,7 @@ export class HudHub {
         return c && (c.typing || c.attached) ? active as DeskId : undefined;
     }
 
+    private enterOpensChat(): boolean { const c = sceneControls(this.host.scene()); return !!c?.enabled && document.activeElement === c.element && !c.typing && !c.attached && !c.cameraOwned; }
     private bindKeys(): void {
         // Enter or / while walking (world focused, not typing on a monitor) opens chat, like Minecraft's T.
         const down = (event: KeyboardEvent): void => {

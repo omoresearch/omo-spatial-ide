@@ -65,3 +65,10 @@
 .omo-deskwatch-window pre { margin: 0; padding: 10px 12px; overflow: auto; font: 12px/1.35 var(--omo-font-mono, ui-monospace, Menlo, monospace); white-space: pre; user-select: text; background: rgba(0, 0, 0, .55); border-radius: 0 0 12px 12px; }
 .omo-deskwatch-window p { margin: 0; padding: 12px; color: var(--omo-text-2); }
 .omo-remote-panel small.omo-deskwatch-warning { color: var(--omo-text-2); font-size: var(--omo-fs-sm, 12px); }
+
+/* look7 K145: the window lay over your own prompt. Drag the title to move it, the corner to resize it, or fold it. */
+.omo-deskwatch-window { resize: both; overflow: hidden; min-width: 240px; min-height: 40px; }
+.omo-deskwatch-window header { cursor: move; touch-action: none; user-select: none; flex: 0 0 auto; }
+.omo-deskwatch-window pre { flex: 1 1 auto; min-height: 0; }
+.omo-deskwatch-window.is-small { resize: none; }
+.omo-deskwatch-window.is-small > :not(header) { display: none; }

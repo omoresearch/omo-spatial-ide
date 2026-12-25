@@ -404,6 +404,7 @@ export class RuntimeConsoleController {
         const epoch = this.epoch;
         const gen = this.viewGen;
         let attachGeneration = this.mirrorGeneration;
+        const asked = this.size;
         const operation = (async (): Promise<boolean> => {
             this.clearMirrorTimer();
             if (this.mirrorViewId) this.releaseMirror(false);
@@ -416,6 +417,7 @@ export class RuntimeConsoleController {
                     await this.service.detach(result.viewId).catch(() => undefined); return false;
                 }
                 this.mirrorViewId = result.viewId; this.mirrorStationId = stationId; this.mirrorSequence = 0;
+                if (this.size !== asked) { this.sentSize = undefined; void this.flushSize(); } // the desk grew meanwhile: its size goes last
                 void this.pollMirror(epoch, result.viewId);
                 return true;
             } catch (error) {

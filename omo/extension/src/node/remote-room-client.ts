@@ -417,9 +417,14 @@ export class RemoteRoomClient {
             if (this.watched.get(key) !== w || w.ended || this.phase !== 'joined') return;
             if (error.code === 'forbidden') { end('removed'); return; } // the sharer took this person off: never again by itself
             this.forgetLost(key);
-            // Not back yet: wait for them. Back in the room without the share: only a moment, then they really stopped.
-            const wait = this.members.some(m => m.id === w.member) ? 3_000 : 45_000;
-            this.lostWatches.set(key, this.schedule(() => { this.lostWatches.delete(key); end('unshared'); }, wait));
+            // Not back yet: wait for them, 45 s at most. Back in the room without the share: they really stopped.
+            const until = this.now() + 45_000;
+            const look = (): void => {
+                if (this.watched.get(key) !== w || w.ended) { this.lostWatches.delete(key); return; }
+                if (this.now() >= until || this.members.some(m => m.id === w.member)) { this.lostWatches.delete(key); end('unshared'); return; }
+                this.lostWatches.set(key, this.schedule(look, 3_000));
+            };
+            this.lostWatches.set(key, this.schedule(look, 3_000));
         });
     }
 
