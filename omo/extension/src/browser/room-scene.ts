@@ -122,6 +122,8 @@ export interface MonitorFrame {
     cursor?: { x: number; y: number; visible: boolean };
     title?: string;
     status?: string;
+    /** host desks: 'on Linux PC' — always drawn, also on a desk that is not open. */
+    where?: string;
 }
 
 /**
@@ -172,7 +174,7 @@ const SURFACE_W = 1024, SURFACE_H = 576;
  * old READY / Click-to-start card. Live desks paint their real terminal frame instead; this only shows before a
  * desk is opened.
  */
-function paintIdleCard(c: CanvasRenderingContext2D, card: { name: string; tabs: string; start?: string }, status?: string): void {
+function paintIdleCard(c: CanvasRenderingContext2D, card: { name: string; tabs: string; start?: string }, status?: string, where?: string): void {
     const g = c.createLinearGradient(0, 0, 0, SURFACE_H); g.addColorStop(0, '#10161a'); g.addColorStop(1, '#0a0d0f');
     c.fillStyle = g; c.fillRect(0, 0, SURFACE_W, SURFACE_H);
     const font = (w: number, px: number): string => `${w} ${px}px Inter, "Segoe UI", system-ui, sans-serif`;
@@ -180,6 +182,7 @@ function paintIdleCard(c: CanvasRenderingContext2D, card: { name: string; tabs: 
     c.fillStyle = '#d7e0da'; c.font = font(600, 46); c.fillText(card.name, 56, 120, SURFACE_W - 112);
     c.fillStyle = '#8fa39b'; c.font = font(400, 30); c.fillText(card.tabs, 56, 176, SURFACE_W - 116);
     c.fillStyle = 'rgba(127,209,180,.28)'; c.fillRect(56, 214, 120, 3);
+    if (where) { c.fillStyle = '#87cdb4'; c.font = font(600, 30); c.fillText(where, 56, SURFACE_H - 92, SURFACE_W - 116); }
     const note = status && !/click to use|click to start/i.test(status) ? status : '';
     if (note) { c.fillStyle = '#6f8584'; c.font = font(400, 26); c.fillText(note.slice(0, 64), 56, 270, SURFACE_W - 116); }
     c.fillStyle = '#5f7268'; c.font = font(400, 24); c.fillText('click to open', 56, SURFACE_H - 48);
@@ -249,7 +252,7 @@ export interface RoomSceneOptions {
     onMessage: (text: string) => void;
     onError: (message: string) => void;
     onShortcut?: (shortcut: 'new-shell' | 'select-tab-2' | 'workspace-picker') => void;
-    onOpenLink?: (url: string) => void;
+    onOpenLink?: (url: string, station?: string) => void;
     onPose?: (pose: PlayerPose) => void;
 }
 
@@ -1593,8 +1596,8 @@ export class RoomScene {
         // The frame's most common background is the terminal's own background; the monitor keeps its accepted base colour for it.
         const plainBg = lines.length && frame.background ? frame.palette?.[dominantKey(frame.background) ?? ''] : undefined;
         const skip = plainBg ? (plainBg.startsWith('#') ? plainBg : `#${plainBg}`).toLowerCase() : base;
-        const header = `${frame.title ?? ''}\u0000${frame.status ?? ''}\u0000${frame.unreadBells ?? 0}`;
-        const layout = lines.length ? `${skip}\u0000${!!frame.foreground}\u0000${frame.cells !== undefined}\u0000${JSON.stringify(frame.palette ?? null)}` : `empty\u0000${frame.status ?? ''}\u0000${surface.hint ?? ''}`;
+        const header = `${frame.where ?? ''}\u0000${frame.title ?? ''}\u0000${frame.status ?? ''}\u0000${frame.unreadBells ?? 0}`;
+        const layout = lines.length ? `${skip}\u0000${!!frame.foreground}\u0000${frame.cells !== undefined}\u0000${JSON.stringify(frame.palette ?? null)}` : `empty\u0000${frame.where ?? ''}\u0000${frame.status ?? ''}\u0000${surface.hint ?? ''}`;
         const cursor = frame.cursor?.visible && frame.cursor.y - offset >= 0 && frame.cursor.y - offset < MONITOR_ROWS && frame.cursor.x >= 0 && frame.cursor.x < MONITOR_COLS ? frame.cursor : undefined;
         const keys: string[] = [];
         for (let i = 0; i < MONITOR_ROWS; i++) {
@@ -1616,13 +1619,13 @@ export class RoomScene {
         if (full) { c.fillStyle = base; c.fillRect(0,0,SURFACE_W,SURFACE_H); }
         if (headerDirty) {
             if (!full) { c.fillStyle = base; c.fillRect(0,0,SURFACE_W,49); }
-            c.fillStyle = '#87cdb4'; c.font = '17px monospace'; c.fillText((frame.title ?? 'OMO / LIVE PROJECT TERMINAL').slice(0,52),24,29);
+            c.fillStyle = '#87cdb4'; c.font = '17px monospace'; c.fillText(`${frame.where ? `${frame.where} | ` : ''}${frame.title ?? 'OMO / LIVE PROJECT TERMINAL'}`.slice(0,52),24,29);
             if (frame.status || frame.unreadBells) { c.fillStyle = frame.unreadBells ? '#ff9e4a' : '#7e9a9e'; c.textAlign = 'right'; c.fillText((frame.unreadBells ? `BELL (${frame.unreadBells})` : frame.status ?? '').slice(0,38),1000,29); c.textAlign = 'left'; }
             c.fillStyle = '#283e48'; c.fillRect(20,42,984,1);
         }
         c.font = '20px monospace'; c.textBaseline = 'alphabetic';
         if (!lines.length) {
-            if (full && surface.card) { paintIdleCard(c, surface.card, frame.status); this.markDirty(surface, true, 0, 0); return true; } // world-ui (g)
+            if (full && surface.card) { paintIdleCard(c, surface.card, frame.status, frame.where); this.markDirty(surface, true, 0, 0); return true; } // world-ui (g)
             if (full) { c.fillStyle='#c7ded4';c.fillText((surface.hint ?? 'Click to use this desk.').slice(0,MONITOR_COLS),24,104); c.fillStyle='#7e9a9e';c.fillText((frame.status ?? '').slice(0,MONITOR_COLS),24,140); }
             this.markDirty(surface, full, 0, headerDirty ? 49 : 0);
             return true;
@@ -1834,7 +1837,7 @@ export class RoomScene {
                 this.options.onMessage(kind === 'review-screen' ? 'Walk closer to the code screen, or press Ctrl+K and choose Code.' : `${this.deskTitle(id)} is too far away. Walk closer.`);return;}
             if ((modifiers?.ctrlKey || modifiers?.metaKey) && kind === 'station' && hit.object === screen) {
                 const link = this.terminalLinkAt(id, hit);
-                if (link) { this.options.onOpenLink?.(link); return 'terminal'; }
+                if (link) { this.options.onOpenLink?.(link, id); return 'terminal'; }
                 this.options.onMessage('Ctrl-click a complete safe HTTP(S) link on this monitor.'); return 'terminal';
             }
             const point = action === 'web' && hit.object === screen && hit.uv ? { x: Math.min(this.webSize.width-1, Math.max(0, hit.uv.x*this.webSize.width)), y: Math.min(this.webSize.height-1, Math.max(0, (1-hit.uv.y)*this.webSize.height)) } : undefined;

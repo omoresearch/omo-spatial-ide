@@ -12,6 +12,7 @@ import type { AgentStatusSummary, RemoteRoomMember, RoomInviteRole, RoomRole } f
 import type { WorldOp, WorldSpec } from './world-model';
 import type { DeskStateWord } from './desk-watch'; // presence v1
 import type { RoomAreas } from './room-areas';
+import type { RoomHost } from './room-host';
 import type { DeskShareInfo } from './room-wire-protocol'; // presence v1
 
 /** presence v1 — one of MY shared desks: its state word and who watches it right now. */
@@ -46,6 +47,8 @@ export interface RemoteRoomStatus {
     error: string;
     worldRevision?: number;
     members: RemoteRoomMember[];
+    /** host desks — the computer this room's desks run on (builders and owners only); null or absent = none for you. */
+    host?: RoomHost | null;
     /** shared room areas — state words and Discord links, when the room server has them. */
     areas?: RoomAreas;
     /** The connection to the room server as measured by pings on the room's own socket (ms). */

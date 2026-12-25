@@ -23,6 +23,7 @@ import { applyWorldOps, readWorld } from '../common/world-model';
 import type { RemoteRoomTokenStore } from './remote-room-token-store';
 import type { DeskStateWord } from '../common/desk-watch'; // presence v1
 import type { RoomAreas } from '../common/room-areas';
+import type { RoomHost } from '../common/room-host';
 import type { RoomLink } from '../common/remote-room-protocol';
 import { DeskFrameDiffer, DeskScreen, isDeskId } from '../common/desk-watch'; // presence v1
 import type { DeskShareInfo } from '../common/room-wire-protocol'; // presence v1
@@ -105,6 +106,7 @@ export class RemoteRoomClient {
     private agents: AgentStatusSummary[] = [];
     private disposed = false;
     private areas?: RoomAreas;
+    private roomHost?: RoomHost | null;
     private rtts: number[] = [];
     // ---- presence v1: read-only desk watching (memory only; the server forgets it all when we leave) ----
     private deskShares: DeskShareInfo[] = [];
@@ -140,6 +142,7 @@ export class RemoteRoomClient {
         if (this.retryAt !== undefined) s.retryAt = this.retryAt;
         if (this.worldSpec) s.worldRevision = this.worldSpec.revision;
         if (this.areas) s.areas = this.areas;
+        if (this.roomHost !== undefined) s.host = this.roomHost;
         const link = linkStats(this.rtts); if (link && this.phase === 'joined') s.link = link;
         return s;
     }
@@ -214,7 +217,7 @@ export class RemoteRoomClient {
         try { ws?.close(ROOM_CLOSE.normal, 'leave'); } catch { /* ignore */ }
         this.target = undefined; this.phase = 'idle'; this.error = ''; this.attempt = 0; this.retryAt = undefined;
         this.members = []; this.worldSpec = undefined; this.selfId = undefined; this.role = undefined; this.roomName = '';
-        this.voice = null; this.signals = []; this.chat = []; this.areas = undefined; this.rtts = [];
+        this.voice = null; this.signals = []; this.chat = []; this.areas = undefined; this.roomHost = undefined; this.rtts = [];
         this.clearDesks(); // presence v1
         this.options.store.release(this.claimId);
     }
@@ -571,7 +574,7 @@ export class RemoteRoomClient {
                     return;
                 }
                 if (frame.t === 'room') {
-                    this.selfId = frame.selfId; this.roomName = frame.roomName; this.members = frame.members; this.worldSpec = frame.world; this.areas = undefined; this.rtts = []; // the server sends its areas next
+                    this.selfId = frame.selfId; this.roomName = frame.roomName; this.members = frame.members; this.worldSpec = frame.world; this.roomHost = frame.host; this.areas = undefined; this.rtts = []; // the server sends its areas next
                     const reconnected = this.attempt > 0;
                     this.phase = 'joined'; this.error = ''; this.attempt = 0; this.retryAt = undefined;
                     const mine = frame.members.find(m => m.id === frame.selfId);
@@ -664,6 +667,7 @@ export class RemoteRoomClient {
             if (frame.t !== 'world') return; // a world reply also updates local state below
         }
         switch (frame.t) {
+            case 'host': this.roomHost = frame.host; break;
             case 'areas': this.areas = frame.areas.length ? { at: frame.at, areas: frame.areas } : undefined; break;
             case 'pong': { const rtt = this.now() - frame.at; if (frame.at > 0 && rtt >= 0 && rtt < 60_000) { this.rtts.push(rtt); if (this.rtts.length > LINK_SAMPLES) this.rtts.shift(); } break; }
             case 'presence': {

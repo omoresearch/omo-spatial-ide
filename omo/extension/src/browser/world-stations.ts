@@ -21,6 +21,8 @@ import type { StationConfig, StationEntity, WorldEntity, WorldOp, WorldResult, W
 import { WORLD_ID_RE, applyWorldOps, stations as worldStations, readWorld, worldFromRoomV1, worldStorageKey } from '../common/world-model';
 import { RuntimeConsoleController, bindingKey } from './runtime-console-controller';
 import type { RuntimeConsoleState, StationBinding, StorageLike } from './runtime-console-controller';
+import { hostDeskKey, hostDeskTarget } from '../common/host-desk';
+import type { RoomHost } from '../common/room-host';
 import type { StationRecipe, StationRecipeTab } from './station-recipe';
 import { deskActivity } from './desk-activity'; // w3:perf
 import { STATION_RECIPE_VERSION, validateStationRecipe } from './station-recipe';
@@ -171,7 +173,9 @@ export interface WorldStationsOptions {
     localLock?: (station: StationId) => boolean;
 }
 
-export interface BindingContext { projectUri: string; roomName: string; personal?: PresenceJoin }
+export interface BindingContext { projectUri: string; roomName: string; personal?: PresenceJoin;
+    /** host desks: set while in a shared room. Every desk then says where it runs. */
+    shared?: { roomId: string; host?: RoomHost; /** 'on my Mac' */ here: string; /** desks this person moved to their own computer */ local: (station: StationId) => boolean } }
 
 export class WorldStations {
     private world?: WorldSpec;
@@ -244,8 +248,12 @@ export class WorldStations {
 
     binding(id: StationId, ctx: BindingContext | undefined): StationBinding | undefined {
         if (!ctx || !this.has(id)) return undefined;
-        const local = runtimeStationId(id);
-        return { stationId: ctx.personal ? presenceStation(ctx.personal, local) : local, projectUri: ctx.projectUri,
+        const local = runtimeStationId(id), shared = ctx.shared;
+        if (shared?.host && !shared.local(id)) { // host desks
+            const host = hostDeskTarget(shared.host, this.world, id);
+            return { ...hostDeskKey(shared.roomId, id, host), name: `${host.area ?? ctx.roomName} · ${this.name(id)}`, host, where: `on ${host.label}` };
+        }
+        return { ...(shared ? { where: shared.here } : {}), stationId: ctx.personal ? presenceStation(ctx.personal, local) : local, projectUri: ctx.projectUri,
             name: `${ctx.roomName}${ctx.personal ? ` · ${ctx.personal.name}` : ''}${id === 'terminal' ? '' : ` · ${this.name(id)}`}` };
     }
     /** True when this browser opened that station's workspace before (so a reconnect is allowed). */

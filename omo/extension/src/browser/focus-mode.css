@@ -281,3 +281,20 @@ body:has(.omo-focus-layer) .theia-notifications-container.theia-notification-toa
 
 /* look7 K142: the room buttons lay over the first letters of the terminal. */
 body:has(.omo-focus-layer) .omo-floor-rail { visibility: hidden !important; }
+
+/* host desks: where this desk runs, always visible in a shared room; one click moves it. */
+.omo-desk-where { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: var(--omo-control-h-sm, 24px); padding: 0 8px;
+    border: 1px solid var(--omo-line-3); border-radius: var(--omo-r-sm); background: transparent; color: var(--omo-text-2); font: 600 var(--omo-fs-xs)/1 var(--omo-font); }
+.omo-desk-where[data-remote="true"] { color: var(--omo-accent); border-color: var(--omo-accent-line); }
+button.omo-desk-where { cursor: pointer; }
+button.omo-desk-where:hover { background: var(--omo-accent-soft); }
+.omo-host-desk { align-self: center; justify-self: center; display: flex; flex-direction: column; align-items: flex-start; gap: var(--omo-sp-2); max-width: 440px; padding: var(--omo-sp-6);
+    color: var(--omo-text-2); background: var(--omo-surface-1); border: 1px solid var(--omo-line-3); border-radius: var(--omo-r-lg); font: var(--omo-fs-md)/1.45 var(--omo-font); }
+.omo-host-desk strong { color: var(--omo-text); }
+.omo-host-desk p { margin: 0; }
+.omo-host-desk small { color: var(--omo-text-3); font-size: var(--omo-fs-xs); }
+.omo-host-desk form { display: flex; align-items: center; gap: 8px; }
+.omo-host-desk input { height: 28px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--omo-line-3); border-radius: var(--omo-r-sm); background: var(--omo-field, #17232c); color: var(--omo-text); }
+.omo-host-desk button, .omo-console-strip .omo-host-desk button { height: 28px; padding: 0 12px; border: 0; border-radius: var(--omo-r-sm); background: var(--omo-accent); color: var(--omo-accent-ink); font-weight: 600; cursor: pointer; }
+.omo-host-desk button:disabled, .omo-console-strip .omo-host-desk button:disabled { opacity: .5; cursor: default; }
+.omo-host-desk button.is-quiet, .omo-console-strip .omo-host-desk button.is-quiet { background: transparent; color: var(--omo-text-2); border: 1px solid var(--omo-line-3); }

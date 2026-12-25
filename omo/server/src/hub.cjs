@@ -138,6 +138,7 @@ class Hub {
             members: Object.values(r.rec.members).map(m => this.publicMember(r, m)),
             chat: r.chat.slice(-LIMITS.chatBacklog),
             agents,
+            host: this.hostFor(r, conn.member), // host desks: in the snapshot itself, so no desk can open before the app knows
             deskShares: this.shareList(r), // presence v1: who shares which desk + a state word. Never screen text.
             limits: { maxFrameBytes: LIMITS.maxFrameBytes, chatTextMax: P.CHAT_TEXT_MAX, voiceSignalMax: P.VOICE_SIGNAL_MAX_CHARS }
         };
@@ -156,7 +157,21 @@ class Hub {
         r.areasSent = doc; this.broadcast(r, { type: 'areas', ...(doc || { at: Date.now(), areas: [] }) }); return true;
     }
     /** Called by the server's timer. */
-    pollAreas() { for (const r of this.rooms.values()) if (r.conns.size) this.syncAreas(r); }
+    pollAreas() { for (const r of this.rooms.values()) if (r.conns.size) { this.syncAreas(r); this.syncHost(r); } }
+
+    // ---------- host desks ----------
+    /** The room's host computer, re-read only when the file changed. Name, address and folder names; never a login or a key. */
+    hostOf(r) {
+        const stamp = this.data.hostStamp(r.rec.id);
+        if (stamp !== r.hostStamp) { r.hostStamp = stamp; r.host = stamp ? this.data.readHost(r.rec.id) : undefined; r.hostNews = true; }
+        return r.host;
+    }
+    /** What one member may know: builders and owners get the host, everyone else null. */
+    hostFor(r, member) { return U.atLeast(member.role, 'builder') ? this.hostOf(r) || null : null; }
+    syncHost(r) {
+        this.hostOf(r); if (!r.hostNews) return; // a join may have read the new file first: the people already in still have to hear it
+        r.hostNews = false; for (const c of r.conns.values()) this.send(c, { type: 'host', host: this.hostFor(r, c.member) });
+    }
 
     // ---------- sockets ----------
     send(conn, msg) { if (conn.ws.readyState === 1) conn.ws.send(JSON.stringify(msg)); }
@@ -400,6 +415,7 @@ class Hub {
                     c.member = target;
                     if (!U.atLeast(m.role, 'member') && c.voice) { this.broadcast(r, { type: 'signal', from: target.id, fromSession: c.voice.session, kind: 'bye', data: '' }, target.id); c.voice = null; }
                     if (!U.atLeast(m.role, 'member')) { r.agents.delete(target.id); this.dropShares(r, target.id, 'role'); } // presence v1: a viewer cannot share
+                    this.send(c, { type: 'host', host: this.hostFor(r, target) }); // host desks: a role change gives or takes the option at once
                     this.send(c, { type: 'self', self: { id: target.id, name: target.name, role: target.role, colour: c.colour } });
                     this.broadcast(r, { type: 'presence-update', member: this.presenceOf(c) });
                 }

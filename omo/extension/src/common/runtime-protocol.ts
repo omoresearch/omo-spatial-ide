@@ -1,3 +1,4 @@
+import type { HostDeskFailure, HostDeskTarget } from './host-desk';
 export const OMO_RUNTIME_PATH = '/services/omo-runtime';
 export type AgentKind = 'shell' | 'hermes' | 'claude' | 'codex' | 'dsh'; // w2:agents
 export interface AgentAvailability {
@@ -49,6 +50,8 @@ export interface SessionWorkspace {
     /** ssh-desks: set when this desk is assigned to another machine. remote=false + fallback = it could not start there. */
     machine?: DeskMachineState;
 }
+/** host desks: exactly one of the two is set. */
+export interface HostDeskResult { workspace?: SessionWorkspace; failure?: { kind: HostDeskFailure; message: string } }
 /** ssh-desks: a machine a desk can run its terminal on, over SSH (keys stay in ssh-agent / the macOS Keychain). */
 export interface DeskMachine { id: string; label: string; target: string }
 export interface DeskMachineState { id: string; label: string; remote: boolean; fallback?: boolean; notice?: string }
@@ -172,6 +175,12 @@ export interface OmoRuntimeService {
     copyText(input: { viewId: string; x1: number; y1: number; x2: number; y2: number; unit?: 'char' | 'word' | 'line' }): Promise<CopyResult>;
     clearHistory(input: { viewId: string; confirmedClear: boolean }): Promise<ViewModes>;
     paste(input: { viewId: string; text: string }): Promise<PasteResult>;
+    // --- host desks (additive): a shared room's desks run on the room's host computer, with the person's OWN SSH login there. ---
+    /** Opens the desk on the host or says why not. It NEVER opens on this computer instead. */
+    openHostDesk?(input: { stationId: string; projectUri: string; name: string; host: HostDeskTarget; /** the person asked again: do not wait out the pause after a failure */ retry?: boolean }): Promise<HostDeskResult>;
+    /** The login name this person saved for that host ('' = none yet, so Omo asks and does not connect). */
+    hostLogin?(input: { address: string }): Promise<string>;
+    setHostLogin?(input: { address: string; user: string }): Promise<void>;
     // --- ssh-desks (additive): machines a desk can run on. Nothing here ever carries a key or password. ---
     listMachines?(): Promise<{ machines: DeskMachine[]; desks: Record<string, string> }>;
     saveMachine?(input: { id?: string; label?: string; target: string }): Promise<DeskMachine>;
