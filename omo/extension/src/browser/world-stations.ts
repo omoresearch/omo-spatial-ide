@@ -184,6 +184,8 @@ export class WorldStations {
     private states = new Map<StationId, RuntimeConsoleState>();
     private offered = new Set<string>();
     private armed = new Set<StationId>(); // t4:polish: desks the user just opened for the first time
+    /** host desks: was on the room's host, now belongs to this computer. Opens here only when the person clicks it. */
+    private held = new Set<StationId>();
     private disposed = false;
     private offActivity?: () => void; // w3:perf
     /** True when the world came from storage (not a fresh v1 migration). */
@@ -265,11 +267,18 @@ export class WorldStations {
     reconnectSaved(ctx: BindingContext | undefined): void {
         for (const id of this.ids()) {
             const binding = this.binding(id, ctx);
-            if (binding && this.hasSavedBinding(binding)) void this.controller(id)?.reconnect(binding);
-            else if (binding) { const c = this.peek(id); if (c) void c.reconnect(binding); }
+            if (binding && this.hasSavedBinding(binding)) this.follow(id, binding);
+            else if (binding) { if (this.peek(id)) this.follow(id, binding); }
             else this.peek(id)?.release();
         }
     }
+    /** Point a desk at its binding. A desk that ran on the room's host never reopens on this computer by itself. */
+    follow(id: StationId, binding: StationBinding): void {
+        if (binding.host) this.held.delete(id); else if (this.peek(id)?.state.hostDesk) this.held.add(id);
+        if (this.held.has(id)) this.peek(id)?.release(); else void this.controller(id)?.reconnect(binding);
+    }
+    /** The person clicked this desk: it may open where its label says. */
+    allow(id: StationId): void { this.held.delete(id); }
     /** Station whose runtime binding id is `stationId` (agent task panel "continue at desk"). */
     stationForRuntimeId(stationId: string, ctx: BindingContext | undefined): StationId | undefined {
         return this.ids().find(id => this.binding(id, ctx)?.stationId === stationId);

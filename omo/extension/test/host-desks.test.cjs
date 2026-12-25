@@ -19,12 +19,14 @@ const BIN = path.resolve(__dirname, '../../server/omo-room-server.cjs');
 const TMUX = h.findTmux(), PYTHON = h.findPython();
 const pyOk = PYTHON && cp.spawnSync(PYTHON, ['-c', 'import sys;sys.exit(0 if sys.version_info>=(3,11) else 1)']).status === 0;
 const skip = TMUX && pyOk ? false : 'tmux or python3.11+ not available on this machine';
-const HOST = { label: 'Linux PC', address: 'pc.example.ts.net', folders: [{ area: 'Baker', folder: '~/work/baker' }, { area: 'HQ', folder: '~/work/hq' }] };
+const HOST = { kind: 'ssh', label: 'Linux PC', address: 'pc.example.ts.net', folders: [{ area: 'Baker', folder: '~/work/baker' }, { area: 'HQ', folder: '~/work/hq' }] };
 const until = async (fn, ms = 6000) => { const end = Date.now() + ms; for (;;) { const v = fn(); if (v || Date.now() > end) return v; await new Promise(r => setTimeout(r, 20)); } };
 
 test('the host map: a plain address and folders in the person\'s own home; one bad entry refuses the whole map', () => {
     assert.deepEqual(roomHost.parseRoomHost({ ...HOST, secret: 'x' }), HOST);
-    for (const address of ['', 'me@pc', '-oProxyCommand=x', 'pc;id', 'pc 1', 'pc:22', '$(id)']) assert.equal(roomHost.parseRoomHost({ ...HOST, address }), undefined, address);
+    for (const address of ['', 'me@pc', '-oProxyCommand=x', 'pc;id', 'pc 1', 'pc:22', '$(id)', 'prod', 'localhost', 'a.localhost', 'localhost.localdomain', '127.0.0.1', '127.1', '0.0.0.0', '0x7f.0.0.1', '010.0.0.1', '10.0.0.256', '1.2.3']) assert.equal(roomHost.parseRoomHost({ ...HOST, address }), undefined, address);
+    assert.ok(roomHost.parseRoomHost({ ...HOST, address: '100.64.0.7' })); assert.equal(roomHost.parseRoomHost({ ...HOST, kind: undefined }).kind, 'ssh');
+    assert.equal(roomHost.parseRoomHost({ ...HOST, kind: 'cloud', address: 'team-7' }).kind, 'cloud', 'a newer kind is kept, so its desks stop instead of opening here'); assert.equal(roomHost.parseRoomHost({ ...HOST, kind: 'X y' }), undefined);
     for (const folder of ['/etc', '~/../x', '~/a/../b', '~/.ssh', '~/a;id', "~/a'b", '~sam', '~/a/', '', '~/$(id)', '~/a\nb']) {
         assert.equal(roomHost.parseRoomHost({ ...HOST, folders: [HOST.folders[0], { area: 'X', folder }] }), undefined, folder);
     }
@@ -40,7 +42,7 @@ const WORLD = { version: 3, revision: 0, entities: [
 
 test('a desk takes the folder of the area it stands in; an area without one opens the home folder and says so', () => {
     const t = hostDesk.hostDeskTarget(HOST, WORLD, 'terminal');
-    assert.deepEqual(t, { address: HOST.address, label: 'Linux PC', folder: '~/work/baker', area: 'Baker' });
+    assert.deepEqual(t, { kind: 'ssh', address: HOST.address, label: 'Linux PC', folder: '~/work/baker', area: 'Baker' });
     const a = hostDesk.hostDeskTarget(HOST, WORLD, 'desk-a'); assert.equal(a.folder, undefined); assert.equal(hostDesk.hostDeskPlace(a), 'home folder');
     assert.notDeepEqual(hostDesk.hostDeskKey('hq', 'terminal', t), hostDesk.hostDeskKey('hq', 'terminal', a), 'another folder is another desk');
     for (const u of ['http://localhost:3000', 'http://127.0.0.1', 'http://[::1]:80/', 'http://0.0.0.0:5']) assert.ok(hostDesk.isLoopbackUrl(u), u);
@@ -61,13 +63,26 @@ test('bindings: every desk of a shared room says where it runs; host and own com
     stations.dispose();
 });
 
+test('when the room or its host goes away, a host desk closes and waits for a click; it never reopens on this computer by itself', async () => {
+    const service = new HostRuntime(), storage = new H.MemoryStorage(), stations = new WorldStations({ service, storage, schedule: () => 0, cancel: () => {}, onChange: () => {} });
+    stations.setWorld(WORLD, true); service.pollQueue.push({ state: 'live', frame: { sequence: 1, cols: 80, rows: 22, lines: ['$'] } });
+    const alone = { projectUri: 'file:///p/a', roomName: 'Room' }, inRoom = { ...alone, shared: { roomId: 'hq', host: HOST, here: 'on my Mac', local: () => false } };
+    await stations.controller('terminal').bind(stations.binding('terminal', alone)); await H.settle(); assert.equal(service.named('openWorkspace').length, 1, 'I used this desk in my own project before');
+    stations.follow('terminal', stations.binding('terminal', inRoom)); await stations.controller('terminal').bind(stations.binding('terminal', inRoom)); await H.settle();
+    assert.ok(stations.state('terminal').hostDesk); assert.equal(service.named('openHostDesk').length, 1);
+    for (const ctx of [alone, { ...inRoom, shared: { ...inRoom.shared, host: undefined } }]) { stations.reconnectSaved(ctx); stations.follow('terminal', stations.binding('terminal', ctx)); stations.reconnectSaved(ctx); await H.settle(); }
+    assert.equal(service.named('openWorkspace').length, 1, 'nothing opened here'); assert.equal(stations.state('terminal').phase, 'idle'); assert.equal(stations.state('terminal').workspace, undefined);
+    stations.allow('terminal'); await stations.controller('terminal').bind(stations.binding('terminal', alone)); await H.settle(); assert.equal(service.named('openWorkspace').length, 2, 'a click opens it');
+    stations.dispose();
+});
+
 class HostRuntime extends H.FakeRuntime {
     constructor() { super(); this.answer = undefined; this.login = ''; }
     async openHostDesk(input) { this.record('openHostDesk', input); const g = await this.gate('openHostDesk'); return g ?? this.answer ?? { workspace: { ...JSON.parse(JSON.stringify(this.ws)), machine: { id: 'h', label: 'Linux PC', remote: true } } }; }
     async hostLogin() { return this.login; }
     async setHostLogin(input) { this.record('setHostLogin', input); this.login = input.user; }
 }
-const BIND = { stationId: 'host-terminal', projectUri: 'file:///omo-room/hq/x', name: 'Baker', where: 'on Linux PC', host: { address: HOST.address, label: 'Linux PC', folder: '~/work/baker', area: 'Baker' } };
+const BIND = { stationId: 'host-terminal', projectUri: 'file:///omo-room/hq/x', name: 'Baker', where: 'on Linux PC', host: { kind: 'ssh', address: HOST.address, label: 'Linux PC', folder: '~/work/baker', area: 'Baker' } };
 
 test('console: every failure stops the desk with its reason; nothing is ever opened or typed on this computer', async () => {
     for (const kind of ['login', 'folder', 'connect']) {
@@ -98,6 +113,16 @@ test('console: my login name is saved and the desk connects; the label and the a
     // back to my own desk: nothing of the host stays behind
     await env.controller.bind({ stationId: 'terminal-1', projectUri: 'file:///p/a', name: 'Mine' }); await H.settle();
     assert.equal(env.controller.state.hostDesk, undefined); assert.equal(service.named('openWorkspace').length, 1);
+});
+
+test('console: the host restarted: the desk says its tab was interrupted and offers to start it, not "Reconnecting" for ever', async () => {
+    const service = new HostRuntime(), timers = new H.ManualTimers(), { RuntimeConsoleController } = H.loadController();
+    service.attach = async () => { throw new Error('tab is interrupted; revive it before attaching'); };
+    service.getWorkspace = async () => ({ ...service.ws, tabs: [H.tab('t1', { name: 'Shell', state: 'interrupted' })] });
+    const c = new RuntimeConsoleController({ service, schedule: timers.schedule, cancel: timers.cancel, onChange: () => {} });
+    await c.bind(BIND); await H.settle(); assert.equal(c.state.phase, 'reconnecting');
+    c.pollIntervalChanged(); await c.selectTab('t1'); await H.settle(); assert.equal(c.state.phase, 'interrupted'); assert.match(c.state.statusText, /was interrupted/);
+    c.dispose();
 });
 
 test('console: a desk moved while it connects never shows or types into the old place', async () => {
@@ -141,6 +166,7 @@ test('backend: no login, a refused login, no answer and a missing folder each st
         f.set('ok'); const none = await f.service.openHostDesk({ ...OPEN, retry: true }); assert.equal(none.failure.kind, 'folder'); assert.match(none.failure.message, /no folder ~\/work\/baker/);
         assert.ok(!fs.existsSync(path.join(f.home, 'work')), 'no folder is made for you');
         for (const host of [{ ...BIND.host, address: 'me@x' }, { ...BIND.host, folder: '/etc' }, { ...BIND.host, folder: '~/../x' }]) await assert.rejects(f.service.openHostDesk({ ...OPEN, host }), /not allowed/);
+        assert.match((await f.service.openHostDesk({ ...OPEN, host: { ...BIND.host, kind: 'cloud', address: 'team-7' } })).failure.message, /Update Omo/);
         assert.deepEqual(f.asked, [], 'the runtime of this computer was never used');
         assert.equal(f.store.list().length, 0, 'the room host is not added to my own machines');
         assert.equal(fs.statSync(path.join(f.s.data, 'room-host-logins.json')).mode & 0o777, 0o600);

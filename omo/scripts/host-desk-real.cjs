@@ -33,7 +33,7 @@ exec env -i HOME='${home}' USER=sam SHELL=/bin/bash TMUX_TMPDIR='${S}' PATH='${t
     const worldFile = path.join(S, 'world.json'); fs.writeFileSync(worldFile, JSON.stringify(checked.world));
     const BIN = path.join(ROOT, 'server/omo-room-server.cjs'), data = path.join(S, 'rooms'), cli = (...a) => execFileSync(process.execPath, [BIN, ...a, '--data', data], { encoding: 'utf8' });
     cli('create-room', '--id', 'hq-room', '--name', 'HQ', '--world', worldFile);
-    cli('host', '--room', 'hq-room', '--label', 'Linux PC', '--address', 'host-fixture', '--folder', 'Baker=~/work/baker');
+    cli('host', '--room', 'hq-room', '--label', 'Linux PC', '--address', 'host-fixture.example', '--folder', 'Baker=~/work/baker');
     const rooms = spawn(process.execPath, [BIN, '--data', data, '--port', '0'], { stdio: ['ignore', 'pipe', 'ignore'] });
     const base = await new Promise((ok, no) => { rooms.once('exit', () => no(new Error('room server exited'))); rooms.stdout.once('data', d => ok(JSON.parse(d).url)); });
     const link = /^Omo app link[^:]*: (\S+)/m.exec(cli('invite', '--room', 'hq-room', '--role', 'builder', '--public-url', base))[1];
@@ -87,6 +87,11 @@ exec env -i HOME='${home}' USER=sam SHELL=/bin/bash TMUX_TMPDIR='${S}' PATH='${t
         ok('attached view: the reason and Try again are shown', !!await p.$(`${T('focus-layer')} ${T('host-desk-retry')}`));
         fs.writeFileSync(mode, 'ok'); await p.click(`${T('focus-layer')} ${T('host-desk-retry')}`); await has('runtime-status', 'on Linux PC · home folder', 40000);
         ok('the host is back: Try again opens the desk there', true); await click('focus-exit').catch(() => undefined);
+        // the owner removes the host while desk one is live there, and desk one was used on this computer before
+        await click('station-one-controls'); await has('runtime-status', 'was interrupted', 40000); ok('the host restarted: the desk says so instead of reconnecting for ever', true);
+        await p.$eval('[data-testid^="runtime-revive-"]', e => e.click()); await click('runtime-confirm-yes'); await has('runtime-status', 'on Linux PC · ~/work/baker', 40000);
+        cli('host', '--room', 'hq-room', '--clear'); await p.waitForFunction(() => /^on my /.test(document.querySelector('[data-testid="desk-where"]')?.innerText || ''), { timeout: 30000 }); await pause(2500);
+        ok('the host is removed: the desk closes and does not reopen on my computer by itself', (await text('runtime-status')) === 'Click to use this desk.' && await p.$eval(T('in-world-terminal-output'), e => e.dataset.ready) === 'false', await text('runtime-status')); await shot('8-host-removed');
         // leaving the room gives my own desks back, unlabelled
         await click('remote-room-chip'); await p.waitForSelector(T('remote-room-leave')); await click('remote-room-leave');
         await p.waitForFunction(() => !document.querySelector('[data-testid="desk-where"]'), { timeout: 20000 }); ok('after leaving the room, my own desks are back', true);

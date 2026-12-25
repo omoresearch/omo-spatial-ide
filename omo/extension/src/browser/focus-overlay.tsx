@@ -244,7 +244,10 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
 
     // Another desk took the keys (station switch, mirror, task panel): leave this screen.
     React.useEffect(() => {
-        if (attached && station && (!exists || focus.activeStation() !== station)) focus.exit();
+        // Read the screen NOW, not the one of this render: during a desk switch this effect can run after the new desk
+        // was attached, and it then closed the desk the person had just opened.
+        const now = focus.state, on = now.phase === 'attaching' || now.phase === 'attached' ? now.screen?.id : undefined;
+        if (on && (!(focus.stationIds() as readonly string[]).includes(on) || focus.activeStation() !== on)) focus.exit();
     });
 
     // Full screen copies its own DOM selection with Ctrl+Shift+C.

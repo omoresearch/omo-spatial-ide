@@ -37,7 +37,7 @@ class DataDir {
     writeHost(id, host) {
         if (!host) { fs.rmSync(this.hostFile(id), { force: true }); return undefined; }
         const clean = parseRoomHost(host);
-        if (!clean) throw new Error('Host refused. Use a label, a plain address (no user or port), and folders like ~/work/baker.');
+        if (!clean) throw new Error('Host refused. Use a label, a full address like my-pc.example.net (no user, port or localhost), and folders like ~/work/baker.');
         U.atomicWriteJson(this.hostFile(id), { format: ROOM_HOST_FORMAT, version: 1, ...clean });
         return clean;
     }

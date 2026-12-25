@@ -1,6 +1,6 @@
 import { plainError, plainSentence } from '../common/plain-error'; // look7
 import type { AgentKind, DeskMachine, FindResult, HostStatus, MachineDesksInfo, MachineProbe, OmoRuntimeService, RuntimeFrame, RuntimePoll, SessionTab, SessionWorkspace, ViewModes, WorkspaceSummary } from '../common/runtime-protocol';
-import { hostDeskPlace, type HostDeskFailure, type HostDeskTarget } from '../common/host-desk';
+import { hostDeskPlace, sameHost, type HostDeskFailure, type HostDeskTarget } from '../common/host-desk';
 import type { AgentTaskTarget } from './agent-task-draft';
 import type { StationRecipe } from './station-recipe';
 export type { AgentTaskTarget } from './agent-task-draft';
@@ -471,7 +471,7 @@ export class RuntimeConsoleController {
     }
     private sameBinding(binding: StationBinding): boolean {
         return !!this.binding && this.binding.projectUri === binding.projectUri && this.binding.stationId === binding.stationId
-            && this.binding.host?.address === binding.host?.address; // the same area folder on another computer is another desk
+            && sameHost(this.binding.host, binding.host); // the same area folder on another computer is another desk
     }
 
     /**
@@ -619,6 +619,13 @@ export class RuntimeConsoleController {
             if (epoch !== this.epoch || gen !== this.viewGen) return;
             this.set({ phase: 'reconnecting', error: `Could not attach to ${tab.name}: ${message(error)}`, statusText: 'Reconnecting…' });
             this.loseEarly();
+            // The computer that runs this desk may have restarted: its tab is then interrupted, and only fresh metadata says so
+            // (and offers Start). Without it the desk said "Reconnecting…" for ever.
+            try {
+                const fresh = await this.service.getWorkspace(workspace.id);
+                if (epoch !== this.epoch || gen !== this.viewGen || this.disposed) return;
+                if (fresh?.id === workspace.id) this.set({ workspace: this.sameWorkspace({ ...fresh, ...(workspace.machine ? { machine: workspace.machine } : {}) }) });
+            } catch { if (epoch !== this.epoch || gen !== this.viewGen || this.disposed) return; }
             this.later(() => void this.attachActive(epoch), this.options.retryMs ?? RETRY_MS);
             return;
         }
@@ -740,7 +747,7 @@ export class RuntimeConsoleController {
         const kinds = recipe.tabs.map(tab => tab.kind === 'shell' ? 'Shell' : tab.kind === 'hermes' ? 'Hermes' : tab.kind === 'claude' ? 'Claude Code' : 'Codex').join(', ');
         this.set({ error: '', notice: '', pending: { type: 'recipe', recipe, setup, confirmLabel: setup ? 'Start station tabs' : 'Start recipe tabs',
             message: setup ? `Set up ${workspace.name} as this station is configured? It will use profile “${recipe.profile}” and start exactly these tabs: ${kinds}. ${this.current.hostDesk ? `They run on ${this.current.hostDesk.label}. ` : ''}Nothing launches until you confirm; Cancel keeps just the shell.`
-                : `Apply “${recipe.name}” to ${workspace.name}? It will save profile “${recipe.profile}” and start exactly these requested tabs: ${kinds}. Nothing launches until you confirm.` } });
+                : `Apply “${recipe.name}” to ${workspace.name}? It will save profile “${recipe.profile}” and start exactly these requested tabs: ${kinds}. ${this.current.hostDesk ? `They run on ${this.current.hostDesk.label}. ` : ''}Nothing launches until you confirm.` } });
     }
 
     /**
@@ -948,7 +955,7 @@ export class RuntimeConsoleController {
      * user toggle calls this; it never starts, wakes or types into an agent.
      */
     async setIdleSleep(authorized: boolean, afterSeconds = 900): Promise<void> {
-        if (this.disposed || !this.current.host) return;
+        if (this.disposed || !this.current.host || this.current.hostDesk) return; // it would change this computer, not the host
         try {
             const idleSleep = await this.service.setIdleSleep(authorized ? { authorized, afterSeconds: Math.max(60, Math.min(86400, Math.round(afterSeconds))) } : { authorized: false });
             this.set({ host: { ...this.current.host!, idleSleep }, error: '', notice: idleSleep.authorized ? `Idle Hermes tabs you are not watching will sleep after ${Math.round(idleSleep.afterSeconds / 60)} min and wake when you look.` : 'Idle sleep is off. Tabs keep running.' });
