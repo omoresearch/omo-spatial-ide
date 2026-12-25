@@ -1477,7 +1477,7 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
             void this.web.open(destination);
         } catch (error) { this.error = plainSentence(error); this.update(); }
     };
-    private pasteInput = (text: string): void => { if (this.activeMode === 'web') void this.web?.paste(text); else void this.console?.paste(text); };
+    private pasteInput = (text: string): void => { if (this.activeMode === 'web') void this.web?.paste(text); else void this.console?.pasteTyped(text); };
     /** omo webscroll lane: wheel over the web wall (within reach) scrolls the page at the pointer. No click needed. */
     private webScroll = (point: ScreenPoint, deltaY: number, deltaX: number): void => { void this.web?.scrollAt(point, deltaY, deltaX); };
     private worldScroll = (deltaY: number): void => { if (this.activeMode === 'web') void this.web?.scroll(deltaY); else void this.console?.wheel(-Math.sign(deltaY) * 3); };

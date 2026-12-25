@@ -701,3 +701,37 @@ test('K152: a side view never ignores the first click', () => {
     assert.match(theia, /handleResize\(\) \{[\s\S]{0,300}no-pointer-events/, 'Theia changed: check whether view-first-click.ts is still needed');
     assert.match(fs.readFileSync(path.join(__dirname, '../src/browser/omo-frontend-module.ts'), 'utf8'), /^\s+fixFirstClickInViews\(\);/m);
 });
+test('review 23: a line typed on the way to a desk arrives whole there, or not at all', () => {
+    const THREE = require('three'), { FirstPersonControls } = lib('browser/first-person-controls.js');
+    class Canvas extends EventTarget { constructor() { super(); this.dataset = {}; } focus() {} setPointerCapture() {} }
+    const old = global.window; global.window = new EventTarget();
+    const canvas = new Canvas(), sent = [], said = []; let hit = () => undefined;
+    const c = new FirstPersonControls(canvas, new THREE.PerspectiveCamera(), () => hit(), t => sent.push(t), t => said.push(t));
+    const fire = (type, props) => { const e = new Event(type, { cancelable: true }); for (const [k, v] of Object.entries({ target: canvas, ...props })) Object.defineProperty(e, k, { value: v }); global.window.dispatchEvent(e); };
+    const type = text => { for (const key of text) fire('keydown', { key: key === '\r' ? 'Enter' : key, code: '' }); }, last = () => sent.splice(0).join('');
+    const click = () => { canvas.dispatchEvent(Object.assign(new Event('pointerdown'), { button: 0, clientX: 5, clientY: 5, pointerId: 1 })); canvas.dispatchEvent(Object.assign(new Event('pointerup'), { button: 0, clientX: 5, clientY: 5, pointerId: 1 })); };
+    try {
+        c.setEnabled(true); const walk = desk => { c.typing = false; c.holdKeys(desk); };
+        walk('a'); type('ls -l\r'); c.focusTerminal(); c.sendHeldKeys('a'); assert.equal(last(), 'ls -l\r');
+        // MF1: a second click on the same desk near the end opens it at once, with the text and with a working keyboard
+        walk('a'); type('ec'); hit = () => { canvas.dataset.clickHit = 'a'; return 'terminal'; }; click(); type('ho hi\r'); assert.equal(last(), 'echo hi\r');
+        // another desk: nothing of it, also not its end
+        walk('a'); type('rm -r x'); hit = () => { canvas.dataset.clickHit = 'b'; return 'terminal'; }; said.length = 0; click(); type('yz\r'); assert.equal(last(), ''); assert.match(said.join('\n'), /was not sent/); type('ls\r'); assert.equal(last(), 'ls\r');
+        // the floor: the walk is over, keys walk again
+        walk('a'); hit = () => undefined; click(); type('s'); assert.equal(c.waiting, undefined);
+        // a click that hits nothing while the walk still runs keeps the text
+        c.walkGoesOn = () => true; walk('a'); type('l'); click(); type('s\r'); c.focusTerminal(); c.sendHeldKeys('a'); assert.equal(last(), 'ls\r'); c.walkGoesOn = undefined;
+        // S1: Ctrl+C and Ctrl+U start the line again; a paste keeps its place; an unknown edit drops the line
+        for (const key of ['c', 'u']) { walk('a'); type('touch bad'); fire('keydown', { key, ctrlKey: true, code: '' }); type('touch good\r'); c.focusTerminal(); c.sendHeldKeys('a'); assert.equal(last(), 'touch good\r'); }
+        walk('a'); type('touch part '); fire('paste', { clipboardData: { getData: () => 'name' } }); type('\r'); c.focusTerminal(); c.sendHeldKeys('a'); assert.equal(last(), 'touch part name\r');
+        for (const lose of [() => fire('keydown', { key: 'w', ctrlKey: true, code: '' }), () => fire('paste', { clipboardData: { getData: () => 'a\nb' } })]) { walk('a'); type('rm -r '); lose(); type('x'); c.focusTerminal(); c.sendHeldKeys('a'); type('y\r'); assert.equal(last(), ''); }
+    } finally { c.dispose(); if (old === undefined) delete global.window; else global.window = old; }
+});
+test('review 23: text typed before a desk is connected never runs in another place, late, cut or twice', async () => {
+    const h = require('./frontend-runtime-helpers.cjs'), one = { stationId: 'terminal', projectUri: 'file:///one', name: 'One' }, sent = r => (r.service.inputs ?? r.service.calls?.filter(x => x[0] === 'input') ?? []);
+    const rig = () => { const service = new h.FakeRuntime(), got = [], gate = h.deferred(); const attach = service.attach.bind(service); service.input = async x => { got.push(x.data); }; service.attach = async x => { await gate.promise; return attach(x); }; return { ...h.make({ service }), got, gate }; };
+    { const r = rig(), p = r.controller.bind(one); await h.settle(); await r.controller.sendInput('echo '); await r.controller.pasteTyped('hi'); await r.controller.sendInput('\r'); r.gate.resolve(); await p; await h.settle(); assert.equal(r.got.join(''), 'echo hi\r'); r.controller.dispose(); }
+    { const r = rig(), p = r.controller.bind(one); await h.settle(); await r.controller.sendInput('git clean -fd\r'); const q = r.controller.bind({ ...one, projectUri: 'file:///two' }); r.gate.resolve(); await Promise.all([p, q]); await h.settle(); assert.deepEqual(r.got, []); r.controller.dispose(); }
+    { const r = rig(), p = r.controller.bind(one); await h.settle(); await r.controller.sendInput('restart\r'); r.controller.current.workspace.machine = { label: 'server-1', fallback: true }; r.gate.resolve(); await p; await h.settle(); assert.deepEqual(r.got, []); assert.match(r.controller.state.notice, /server-1 is not reachable.*was not sent/); r.controller.dispose(); }
+    { const r = rig(), p = r.controller.bind(one); await h.settle(); await r.controller.sendInput('rm -rf ./bu'); r.gate.reject(new Error('down')); await p; await h.settle(); await r.controller.sendInput('ild'); r.service.attach = async () => ({ viewId: 'v9' }); await r.controller.attachActive(r.controller.epoch); await r.controller.sendInput(' & all\r'); assert.deepEqual(r.got, []); await r.controller.sendInput('ls\r'); assert.deepEqual(r.got, ['ls\r']); r.controller.dispose(); }
+});

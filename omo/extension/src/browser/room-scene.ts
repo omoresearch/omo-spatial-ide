@@ -1741,8 +1741,8 @@ export class RoomScene {
         return false;
     }
     private canvasCentre(): { x: number; y: number } { const r = this.renderer.domElement.getBoundingClientRect(); return { x: r.left + r.width/2, y: r.top + r.height/2 }; }
+    private walkingTicket = -1;
     private interactAt(x: number, y: number, modifiers?: { ctrlKey: boolean; metaKey: boolean }): 'terminal' | 'code' | undefined {
-        this.clickWalkTicket++; // review r3: any new click cancels a pending walk-then-open
         const rect=this.renderer.domElement.getBoundingClientRect();
         const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((x-rect.left)/rect.width*2-1,-(y-rect.top)/rect.height*2+1),this.camera);
         for(const hit of ray.intersectObjects(this.roots,true)){
@@ -1750,6 +1750,9 @@ export class RoomScene {
             const id=node?.userData.workstation as string|undefined;
             if(!id)continue;
             const screen = this.screens.get(id); if (!screen) continue;
+            // review r3: a new click cancels a pending walk-then-open. look7: only a click on something. The view moves while you
+            // walk, so an impatient second click often misses the desk; it stopped the walk and the text went nowhere.
+            this.clickWalkTicket++;
             const kind = this.entities.get(id)?.entity.kind, action = this.selectId(id);
             const center = screen.getWorldPosition(new THREE.Vector3());
             this.renderer.domElement.dataset.clickHit = id; // r3: inspection data (which screen a click reached)
@@ -1769,9 +1772,10 @@ export class RoomScene {
                     const k = flat > maxFlat ? maxFlat / flat : 1, to = { ...p0, x: center.x + (p0.x - center.x) * k, z: center.z + (p0.z - center.z) * k };
                     if (walker.canWalkTo(to) && walker.walkTo(to, 1100)) {
                         this.renderer.domElement.dataset.clickWalk = id; this.options.onMessage(`Walking to ${this.deskTitle(id)}…`);
-                        const ticket = ++this.clickWalkTicket; walker.holdKeys();
-                        setTimeout(() => { if (this.disposed || ticket !== this.clickWalkTicket || walker.focus.phase !== 'walk' || Math.hypot(walker.pose.x - to.x, walker.pose.z - to.z) > 0.05) { if (ticket === this.clickWalkTicket) walker.dropHeldKeys(); return; }
-                            this.options.onSelect(action); if (!walker.attachRequest?.()) walker.focusTerminal(); walker.sendHeldKeys(); }, 1150);
+                        const ticket = ++this.clickWalkTicket; walker.holdKeys(id); this.walkingTicket = ticket; walker.walkGoesOn = () => this.walkingTicket === this.clickWalkTicket;
+                        setTimeout(() => { if (this.walkingTicket === ticket) this.walkingTicket = -1;
+                            if (this.disposed || ticket !== this.clickWalkTicket || walker.focus.phase !== 'walk' || Math.hypot(walker.pose.x - to.x, walker.pose.z - to.z) > 0.05) { if (ticket === this.clickWalkTicket) walker.dropHeldKeys(); return; }
+                            this.options.onSelect(action); if (!walker.attachRequest?.()) walker.focusTerminal(); walker.sendHeldKeys(id); }, 1150);
                         return; // not 'terminal': the pointer-up must not attach before the walk ends
                     }
                     // blocked walk: attach from here (the camera flies to the screen). The classic dock (clickAttach off) says why.

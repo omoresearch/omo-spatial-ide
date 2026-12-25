@@ -503,6 +503,7 @@ export class RuntimeConsoleController {
     }
 
     private async open(binding: StationBinding, preferredTab: string | undefined): Promise<void> {
+        this.early = undefined; // typed for another opening
         const epoch = ++this.epoch;
         this.releaseView();
         this.binding = binding;
@@ -512,6 +513,7 @@ export class RuntimeConsoleController {
         try { host = await this.service.status(); } catch (error) {
             if (epoch !== this.epoch) return;
             this.set({ phase: 'error', error: `The desk could not open: ${message(error)}`, statusText: 'Not connected. Click the monitor to try again.' });
+            this.loseEarly();
             return;
         }
         if (epoch !== this.epoch) return;
@@ -528,6 +530,7 @@ export class RuntimeConsoleController {
         try { workspace = await this.service.openWorkspace({ stationId: binding.stationId, projectUri: binding.projectUri, name: binding.name, ...(createProfile ? { profile: createProfile } : {}) }); } catch (error) {
             if (epoch !== this.epoch) return;
             this.set({ phase: 'error', error: `The desk could not open: ${message(error)}`, statusText: 'Not connected. Click the monitor to try again.' });
+            this.loseEarly();
             return;
         }
         if (epoch !== this.epoch) return;
@@ -555,8 +558,8 @@ export class RuntimeConsoleController {
         const gen = this.viewGen;
         const workspace = this.current.workspace; const tab = this.activeTab();
         this.set({ lines: [], cells: undefined, cols: undefined, rows: undefined, foreground: undefined, background: undefined, truecolor: undefined, cursor: undefined, sequence: 0, history: undefined, scrollOffset: undefined, bell: undefined, bracketedPaste: undefined, find: undefined });
-        if (!workspace || !tab) { this.set({ phase: 'idle', statusText: 'This workspace has no tabs. Start a shell from the console strip.' }); return; }
-        if (tab.state === 'interrupted' || tab.state === 'exited') { this.set({ phase: 'interrupted', statusText: describeTab(tab) }); return; }
+        if (!workspace || !tab) { this.set({ phase: 'idle', statusText: 'This workspace has no tabs. Start a shell from the console strip.' }); this.loseEarly(); return; }
+        if (tab.state === 'interrupted' || tab.state === 'exited') { this.set({ phase: 'interrupted', statusText: describeTab(tab) }); this.loseEarly(); return; }
         this.set({ phase: 'attaching', statusText: `Connecting the monitor to ${tab.name}…` });
         let viewId: string;
         const size = { ...this.size };
@@ -564,6 +567,7 @@ export class RuntimeConsoleController {
             ({ viewId } = await attach({ workspaceId: workspace.id, tabId: tab.id, cols: size.cols, rows: size.rows, stationId: this.binding?.stationId })); } catch (error) {
             if (epoch !== this.epoch || gen !== this.viewGen) return;
             this.set({ phase: 'reconnecting', error: `Could not attach to ${tab.name}: ${message(error)}`, statusText: 'Reconnecting…' });
+            this.loseEarly();
             this.later(() => void this.attachActive(epoch), this.options.retryMs ?? RETRY_MS);
             return;
         }
@@ -688,16 +692,53 @@ export class RuntimeConsoleController {
                 : `Apply “${recipe.name}” to ${workspace.name}? It will save profile “${recipe.profile}” and start exactly these requested tabs: ${kinds}. Nothing launches until you confirm.` } });
     }
 
-    /** Typed before the desk was connected: sent once, to the same desk, within 10 s. */
-    private early?: { at?: string; since: number; text: string };
-    private sendEarly(): void { const e = this.early; this.early = undefined; if (e?.text && e.at === this.binding?.stationId && Date.now() - e.since <= 10_000) void this.sendInput(e.text); }
+    /**
+     * Typed before the desk was connected. Review 23: sent whole and once, only for the very opening it was typed in
+     * (`epoch`: same desk, project and try), never to a tab or a computer the person did not choose. Else nothing is sent.
+     */
+    private early?: { epoch: number; since: number; text: string };
+    private skipSince = 0;
+    private get opening(): boolean { return !this.viewId && ['checking', 'opening', 'attaching'].includes(this.current.phase); }
+    private hold(data: string): void {
+        const now = Date.now();
+        if (this.early?.epoch !== this.epoch) this.early = { epoch: this.epoch, since: now, text: '' };
+        if (this.early.text.length + data.length > 4096) { this.loseEarly(); return; }
+        this.early.text += data;
+    }
+    private loseEarly(why = ''): void {
+        const text = this.early?.text; this.early = undefined; if (!text) return;
+        this.skipSince = text.endsWith('\r') ? 0 : Date.now();
+        this.set({ notice: `${why}What you typed before the desk was ready was not sent. Please type it again.` });
+    }
+    private sendEarly(): void {
+        const e = this.early; if (!e) return;
+        const machine = this.current.workspace?.machine;
+        if (machine?.fallback) { this.loseEarly(`${machine.label} is not reachable, so this desk runs on this computer. `); return; }
+        if (e.epoch !== this.epoch || Date.now() - e.since > 10_000) { this.loseEarly(); return; }
+        this.early = undefined; void this.sendInput(e.text);
+    }
+    /** The rest of a line whose start was not sent: dropped up to Enter, a control key or a pause of a second. */
+    private skipped(data: string): boolean {
+        if (!this.skipSince) return false;
+        if (Date.now() - this.skipSince > 1000 || /^[\x00-\x07\x0b\x0c\x0e-\x1f]/.test(data)) { this.skipSince = 0; return false; }
+        this.skipSince = data.includes('\r') ? 0 : Date.now(); return true;
+    }
+    /** A paste by the person at the monitor: it waits with the typed text while the desk opens. */
+    async pasteTyped(text: string): Promise<boolean> {
+        if (this.disposed || !text) return false;
+        if (this.opening && !this.skipSince) {
+            if (!/[\u0000-\u001f\u007f]/.test(text)) { this.hold(text); return true; }
+            this.hold(' '); this.loseEarly(); return false;
+        }
+        if (this.skipped(text)) return false;
+        return this.paste(text);
+    }
     async sendInput(data: string): Promise<void> {
         if (this.disposed || !data) return;
+        if (this.skipped(data)) return;
+        if (this.opening) { this.hold(data); return; } // look7 K153
         const viewId = this.viewId;
-        if (!viewId && ['checking', 'opening', 'attaching'].includes(this.current.phase)) { // look7 K153: the desk is still opening
-            const at = this.binding?.stationId, now = Date.now(); if (!this.early || this.early.at !== at || now - this.early.since > 10_000) this.early = { at, since: now, text: '' };
-            if (this.early.text.length + data.length <= 4096) { this.early.text += data; return; }
-        }
+        if (!viewId && this.current.phase === 'reconnecting') this.skipSince = data.includes('\r') ? 0 : Date.now(); // the rest of this line must not run alone
         if (!viewId) { this.set({ error: 'The monitor is not connected to a terminal yet, so nothing was typed.' }); return; }
         try { await this.service.input({ viewId, data }); } catch (error) {
             if (viewId === this.viewId) this.set({ error: `Typing was not delivered: ${message(error)}` });
@@ -708,6 +749,7 @@ export class RuntimeConsoleController {
         if (this.disposed || !this.current.workspace?.tabs.some(t => t.id === tabId)) return;
         if (tabId === this.current.activeTabId && this.viewId) return;
         this.set({ activeTabId: tabId, notice: '', error: '' });
+        this.loseEarly(); // typed for the other tab
         this.store();
         await this.attachActive(this.epoch);
     }
@@ -1146,7 +1188,7 @@ export class RuntimeConsoleController {
     /** Project closed: detach the monitor view and forget the binding. The tabs keep running. */
     release(): void {
         if (this.disposed) return;
-        this.epoch++; this.releaseView(); this.binding = undefined;
+        this.early = undefined; this.epoch++; this.releaseView(); this.binding = undefined;
         this.current = { ...RuntimeConsoleController.initial(), stationLocked: this.current.stationLocked, host: this.current.host };
         this.set({});
     }
