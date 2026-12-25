@@ -1439,7 +1439,7 @@ export class RoomScene {
             }
             this.walkerFloor = on;
         }
-        const p = pose ?? (this.navigation === 'walk' && this.walker ? this.walker.pose : { x: this.camera.position.x, z: this.camera.position.z });
+        const p = pose ?? (this.walker ? this.walker.pose : { x: this.camera.position.x, z: this.camera.position.z }); // look7 K123: the overview is of the room you are in
         const here = floors.length ? floorAt(world, p) : undefined, id = here?.id ?? HQ_ID;
         this.rail?.render(railEntries(world), id);
         if (!floors.length) {
@@ -1489,6 +1489,7 @@ export class RoomScene {
         if (this.walker) this.smoother.snap(this.walker.pose);
         if (this.renderer) { this.renderer.domElement.dataset.navigation = mode; }
         this.labels.forEach(label => { label.classList.toggle('is-walk', mode === 'walk'); this.labelSize.delete(label); this.labelPos.delete(label); this.showLabelText(label); }); // t3:polish2: re-measure; w3:look chips
+        if (this.world && floorRooms(this.world).length) this.floorChanged(); // look7 K123
         this.positionCamera(); this.invalidate();
     }
     setTerminalLines(lines: string[]): void { this.setTerminalFrame({ ...this.terminalFrames.terminal, lines, cells: undefined, foreground: undefined, background: undefined, cursor: undefined }); }
@@ -1802,13 +1803,14 @@ export class RoomScene {
         // world-ui r4/5 — a baked kit floor: a lower camera (elevation x KIT_OVERVIEW_TILT) that fits the floor plate to the view.
         const kit = this.world ? activeKit(this.world) : undefined, kitOn = !!kit && !!this.loadedShell(kit);
         if (kitOn) {
-            const el = Math.max(0.15, e * KIT_OVERVIEW_TILT), frame = kitOverviewFrame(kit!.shell, 1.6, { azimuth: a, elevation: el, aspect: this.camera.aspect, fov: this.camera.fov });
-            const k = frame.distance * d / 24, t = frame.target;
+            const on = this.world && this.walker ? floorAt(this.world, this.walker.pose) : undefined, plate = on ? { width: on.width, depth: on.depth } : kit!.shell, ox = on?.transform.x ?? 0, oz = on?.transform.z ?? 0; // look7 K123: it always framed HQ
+            const el = Math.max(0.15, e * KIT_OVERVIEW_TILT), frame = kitOverviewFrame(plate, 1.6, { azimuth: a, elevation: el, aspect: this.camera.aspect, fov: this.camera.fov });
+            const k = frame.distance * d / 24, t = { x: frame.target.x + ox, y: frame.target.y, z: frame.target.z + oz };
             this.camera.position.set(t.x+Math.sin(a)*Math.cos(el)*k,t.y+Math.sin(el)*k,t.z+Math.cos(a)*Math.cos(el)*k);
             this.camera.lookAt(t.x,t.y,t.z); this.applyFocus(t);
             // The city backdrop fades above the floor plate: the highest view ray to a floor corner is its horizon.
-            const c = this.camera.position, hw = kit!.shell.width/2, hd = kit!.shell.depth/2; let horizon = -1;
-            for (const x of [-hw, hw]) for (const z of [-hd, hd]) { const dx = x-c.x, dy = -c.y, dz = z-c.z; horizon = Math.max(horizon, dy/Math.hypot(dx,dy,dz)); }
+            const c = this.camera.position, hw = plate.width/2, hd = plate.depth/2; let horizon = -1;
+            for (const x of [-hw, hw]) for (const z of [-hd, hd]) { const dx = x+ox-c.x, dy = -c.y, dz = z+oz-c.z; horizon = Math.max(horizon, dy/Math.hypot(dx,dy,dz)); }
             this.loadedShell(kit!)?.root.userData.setHorizon?.(horizon);
             return;
         }

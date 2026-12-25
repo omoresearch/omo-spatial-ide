@@ -613,3 +613,9 @@ select.omo-machine-field { min-width: 220px; }
 .omo-machines-auto { display: flex; align-items: center; gap: 6px; padding-left: 16px; font-size: var(--omo-fs-2xs); color: var(--omo-text-2, #b9c6c3); }
 .omo-station-where { opacity: 0.7; font-weight: 400; }
 .omo-machines-panel { max-height: 360px; overflow-y: auto; }
+
+/* look7 K115: at common window heights the Name field of Save As was below the visible part of the dialog. */
+.lm-Widget.dialogOverlay .dialogContent:has(.theia-FileNamePanel) { overflow: hidden; }
+.dialogContent .theia-FileNamePanel { flex: 0 0 31px; }
+.dialogContent:has(.theia-FileNamePanel) .theia-SaveFileDialog,
+.dialogContent:has(.theia-FileNamePanel) .theia-FileDialog { height: auto; min-height: 90px; flex: 1 1 500px; }

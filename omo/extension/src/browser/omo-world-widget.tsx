@@ -1057,6 +1057,7 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
         this.update();
     };
     private worldLookPicker(): React.ReactNode {
+        const world = this.currentWorldStore()?.world, hall = !world || !!activeKit(world)?.hall; // look7 K119: the choices looked active here and changed nothing
         const now = this.worldScene?.getWorldLook() ?? { wanted: readWorldLook(), shown: readWorldLook(), light: false, failed: false };
         return <div className="omo-sheet-look" data-testid="sheet-world-look" data-wanted={now.wanted} data-shown={now.shown}>
             <span className="omo-sheet-look-title" id="omo-world-look-label">World look</span>
@@ -1065,6 +1066,8 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
                     onClick={() => this.chooseWorldLook(l.id)}>{l.label}</button>)}
             </div>
             <p className="omo-sheet-note">{now.failed ? 'That look is not installed in this build, so the hall shows Bright.' : now.light ? 'This Mac uses the light quality level, so the hall shows Bright (the lightest look). Your pick is saved.' : 'Bright hall only. Switches instantly. Saved on this device.'}</p>
+            {!hall && <><p className="omo-sheet-note" data-testid="world-look-elsewhere"><strong>This room does not change.</strong> It has its own style. World look is for the Bright hall world.</p>
+                <button type="button" className="omo-sheet-row-button" data-testid="world-look-open-hall" disabled={!this.canEditWorld()} onClick={() => { this.sheet = undefined; this.openStarterWorld('office-hall'); }}>See the Bright hall (Apply keeps it, Undo brings this room back)</button></>}
         </div>;
     }
     // --- end world-ui ---

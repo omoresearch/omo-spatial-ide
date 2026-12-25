@@ -60,6 +60,7 @@ const LAYOUT_SHAPES = /\b(u[- ]?shape|horseshoe|row|line|grid)\b/i;
 /** "arrange it based on the code base", "do it urself", "one area per service", with casual spelling. */
 export function isSmartArrangeRequest(prompt: string): boolean {
     const s = ` ${String(prompt ?? '').toLowerCase().replace(/[’']/g, '').replace(/\s+/g, ' ')} `;
+    if (/^ (?:(?:pls|please|can you|could you) )*(?:swap|switch|exchange) .+ (?:and|with) /.test(s)) return false; // look7 K117: “swap the plan desk and the code desk” is two moves, not a new layout
     if (!ARRANGE_VERB.test(s)) return false;
     if (LAYOUT_SHAPES.test(s) && !PROJECT_REF.test(s)) return false; // "arrange the desks in a U-shape" stays a rules command
     return PROJECT_REF.test(s) || SELF_DECIDE.test(s);
@@ -71,7 +72,7 @@ export function isUndoRequest(prompt: string): boolean {
 export function redoRequest(prompt: string): 'redo' | 'put-back' | undefined {
     const s = String(prompt ?? '').trim().replace(/^(?:(?:pls|please|ok|okay|no|now|wait)[, ]+)+/i, '').replace(/(?:[, ]+(?:pls|please|again))*\s*[.!]*$/i, '');
     if (/^(?:re-?do|undo (?:the|that|my|last) undo)(?: (?:that|it|this|the last (?:one|change)))?$/i.test(s)) return 'redo';
-    return /^(?:put|bring) (?:it|that|them|this|everything) back$/i.test(s) ? 'put-back' : undefined;
+    return /^put (?:it|that|them|this) back$/i.test(s) ? 'put-back' : undefined;
 }
 /** "move the tests closer", "bring the api a bit nearer to web". */
 export function closerRequest(prompt: string): { what: string; to?: string } | undefined {

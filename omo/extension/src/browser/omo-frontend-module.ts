@@ -34,6 +34,8 @@ import { KeybindingContribution } from '@theia/core/lib/browser/keybinding';
 import '../../src/browser/claude-panel.css';
 import '../../src/browser/glass-ui.css'; // glass (Kaviru option 3): last, so it wins over the overlay styles
 import { FileDialogService } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-service'; // r6 desktop
+import { SaveFileDialog, SaveFileDialogFactory, SaveFileDialogProps } from '@theia/filesystem/lib/browser/file-dialog/file-dialog'; // look7
+import { createSaveFileDialogContainer } from '@theia/filesystem/lib/browser/file-dialog/file-dialog-container'; // look7
 import { WorkspaceService } from '@theia/workspace/lib/browser/workspace-service';
 import { NativeFileDialogService, OmoDesktopContribution, OmoWorkspaceService, desktopBridge } from './desktop-shell'; // r6 desktop
 import { OmoVscodeFeelContribution } from './vscode-feel'; // r6 M3
@@ -81,5 +83,16 @@ export default new ContainerModule((bind, _unbind, _isBound, rebind) => {
     bind(OmoVscodeFeelContribution).toSelf().inSingletonScope(); // r6 M3: VS Code keys at the desk
     for (const id of [CommandContribution, KeybindingContribution]) bind(id).toService(OmoVscodeFeelContribution);
     if (desktopBridge()) { bind(NativeFileDialogService).toSelf().inSingletonScope(); rebind(FileDialogService).toService(NativeFileDialogService); }
+    // look7 K115: Save As starts in the Name field with the name selected; the folder tree had the keys, so a typed name was lost
+    rebind(SaveFileDialogFactory).toFactory(ctx => (props: SaveFileDialogProps) => {
+        const dialog = createSaveFileDialogContainer(ctx.container, props).get(SaveFileDialog);
+        const open = dialog as unknown as { onActivateRequest(msg: unknown): void }, base = open.onActivateRequest.bind(dialog);
+        open.onActivateRequest = msg => {
+            const field = dialog.node.querySelector<HTMLInputElement>('.theia-FileNamePanel input');
+            if (!field) { base(msg); return; }
+            field.focus(); const dot = field.value.lastIndexOf('.'); field.setSelectionRange(0, dot > 0 ? dot : field.value.length);
+        };
+        return dialog;
+    });
     rebind(WorkspaceService).to(OmoWorkspaceService).inSingletonScope(); // host-lock: no false "unsaved changes" veto on Quit
 });

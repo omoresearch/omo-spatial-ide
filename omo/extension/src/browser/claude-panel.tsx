@@ -17,6 +17,7 @@ import type { TerminalWidget } from '@theia/terminal/lib/browser/base/terminal-w
 import type { ClaudeCommand } from '../common/home-protocol';
 import { OmoHomeService } from '../common/home-protocol';
 import { claudePanelWidth } from './home-logic';
+import { FrontendApplicationStateService } from '@theia/core/lib/browser/frontend-application-state';
 import { looksLikeApproval } from './notifications-hub'; // look7
 
 // r4 (personas n1 + s1, ~5 min lost): after quitting and reopening the app the Claude panel came back as a blank launcher and
@@ -111,8 +112,19 @@ export class OmoClaudeLauncher extends ReactWidget {
     }
 }
 
+/** look7 K120: true when a restored terminal is on its live process; false when that failed or gave no answer in time. */
+export function reattached(t: Pick<TerminalWidget, 'terminalId' | 'onDidOpen' | 'onDidOpenFailure' | 'onDidDispose'>, wait = 8000): Promise<boolean> {
+    if (typeof t.terminalId === 'number' && t.terminalId >= 0) return Promise.resolve(true);
+    return new Promise(resolve => {
+        const subs: Array<{ dispose(): void }> = [];
+        const done = (ok: boolean): void => { clearTimeout(timer); subs.forEach(s => s.dispose()); resolve(ok); };
+        const timer = setTimeout(() => done(typeof t.terminalId === 'number' && t.terminalId >= 0), wait);
+        subs.push(t.onDidOpen(() => done(true)), t.onDidOpenFailure(() => done(false)), t.onDidDispose(() => done(false)));
+    });
+}
 @injectable()
 export class OmoClaudePanel {
+    @inject(FrontendApplicationStateService) protected readonly appState!: FrontendApplicationStateService;
     @inject(ApplicationShell) protected readonly shell!: ApplicationShell;
     @inject(WorkspaceService) protected readonly workspace!: WorkspaceService;
     @inject(TerminalService) protected readonly terminals!: TerminalService;
@@ -125,7 +137,7 @@ export class OmoClaudePanel {
 
     /** Show Claude in the right panel: the running session if there is one, else the launcher. Starts nothing. */
     async reveal(activate = false): Promise<void> {
-        this.adoptRestored();
+        await this.adoptRestored();
         const target = this.session && !this.session.isDisposed ? this.session : this.launcher;
         if (!target.isAttached) this.shell.addWidget(target, { area: 'right', rank: 100 });
         if (!this.shell.isExpanded('right')) this.shell.expandPanel('right');
@@ -134,16 +146,20 @@ export class OmoClaudePanel {
 
     /** The person asked (Enter / Ask / palette): start Claude Code at the project with the question as its first prompt. */
     /** r4 review: after a page reload Theia restores the Claude terminal by itself; use it (it re-attached to the live Claude). */
-    private adoptRestored(): void {
+    private adoptRestored(): Promise<void> { return this.adopting ??= this.adoptOnce().finally(() => { this.adopting = undefined; }); }
+    private adopting?: Promise<void>;
+    private async adoptOnce(): Promise<void> {
+        if (this.session && !this.session.isDisposed) return;
+        // look7 K120: standing up asked before the layout was back, so the live Claude (and its waiting approval) was dropped
+        await this.appState.reachedState('initialized_layout').catch(() => undefined);
         if (this.session && !this.session.isDisposed) return;
         const restored = this.terminals.getById(CLAUDE_TERMINAL_ID);
         if (!restored || restored.isDisposed) return;
-        // After a backend restart the old process is gone: the re-attach fails (terminalId -1), so drop the widget and the
-        // launcher offers "Continue it". A failure that already happened before we looked counts the same.
-        const failed = (): void => { if (!restored.isDisposed) restored.dispose(); };
-        if (typeof restored.terminalId === 'number' && restored.terminalId < 0) { failed(); return; }
+        // After a backend restart the old process is gone: the re-attach fails, so drop the widget and the launcher offers
+        // "Continue it". The id is also -1 WHILE it re-attaches, so wait for the answer first.
+        if (!await reattached(restored)) { if (!restored.isDisposed) restored.dispose(); return; }
+        if (restored.isDisposed || this.session && !this.session.isDisposed) return;
         this.adopt(restored);
-        restored.onDidOpenFailure(failed);
         if (this.launcher.isAttached) this.launcher.close();
     }
     private adopt(widget: TerminalWidget): void {
@@ -158,7 +174,7 @@ export class OmoClaudePanel {
     }
 
     async start(question: string, resume = false): Promise<void> {
-        this.adoptRestored();
+        await this.adoptRestored();
         if (this.session && !this.session.isDisposed) {
             await this.shell.activateWidget(this.session.id);
             if (question) this.session.sendText(question); // typed, not sent: the person presses Enter in Claude

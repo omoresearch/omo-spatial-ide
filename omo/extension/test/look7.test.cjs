@@ -445,8 +445,8 @@ test('K111: undo puts a removed desk back in its old place, so desk numbers stay
 test('K112: “put that back” after an undo is a redo, “redo” works, otherwise it is an undo', () => {
     const { redoRequest } = lib('common/project-arrange.js');
     for (const q of ['redo', 'redo that', 'pls redo', 'undo the undo']) assert.equal(redoRequest(q), 'redo', q);
-    for (const q of ['put that back', 'ok put it back', 'bring it back']) assert.equal(redoRequest(q), 'put-back', q);
-    for (const q of ['undo', 'put it back how it was', 'bring back the desk', 'put the desk back', 'go back']) assert.equal(redoRequest(q), undefined, q);
+    for (const q of ['put that back', 'ok put it back']) assert.equal(redoRequest(q), 'put-back', q);
+    for (const q of ['undo', 'put it back how it was', 'bring back the desk', 'put the desk back', 'go back', 'put everything back', 'bring it back']) assert.equal(redoRequest(q), undefined, q);
 });
 test('K113: a desk that is only the place is not added', () => {
     const run = q => lib('common/casual-admin.js').planRequest(kitWorld(), q), adds = q => run(q).ops.filter(o => o.op === 'add');
@@ -454,4 +454,37 @@ test('K113: a desk that is only the place is not added', () => {
     assert.match(run('put a cat on desk 2').explanation, /do not have .*cat/);
     for (const q of ['add a desk next to desk one', 'add 2 more desks', 'add a codex desk near the window', 'make a desk called Captain', 'give me another desk by desk two']) assert.ok(adds(q).some(o => o.entity.kind === 'station'), q);
     assert.ok(adds('add a lamp next to desk two').every(o => o.entity.kind === 'decor')); assert.ok(adds('put a tv on the wall').some(o => o.entity.kind === 'monitor-wall'));
+});
+test('review 15: normal ways to ask for a desk still add one', () => {
+    const kinds = q => lib('common/casual-admin.js').planRequest(kitWorld(), q).ops.filter(o => o.op === 'add').map(o => o.entity.kind);
+    for (const open of ['i want to add', 'i need to add', 'we need to add', "i'd like to add", 'id like to add', 'i want to have', 'i want to put', 'i need to set up', 'add', 'give me', 'i want', 'can you add']) { assert.ok(kinds(`${open} a desk`).includes('station'), open); assert.ok(kinds(`${open} a desk next to desk one`).includes('station'), `${open} next to`); }
+    for (const q of ['add another next to desk one', 'add one more next to desk two', 'add 2 more by desk one', 'add claude to a new desk', 'set up codex at a new desk', 'give me codex on a desk', 'make the codex desk', 'make the reception desk']) assert.ok(kinds(q).includes('station'), q);
+    for (const q of ['create a place to work with a desk', 'i want to work at a new desk', 'add a workplace next to desk one']) assert.ok(kinds(q).includes('station'), q);
+    for (const q of ['make the desks in a row', 'make my desks tidy']) assert.ok(lib('common/casual-admin.js').planRequest(kitWorld(), q).ops.every(o => o.op === 'move'), q);
+    for (const q of ['give desk 2 a cat', 'add a cat for desk 2', 'make desks closer together', 'i want the desks closer together', 'make desk one closer to desk two', 'give the desks more space', 'put a cat on desk 2']) assert.ok(!kinds(q).includes('station'), q);
+});
+test('K116-K118: darker, swap and “look like space” do not add things', () => {
+    const w = kitWorld(), run = q => lib('common/casual-admin.js').planRequest(w, q);
+    for (const q of ['make the room darker', 'make it brighter', 'make this place a bit darker', 'make it look like space', 'make it look like a jungle', 'i want it to look like a castle']) assert.deepEqual(run(q).ops, [], q);
+    assert.match(run('make it look like space').explanation, /Space station/);
+    const at = id => w.entities.find(e => e.id === id).transform;
+    for (const q of ['swap the plan desk and the code desk', 'swap desk 1 and desk 2', 'swap desk one with desk two']) { const ops = run(q).ops; assert.deepEqual(ops.map(o => [o.op, o.id, o.transform.x]), [['move', 'terminal', at('terminal-2').x], ['move', 'terminal-2', at('terminal').x]], q); }
+    assert.ok(run('add a room').ops.some(o => o.op === 'add'));
+});
+test('K121: many desks never cost the finished room its look', () => {
+    const { activeKit } = lib('common/world-style-kits.js'), w = kitWorld();
+    for (const q of ['add 6 desks', 'add 8 desks', 'add 100 desks', 'add 8 sofas']) { const p = lib('common/casual-admin.js').planRequest(w, q), n = applyWorldOps(w, p.ops); assert.ok(n.ok, q); assert.ok(p.ops.length, q); assert.ok(activeKit(n.world), q); assert.ok(!p.ops.some(o => o.op === 'shell'), q); }
+    let full = w, said = ''; // keep asking until the room is full
+    for (let i = 0; i < 6 && !said; i++) { const p = lib('common/casual-admin.js').planRequest(full, 'add 8 desks'); assert.ok(!p.ops.some(o => o.op === 'shell')); said = /its own floor/.exec(`${p.notes.join(' ')} ${p.explanation}`)?.[0] ?? ''; const n = applyWorldOps(full, p.ops); assert.ok(n.ok); full = n.world; }
+    assert.ok(said, 'says why no more fit'); assert.ok(activeKit(full));
+});
+test('K122: “make the meeting room bigger” says why not; a given size still works', () => {
+    const r = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'make a meeting room').ops); assert.ok(r.ok);
+    const p = lib('common/casual-admin.js').planRequest(r.world, 'make the meeting room bigger'); assert.deepEqual(p.ops, []); assert.match(p.explanation, /one size/);
+    assert.ok(lib('common/casual-admin.js').planRequest(r.world, 'resize the meeting room to 20 x 15').ops.some(o => o.op === 'reshape' && o.width === 20 && o.depth === 15));
+});
+test('K117: a swap is not taken for “arrange around the project”', () => {
+    const { isSmartArrangeRequest } = lib('common/project-arrange.js');
+    for (const q of ['swap the plan desk and the code desk', 'pls swap the code desk with the review desk', 'switch the plan desk and the code desk']) assert.equal(isSmartArrangeRequest(q), false, q);
+    for (const q of ['arrange it based on the code base', 'organize the desks around my project']) assert.equal(isSmartArrangeRequest(q), true, q);
 });

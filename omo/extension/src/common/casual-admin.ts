@@ -45,13 +45,20 @@ export function casualRequest(world: WorldSpec, prompt: string): Casual | undefi
     const size = /^(?:make|get) (?:it|this|this place|everything|the place|the office)(?: a (?:bit|little|lot))?(?: much| way)? (bigger|larger|smaller)$/.exec(s);
     if (size) return { rewrite: `make the room ${size[1]}` };
     if (/^(?:put|move|bring) (?:the )?.+ (?:near|by|next to|at|to) (?:the |a )?windows?$/.test(s)) return { rewrite: s.replace(/ (?:near|by|next to|at|to) (?:the |a )?windows?$/, ' to the back wall') };
-    if (/^(?:clean|tidy)\b.*(?:up|room|place|desks?|it|this)?$/.test(s) || /^(?:move|put|bring|make) (?:the |all |my )*desks (?:be )?(?:closer|nearer)(?: together)?$/.test(s)) return { rewrite: 'arrange the desks in a grid' };
+    if (/^(?:clean|tidy)\b.*(?:up|room|place|desks?|it|this)?$/.test(s) || /^(?:(?:i|we) (?:want|need) |move |put |bring |make )(?:the |all |my )*desks (?:be )?(?:closer|nearer)(?: together)?$/.test(s)) return { rewrite: 'arrange the desks in a grid' };
     if (/\b(?:library|reading room)\b/.test(s) && !/\brooms\b/.test(s) && /^(?:have|add|make|build|give me|i want|i need|we need|create)\b/.test(s)) return { rewrite: 'add a room called Library' };
+    const shape = /^make (?:the |all |my |our )+desks (?:be )?(?:in |into )?(?:a |an )?(row|line|grid|u[- ]?shape|tidy|neat|straight)$/.exec(s);
+    if (shape) return { rewrite: `arrange the desks in a ${/^(?:row|line|straight)$/.test(shape[1]) ? 'row' : /^u/.test(shape[1]) ? 'U-shape' : 'grid'}` };
     if (/^(?:start over|start again|reset|bring back the old (?:room|one|world)|put it back)\b/.test(s)) return { answer: 'I can take back one change at a time: say “undo”. To begin with a fresh room, press Ctrl+K and type “starter world”. You see it first, and Apply keeps it.' };
     if (/^turn (?:everything|it all|the room) around$/.test(s)) return { answer: 'Say what to turn: “turn desk one around”, or “arrange the desks in a grid” to line them all up.' };
-    if (/\b(?:night|dark|darker|brighter|bright|lighting|sunset|evening|day ?time|morning)\b/.test(s) && !/\b(?:lamps?|desks?|theme)\b/.test(s)) {
+    if (/\b(?:night|dark|darker|lighter|brighter|bright|lighting|sunset|evening|day ?time|morning)\b/.test(s) && !/\b(?:lamps?|desks?|theme)\b/.test(s)) {
         const more = 'Say “add 2 lamps” for more light inside.';
         return { answer: activeKit(world)?.hall ? `The daylight is part of the room. Press Ctrl+K and type “World look” to pick Bright, Warm painterly or Realistic. ${more}` : `I cannot change the time of day: this room's light is part of its design. ${more}` };
+    }
+    const like = /\blook(?:s|ing)? (?:more )?like (?:a |an |the )?(.+)$/.exec(s)?.[1];
+    if (like && !/\b(?:cafe|coffee shop|home|living room)\b/.test(like)) { // look7 K118: say what is possible, do not add a sofa
+        const starter = /\b(?:space|space ?station|spaceship|orbit|stars)\b/.test(like) ? 'Space station' : /\b(?:jungle|forest|rainforest|dinosaurs?)\b/.test(like) ? 'jungle' : /\b(?:penthouse|skyline|city|skyscraper)\b/.test(like) ? 'skyline' : '';
+        return { answer: starter ? `That is a different world. Press Ctrl+K and type “${starter}” to see it first. Apply keeps it, and “undo” brings this one back.` : `I cannot make it look like “${like}”. I can add sofas, plants, lamps, rugs, bookshelves and whiteboards, or press Ctrl+K and type “starter world” to see other worlds.` };
     }
     if (/\b(?:ugly|boring|nicer|prettier|beautiful|cozy|cosy|cafe|coffee shop|look (?:better|nice|good|like))\b/.test(s)) return { rewrite: 'add a sofa and 2 plants and a lamp' };
     if (/\b(?:floor|walls?|ceiling)\b.*\b(?:wood|wooden|white|black|marble|colou?r|red|blue|green|brick|concrete)\b/.test(s)) return { answer: 'I cannot change the floor or wall material: it is part of the room design. A rug or a different starter world changes the feel: say “add a rug”, or press Ctrl+K and type “starter world”.' };
@@ -66,6 +73,10 @@ export function planRequest(world: WorldSpec, prompt: string, options: Parameter
     const name = newNameHere(prompt), at = options.at; // look7 K99: inside a room, “this” is that room
     if (name && at && !/\bthis (?:world|project)\b/i.test(prompt) && world.entities.some(e => { if (e.kind !== 'room') return false; const b = roomRect(e); return at.x >= b.minX && at.x <= b.maxX && at.z >= b.minZ && at.z <= b.maxZ; })) return planWithRules(world, `rename this room to ${name}`, options);
     if (whole) { const c = casualRequest(world, prompt); if (c && 'rewrite' in c) return planWithRules(world, c.rewrite, options); }
+    // look7 K116/K118: about the light or the style of this place, never a new room or a sofa
+    const early = /^(?:make|get|turn|have|i want) (?:the |this |my |our )?(?:room|place|office|world|it|everything|here)(?: in here)?(?: to be| look| feel)?(?: a (?:bit|little|lot)| much| way)? (?:darker|dark|brighter|bright|lighter)$/.test(short)
+        || /\blook(?:s|ing)? (?:more )?like (?!a? ?(?:mess|this|that|it)\b)/.test(short) && !/\b(?:room|desk) (?:called|named)\b/.test(short);
+    if (early) { const c = casualRequest(world, prompt); if (c) return 'answer' in c ? { ...planWithRules(world, 'hello', options), ops: [], steps: [], notes: [], summary: '', proposal: null, explanation: c.answer } : planWithRules(world, c.rewrite, options); }
     const plan = planWithRules(world, prompt, options), said = `${plan.explanation} ${plan.notes.join(' ')}`;
     const nearWindow = /could not find|Where should/i.test(said) && /\bwindows?\b/i.test(prompt);
     if (plan.proposal || !(nearWindow || /did not understand|could not tell what/i.test(said))) return plan;
