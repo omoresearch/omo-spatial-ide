@@ -539,3 +539,41 @@ test('“the plan desk” is found by one word of its name', () => {
     const ids = q => lib('common/casual-admin.js').planRequest(kitWorld(), q).ops.map(o => o.id);
     assert.deepEqual(ids('move the plan desk left'), ['terminal']); assert.equal(ids('rename the claude desk to Boss')[0], 'terminal-2'); assert.deepEqual(ids('remove the banana desk'), []); assert.deepEqual(ids('remove desk nine'), []);
 });
+test('review 18: a workspace never replaces the world, and an add stays an add', () => {
+    const run = q => lib('common/casual-admin.js').planRequest(kitWorld(), q).ops;
+    for (const q of ['I want to set up a workspace for the api', 'i need to create a workspace for testing', 'i want to drop a sofa next to desk one', 'i want to bring a sofa here']) { const ops = run(q); assert.ok(ops.length, q); assert.ok(ops.every(o => o.op === 'add'), q + JSON.stringify(ops.map(o => o.op))); }
+    assert.deepEqual(run('i want you to remove desk 1').map(o => [o.op, o.id]), [['remove', 'terminal']]); assert.ok(run('i want you to swap desk 1 and desk 2').every(o => o.op === 'move'));
+    assert.equal(run('make 3 copies of the plan desk pls').length, 3); assert.equal(run('copy the plan desk 3 times').length, 3); assert.equal(run('make a copy of desk one called API')[0].entity.label, 'API');
+    assert.ok(run('add a copy room').some(o => o.op === 'add' && o.entity.kind === 'room')); assert.deepEqual(run('remove the plan'), []);
+    const w = applyWorldOps(kitWorld(), run('copy the plan desk')).world; assert.equal(lib('common/casual-admin.js').planRequest(w, 'copy the plan desk').ops.length, 1);
+});
+test('K134: a room colour is answered, not planned', () => {
+    for (const q of ['make this room blue', 'make the room red', 'paint the walls green', 'make it dark blue', 'paint this room white please']) assert.deepEqual(lib('common/casual-admin.js').planRequest(kitWorld(), q).ops, [], q);
+});
+test('K135 and review 18 S4, S5: the thing in your room, the desk in the room you name', () => {
+    const plan = (w, q, o) => lib('common/casual-admin.js').planRequest(w, q, o), grow = (w, q, o) => { const n = applyWorldOps(w, plan(w, q, o).ops); assert.ok(n.ok, q); return n.world; };
+    let w = grow(grow(kitWorld(), 'add a lamp'), 'make a meeting room'); const room = w.entities.find(e => e.kind === 'room'), at = { x: room.transform.x, z: room.transform.z }, far = e => Math.abs(e.transform.x - at.x) > 20;
+    w = grow(w, 'add a lamp', { at }); const lamps = w.entities.filter(e => e.kind === 'decor' && /lamp/.test(e.decor)), mine = lamps.filter(e => !far(e)); assert.equal(mine.length, 1);
+    for (const q of ['remove the lamp', 'delete the lamp here', 'remove the lamp in this room']) assert.deepEqual(plan(w, q, { at }).ops.map(o => o.id), [mine[0].id], q);
+    w = grow(w, 'add a room called Studio'); const studio = w.entities.find(e => e.label === 'Studio'), hqDesks = w.entities.filter(e => e.kind === 'station' && Math.abs(e.transform.x) < 20).map(e => e.id);
+    const desks = r => w.entities.filter(e => e.kind === 'station' && Math.hypot(e.transform.x - r.transform.x, e.transform.z - r.transform.z) < 10).map(e => e.id);
+    if (desks(studio).length > 1) for (const q of ['remove studio desk two', 'remove desk 2 of the studio']) assert.deepEqual(plan(w, q, { at }).ops.map(o => o.id), [desks(studio)[1]], q);
+    for (const q of ['move desk 1 to the middle of the room', 'put desk 2 in the corner of this room', 'move desk 1 away from here', 'move desk 2 left here']) assert.ok(!plan(w, q, { at }).ops.some(o => hqDesks.includes(o.id)), q);
+    assert.deepEqual(plan(w, 'move desk 2 to this room', { at }).ops.map(o => o.id), [hqDesks[1]]);
+});
+test('K140: “near the window” in another room stays in that room', () => {
+    const r = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'make a meeting room').ops); assert.ok(r.ok);
+    const room = r.world.entities.find(e => e.kind === 'room'), at = { x: room.transform.x, z: room.transform.z }, add = (q, o) => lib('common/casual-admin.js').planRequest(r.world, q, o).ops.find(x => x.op === 'add');
+    for (const q of ['add a sofa near the window', 'add a plant near the window']) { const op = add(q, { at }); assert.ok(op, q); assert.ok(Math.abs(op.entity.transform.x - at.x) <= room.width / 2, `${q}: x ${op.entity.transform.x}`); assert.ok(Math.abs(add(q, {}).entity.transform.x) < 20, q); }
+});
+test('K137: a recovery copy is read back, an old or broken one is not', () => {
+    const { draftKey, parseDraft, textMark, DRAFT_KEEP_MS } = lib('common/draft-recovery.js'), d = { root: 'file:///p', uri: 'file:///p/a.js', text: 'x', base: '1:a', at: 1000 };
+    assert.deepEqual(parseDraft(JSON.stringify(d), 2000), d); assert.equal(parseDraft(JSON.stringify(d), 1001 + DRAFT_KEEP_MS), undefined);
+    for (const bad of [null, '', '{}', '{"uri":"http://x"}']) assert.equal(parseDraft(bad, 0), undefined);
+    assert.equal(textMark('a\r\nb'), textMark('a\nb')); assert.notEqual(textMark('ab'), textMark('ba'));
+    assert.equal(lib('common/rooms-persist-protocol.js').TRACKED_PREFIXES.some(p => draftKey('w', d.uri).startsWith(p)), false, 'never in the rooms file');
+});
+test('K132: the notice about a shared desk names the command that exists inside a room', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../src/browser/omo-world-widget.tsx'), 'utf8'), label = /label: joined \? '([^']+)' : 'Share or join a room'/.exec(src)[1];
+    assert.ok(src.includes(`shares a desk. To watch it, press Ctrl+K and choose “${label}”.`));
+});

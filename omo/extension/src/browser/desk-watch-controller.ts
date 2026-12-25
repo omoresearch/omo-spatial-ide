@@ -25,6 +25,8 @@ export interface DeskWatchHost {
     myDesks(): Array<{ id: string; name: string }>;
     deskState(id: string): RuntimeConsoleState;
     onChange(): void;
+    /** look7 K132: someone else started to share a desk. Name and desk id only, never screen text. */
+    onShared?(memberName: string, desk: string): void;
 }
 
 const EMPTY: DeskWatchView = { seq: -1, shares: [], mine: [], watching: [] };
@@ -60,13 +62,19 @@ export class DeskWatchController {
         else { this.running = false; this.stopPump(); if (this.view !== EMPTY) { this.view = EMPTY; this.open = undefined; this.sentSeq.clear(); this.sentWord.clear(); this.host.onChange(); } }
     }
 
+    private readonly told = new Set<string>();
+    private tellNewShares(): void {
+        const now = new Set(this.view.shares.map(s => `${s.member}:${s.desk}`));
+        for (const key of [...this.told]) if (!now.has(key)) this.told.delete(key);
+        for (const s of this.view.shares) { const key = `${s.member}:${s.desk}`; if (!this.told.has(key)) { this.told.add(key); this.host.onShared?.(s.memberName, s.desk); } }
+    }
     private async loop(): Promise<void> {
         let seq = this.view.seq;
         while (this.running && !this.disposed) {
             try {
                 const next = await this.service.desks(seq, 1500);
                 if (!this.running || this.disposed) return;
-                if (next.seq !== seq) { seq = next.seq; this.view = this.stopping.size ? { ...next, mine: next.mine.filter(m => !this.stopping.has(m.desk)) } : next; this.host.onChange(); }
+                if (next.seq !== seq) { seq = next.seq; this.view = this.stopping.size ? { ...next, mine: next.mine.filter(m => !this.stopping.has(m.desk)) } : next; this.tellNewShares(); this.host.onChange(); }
             } catch { await new Promise(r => setTimeout(r, 1000)); }
         }
     }

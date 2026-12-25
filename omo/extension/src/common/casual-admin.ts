@@ -61,10 +61,13 @@ export function casualRequest(world: WorldSpec, prompt: string): Casual | undefi
         return { answer: starter ? `That is a different world. Press Ctrl+K and type “${starter}” to see it first. Apply keeps it, and “undo” brings this one back.` : `I cannot make it look like “${like}”. I can add sofas, plants, lamps, rugs, bookshelves and whiteboards, or press Ctrl+K and type “starter world” to see other worlds.` };
     }
     if (/\b(?:ugly|boring|nicer|prettier|beautiful|cozy|cosy|cafe|coffee shop|look (?:better|nice|good|like))\b/.test(s)) return { rewrite: 'add a sofa and 2 plants and a lamp' };
+    if (COLOUR_ROOM.test(s)) return { answer: 'I cannot change the colours of a room: they are part of its design. For another look, press Ctrl+K and type “starter world”. A rug or plants also change the feel: say “add a rug”.' };
     if (/\b(?:floor|walls?|ceiling)\b.*\b(?:wood|wooden|white|black|marble|colou?r|red|blue|green|brick|concrete)\b/.test(s)) return { answer: 'I cannot change the floor or wall material: it is part of the room design. A rug or a different starter world changes the feel: say “add a rug”, or press Ctrl+K and type “starter world”.' };
     return undefined;
 }
 
+/** look7 K134: “make this room blue” added a room with 3 desks. */
+const COLOUR_ROOM = /^(?:make|paint|turn|colou?r|have|i want) (?:the |this |my |our )?(?:room|place|office|world|it|everything|walls?|floor)(?: in here)?(?: (?:to be|look|all|more|a (?:bit|little)))*(?: (?:light|dark|bright))? (?:red|blue|green|yellow|orange|purple|pink|white|black|gr[ae]y|brown|beige|gold|silver|colou?rful)$/;
 type RulePlan = ReturnType<typeof planWithRules>;
 /** The built-in answer to one line: the planner first, the casual rules only for a line it did not understand (review M3). */
 export function planRequest(world: WorldSpec, prompt: string, options: Parameters<typeof planWithRules>[2] = {}): RulePlan {
@@ -76,7 +79,7 @@ export function planRequest(world: WorldSpec, prompt: string, options: Parameter
     // look7 K116/K118: about the light or the style of this place, never a new room or a sofa
     const early = /^(?:make|get|turn|have|i want) (?:the |this |my |our )?(?:room|place|office|world|it|everything|here)(?: in here)?(?: to be| look| feel)?(?: a (?:bit|little|lot)| much| way)? (?:darker|dark|brighter|bright|lighter)$/.test(short)
         || /^(?:(?:make|get|have|let|i want|i need) )?(?:it|this|everything|(?:the |this |my |our )?(?:room|place|office|world))(?: in here)? (?:to |should )?look(?:s|ing)? (?:more )?like (?!a? ?(?:mess|this|that|it)\b)(?!.*\bwith \d)/.test(short);
-    if (early) { const c = casualRequest(world, prompt); if (c) return 'answer' in c ? { ...planWithRules(world, 'hello', options), ops: [], steps: [], notes: [], summary: '', proposal: null, explanation: c.answer } : planWithRules(world, c.rewrite, options); }
+    if (early || COLOUR_ROOM.test(short)) { const c = casualRequest(world, prompt); if (c) return 'answer' in c ? { ...planWithRules(world, 'hello', options), ops: [], steps: [], notes: [], summary: '', proposal: null, explanation: c.answer } : planWithRules(world, c.rewrite, options); }
     const plan = planWithRules(world, prompt, options), said = `${plan.explanation} ${plan.notes.join(' ')}`;
     const nearWindow = /could not find|Where should/i.test(said) && /\bwindows?\b/i.test(prompt);
     if (plan.proposal || !(nearWindow || /did not understand|could not tell what/i.test(said))) return plan;

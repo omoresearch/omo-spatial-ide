@@ -320,7 +320,7 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
         <div className="omo-focus-bar" role="toolbar" aria-label="Attached screen" onMouseDown={keepFocus}>
             <span className={`omo-focus-dot ${live ? 'is-live' : ''}`} title={live ? 'Live' : status} aria-hidden="true" />
             <strong className="omo-focus-project" data-testid="focus-project">{desk.state.workspace?.name ?? 'Omo'}</strong>
-            <span className="omo-focus-desks" role="group" aria-label="Switch desk">
+            <span className="omo-focus-desks" role="group" aria-label="Switch desk" style={{ minWidth: Math.min(focus.stationIds().length * 30, 360) }}>
                 {focus.stationIds().map((s, i) => <button key={s} type="button" data-testid={`focus-desk-${s}`} aria-pressed={s === station}
                     title={i < 9 ? `${DESK_LABEL[s]} (Ctrl+${i + 1})` : DESK_LABEL[s]} aria-label={DESK_LABEL[s]} onClick={() => focus.switchTo(s)}><span className="omo-focus-desk-name">{DESK_LABEL[s]}</span><span className="omo-focus-desk-short" aria-hidden="true">{i + 1}</span><kbd>⌃{i + 1}</kbd></button>)}
             </span>

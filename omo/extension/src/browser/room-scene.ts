@@ -676,7 +676,7 @@ export class RoomScene {
             // pack worlds did, so a closed world opened at the v1 spot (0, 4.1): inside the sofa in Research library and Review
             // studio (W did nothing) and right behind a lamp / crystal in Agent lab and Jungle.
             const firstClosed = !pack && !kitShell && !world.shell.open && this.homeKey !== world.name;
-            if (firstOpen || firstKit || firstClosed) { this.homeKey = firstKit ? `kit:${world.name}` : world.name; this.walker.pose = { ...this.walker.home }; this.walker.reset(); }
+            if (firstOpen || firstKit || firstClosed) { this.homeKey = firstKit ? `kit:${world.name}` : world.name; if (!this.walker.attached) { this.walker.pose = { ...this.walker.home }; this.walker.reset(); } } // look7 K139: never throw a person out of a desk
             if (floorRooms(world).length) { const base = this.walker.mover, home = this.walker.home; const floorBase = worldMover({ ...world, shell: { ...world.shell, open: true, width: 1000, depth: 1000 } }, [...dressingBlocks({ ...world, entities: world.entities.filter(e => !(e.kind === 'room' && roomModule(e))) }), ...moduleRoomBlocks(world)]); this.walker.mover = floorMover(world, base, floorBase, () => ({ ...home }), () => queueMicrotask(() => this.floorChanged())); } // HQ floors
         }
         this.roomScale = worldScale(world.shell);

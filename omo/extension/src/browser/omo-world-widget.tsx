@@ -386,13 +386,15 @@ export class OmoWorldWidget extends ReactWidget {
     private loopRoomId(area: string): string | undefined {
         return this.loopWorld()?.entities.find(e => e.kind === 'room' && (e.label ?? e.id).toLowerCase() === area.toLowerCase())?.id;
     }
+    private showDeskTurn = 0;
     /** look7 K131: bring the World to the front first, then give the keys to that desk. From the code view the editor stayed in front and took the Enter meant for an approval. */
     private showDesk(id: string, attach: () => void = () => this.focusMode.attachTo(id as TerminalWorkstation)): void {
         const go = (): void => { if (this.isDisposed) return; this.closeWorkspacePanels(); this.walkToStation(id); attach(); };
         if (!this.seat.seated && this.isVisible && this.node.contains(document.activeElement)) { go(); return; }
         (document.activeElement as HTMLElement | null)?.blur?.(); // no key may reach the open file while the view changes
         if (this.seat.seated) this.seat.stand(false);
-        void this.appShell.activateWidget(this.id).then(go, go);
+        const turn = ++this.showDeskTurn, late = (): void => { if (turn === this.showDeskTurn && !this.seat.seated && !this.paletteOpen) go(); }; // the person did something else first
+        void this.appShell.activateWidget(this.id).then(late, late);
     }
     private goToLoop(l: Loop): void {
         this.closePalette();
@@ -707,7 +709,8 @@ export class OmoWorldWidget extends ReactWidget {
             voiceTransport:t=>{void this.voiceHub?.useTransport(t);}/* t3:mp2 */});
         // presence v1: read-only desk watching rides the same remote room connection. Starts nothing, types nothing.
         this.deskWatch=new DeskWatchController(this.remoteRoomService,{joined:()=>this.remoteRoom?.state.status.phase==='joined',role:()=>this.remoteRoom?.state.status.role,
-            myDesks:()=>this.stationList.map(i=>({id:i.id,name:i.name})),deskState:id=>this.deskState(id),onChange:()=>this.update()});
+            myDesks:()=>this.stationList.map(i=>({id:i.id,name:i.name})),deskState:id=>this.deskState(id),onChange:()=>this.update(),
+            onShared:name=>{const text=`${name} shares a desk. To watch it, press Ctrl+K and choose “Shared room”.`;this.hudHub?.toast('info',text);this.hudHub?.chat.system(text);if(this.seat.seated)void this.messages.info(text,{timeout:8000});}}); // look7 K132
         this.toDispose.push({dispose:()=>{this.deskWatch?.dispose();this.deskWatch=undefined;}});
         this.currentWorldStore(); // t3:mp2: bind the store to the remote world source now
         this.toDispose.push({dispose:()=>{this.remoteRoom?.dispose();this.remoteRoom=undefined;}});
@@ -747,6 +750,13 @@ export class OmoWorldWidget extends ReactWidget {
     }
     // --- omo immersive lane: engaged only while this widget shows a saved room (never during setup). ---
     private syncImmersive(): void { this.immersive.mode.setEngaged(!this.isDisposed && this.isVisible && this.initialized && !!this.room && !this.configuring); }
+    /** look7: without this Theia waited 2.25 s for the World to take the focus, and every key in that time was lost. */
+    protected override onActivateRequest(msg: Message): void {
+        super.onActivateRequest(msg);
+        if (this.node.contains(document.activeElement) && document.activeElement !== this.node) return;
+        const canvas = this.node.querySelector<HTMLElement>('canvas[data-testid="omo-world-canvas"]');
+        if (canvas) canvas.focus({ preventScroll: true }); else { this.node.tabIndex = -1; this.node.focus({ preventScroll: true }); }
+    }
     protected override onAfterShow(msg: Message): void { super.onAfterShow(msg); this.syncImmersive(); this.rankDesks(); /* w3:perf */ }
     protected override onAfterHide(msg: Message): void { super.onAfterHide(msg); this.syncImmersive(); this.rankDesks(); /* w3:perf */ }
     protected override onBeforeDetach(msg: Message): void { this.immersive.mode.setEngaged(false); super.onBeforeDetach(msg); }
