@@ -6,6 +6,7 @@
  * same right panel, with the typed question as its first prompt. Without Claude Code the panel says how to install it.
  * Desks in the world keep their own agent tabs; this panel is the IDE's.
  */
+import { keepTyped, readTyped } from './typed-draft';
 import * as React from 'react';
 import type { Message } from '@lumino/messaging';
 import { injectable, inject, postConstruct } from '@theia/core/shared/inversify';
@@ -63,6 +64,9 @@ export class OmoClaudeLauncher extends ReactWidget {
     onContinue: () => void = () => undefined;
     private claude?: ClaudeCommand;
     private text = '';
+    private setText(text: string): void { this.text = text; keepTyped('claude', text); this.update(); }
+    /** The question is with Claude now. */
+    asked(): void { this.setText(''); }
     private starting = false;
     private empty = false;
     private readonly box = React.createRef<HTMLTextAreaElement>();
@@ -74,7 +78,7 @@ export class OmoClaudeLauncher extends ReactWidget {
         this.title.closable = true;
         this.addClass('omo-claude-launcher'); this.node.tabIndex = -1;
         void this.home.claude().then(c => { this.claude = c; this.update(); }).catch(() => undefined);
-        void this.workspace.roots.then(() => this.update());
+        void this.workspace.roots.then(() => { this.text ||= readTyped('claude'); this.update(); });
         this.toDispose.push(this.workspace.onWorkspaceChanged(() => this.update()));
         this.update();
     }
@@ -94,7 +98,7 @@ export class OmoClaudeLauncher extends ReactWidget {
                     <label className="omo-claude-label" htmlFor="omo-claude-ask">Ask anything about this project, or what to change</label>
                     <textarea id="omo-claude-ask" ref={this.box} data-testid="claude-ask" rows={4} placeholder="What does this project do?"
                         value={this.text} disabled={this.starting} aria-invalid={this.empty || undefined}
-                        onChange={e => { this.text = e.target.value; this.empty = false; this.update(); }}
+                        onChange={e => { this.empty = false; this.setText(e.target.value); }}
                         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
                     {this.empty && <p className="omo-claude-empty" data-testid="claude-empty" role="status">Type your question here first, then press Enter.</p>}
                     <div className="omo-claude-row">
@@ -105,7 +109,7 @@ export class OmoClaudeLauncher extends ReactWidget {
                         <span>Your last Claude conversation in this project is saved.</span>
                         <button type="button" className="theia-button secondary" data-testid="claude-continue" disabled={this.starting} onClick={() => this.onContinue()}>Continue it</button>
                     </div>}
-                    <div className="omo-claude-chips">{['Explain this project', 'Find a bug', 'Write a test'].map(q => <button type="button" key={q} data-testid="claude-chip" disabled={this.starting} onClick={() => { this.text = q; this.update(); window.setTimeout(() => this.box.current?.focus(), 0); }}>{q}</button>)}</div>
+                    <div className="omo-claude-chips">{['Explain this project', 'Find a bug', 'Write a test'].map(q => <button type="button" key={q} data-testid="claude-chip" disabled={this.starting} onClick={() => { this.setText(q); window.setTimeout(() => this.box.current?.focus(), 0); }}>{q}</button>)}</div>
                     <p className="omo-claude-note">Claude Code starts here, in your project folder, only when you ask. It runs under your own Claude account and may use your plan subscription or API credits.</p>
                 </>}
         </div>;
@@ -202,7 +206,7 @@ export class OmoClaudePanel {
             widget.title.caption = 'Claude Code in this project';
             try { await widget.start(); } catch (error) { widget.dispose(); throw error; }
             markLastConversation(root.toString(), session.id); // r4: after a restart the launcher offers Continue
-            this.adopt(widget);
+            this.adopt(widget); if (question) this.launcher.asked();
             this.shell.addWidget(widget, { area: 'right', rank: 100 });
             if (this.launcher.isAttached) this.launcher.close();
             await this.shell.activateWidget(widget.id);

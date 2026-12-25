@@ -47,6 +47,8 @@ export interface RuntimeConsoleState {
     phase: RuntimePhase;
     statusText: string;
     notice: string;
+    /** look7: typed text that did not arrive. Its own field, so no other message can remove it. */
+    lost?: string;
     error: string;
     host?: HostStatus;
     workspace?: SessionWorkspace;
@@ -503,11 +505,12 @@ export class RuntimeConsoleController {
     }
 
     private async open(binding: StationBinding, preferredTab: string | undefined): Promise<void> {
-        this.early = undefined; // typed for another opening
+        this.early = undefined; this.skipSince = 0; // typed for another opening
+        const lost = this.current.lost;
         const epoch = ++this.epoch;
         this.releaseView();
         this.binding = binding;
-        this.current = { ...RuntimeConsoleController.initial(), stationLocked: this.current.stationLocked, host: this.current.host, profile: this.current.profile };
+        this.current = { ...RuntimeConsoleController.initial(), stationLocked: this.current.stationLocked, host: this.current.host, profile: this.current.profile, lost };
         this.set({ phase: 'checking', statusText: 'Getting this desk ready…' });
         let host: HostStatus;
         try { host = await this.service.status(); } catch (error) {
@@ -702,13 +705,25 @@ export class RuntimeConsoleController {
     private hold(data: string): void {
         const now = Date.now();
         if (this.early?.epoch !== this.epoch) this.early = { epoch: this.epoch, since: now, text: '' };
-        if (this.early.text.length + data.length > 4096) { this.loseEarly(); return; }
         this.early.text += data;
+        if (this.early.text.length > 4096) this.loseEarly();
     }
     private loseEarly(why = ''): void {
         const text = this.early?.text; this.early = undefined; if (!text) return;
         this.skipSince = text.endsWith('\r') ? 0 : Date.now();
-        this.set({ notice: `${why}What you typed before the desk was ready was not sent. Please type it again.` });
+        this.sayLost(`${why}What you typed before the desk was ready was not sent. Please type it again.`);
+    }
+    private lostTimer?: unknown;
+    /** Stays on the desk for 15 s, also when the desk opens or asks something meanwhile. */
+    sayLost(text: string): void {
+        this.set({ lost: text });
+        const mark = this.lostTimer = {};
+        this.options.schedule(() => { if (this.lostTimer === mark) this.set({ lost: undefined }); }, 15_000);
+    }
+    /** Review 24 H4: a key did not arrive in the middle of a line. The rest of that line must not run alone. */
+    private cutLine(data: string): void {
+        this.skipSince = data.includes('\r') ? 0 : Date.now(); this.early = undefined;
+        this.sayLost('The connection to this desk dropped, so part of what you typed was not sent. Check the line on the screen before you press Enter.');
     }
     private sendEarly(): void {
         const e = this.early; if (!e) return;
@@ -727,7 +742,7 @@ export class RuntimeConsoleController {
     async pasteTyped(text: string): Promise<boolean> {
         if (this.disposed || !text) return false;
         if (this.opening && !this.skipSince) {
-            if (!/[\u0000-\u001f\u007f]/.test(text)) { this.hold(text); return true; }
+            if (!/[\u0000-\u001f\u007f]/.test(text)) { this.hold(text); return !!this.early; }
             this.hold(' '); this.loseEarly(); return false;
         }
         if (this.skipped(text)) return false;
@@ -738,9 +753,10 @@ export class RuntimeConsoleController {
         if (this.skipped(data)) return;
         if (this.opening) { this.hold(data); return; } // look7 K153
         const viewId = this.viewId;
-        if (!viewId && this.current.phase === 'reconnecting') this.skipSince = data.includes('\r') ? 0 : Date.now(); // the rest of this line must not run alone
-        if (!viewId) { this.set({ error: 'The monitor is not connected to a terminal yet, so nothing was typed.' }); return; }
+        if (!viewId) { this.cutLine(data); this.set({ error: 'The monitor is not connected to a terminal yet, so nothing was typed.' }); return; }
+        const epoch = this.epoch;
         try { await this.service.input({ viewId, data }); } catch (error) {
+            if (epoch === this.epoch) this.cutLine(data);
             if (viewId === this.viewId) this.set({ error: `Typing was not delivered: ${message(error)}` });
         }
     }

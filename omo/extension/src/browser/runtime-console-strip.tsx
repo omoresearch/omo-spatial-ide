@@ -113,13 +113,14 @@ function ManageDrawer(props: { state: RuntimeConsoleState; controller?: RuntimeC
  */
 export function ConsoleAlerts(props: { state: RuntimeConsoleState; controller?: RuntimeConsoleController; onDone?: () => void }): React.ReactElement | null {
     const { state, controller } = props;
-    if (!state.pending && !state.error && !state.notice) return null;
+    if (!state.pending && !state.error && !state.notice && !state.lost) return null;
     return <div className="omo-console-alerts" data-testid="focus-console-alerts">
         {state.pending && <div className="omo-console-confirm" role="alertdialog" aria-label="Confirm" data-testid="focus-confirm">
             <p>{state.pending.message}</p>
             <button className="omo-console-go" data-testid="focus-confirm-yes" onClick={() => { void controller?.confirmPending(); props.onDone?.(); }}>{state.pending.confirmLabel}</button>
             <button data-testid="focus-confirm-no" onClick={() => { controller?.cancelPending(); props.onDone?.(); }}>Cancel</button>
         </div>}
+        {state.lost && <div className="omo-console-error" role="alert" data-testid="focus-lost-text">{state.lost}</div>}
         {state.error && <div className="omo-console-error" role="alert">{state.error}</div>}
         {!state.error && state.notice && <div className="omo-console-hint">{state.notice}</div>}
     </div>;
@@ -349,6 +350,7 @@ export function RuntimeConsoleStrip(props: { state: RuntimeConsoleState; control
             <button data-testid="runtime-confirm-no" onClick={() => controller?.cancelPending()}>Cancel</button>
         </div>}
         {state.acting && <div className="omo-console-hint">Working…</div>}
+        {state.lost && <div className="omo-console-error" role="alert" data-testid="runtime-lost-text">{state.lost}</div>}
         {state.error && <div className="omo-console-error" role="alert" data-testid="runtime-error">{state.error}</div>}
         {!state.error && state.notice && <div className="omo-console-hint" data-testid="runtime-notice">{state.notice}</div>}
     </div>;
