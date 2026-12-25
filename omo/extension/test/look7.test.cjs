@@ -749,3 +749,17 @@ test('K161: unsent text in the Claude and World admin boxes is kept per project'
     try { const d = lib('browser/typed-draft.js'); d.keepTyped('claude', 'why'); assert.equal(d.readTyped('claude'), 'why'); global.window.location.hash = '#/b'; assert.equal(d.readTyped('claude'), ''); global.window.location.hash = '#/a'; d.keepTyped('claude', ''); assert.equal(map.size, 0); }
     finally { if (old === undefined) delete global.window; else global.window = old; }
 });
+test('review 25: a paste lost by the connection stops the rest of its line; long unsent text is kept whole', async () => {
+    const h = require('./frontend-runtime-helpers.cjs'), one = { stationId: 'terminal', projectUri: 'file:///one', name: 'One' }, service = new h.FakeRuntime(), got = []; let down = false;
+    service.input = async x => { got.push(x.data); }; service.paste = async x => { if (down) throw new Error('gone'); got.push(x.text); };
+    const { controller: c } = h.make({ service }); await c.bind(one); await h.settle();
+    await c.sendInput('rm -r '); down = true; assert.equal(await c.pasteTyped('build/old'), false); down = false; for (const k of ' keep\r') await c.sendInput(k);
+    assert.equal(got.join(''), 'rm -r '); assert.match(c.state.lost, /Check the line/); await c.sendInput('\x03'); assert.equal(await c.pasteTyped('ls'), true); assert.equal(got.at(-1), 'ls'); c.dispose();
+    const old = global.window, map = new Map(); global.window = { location: { hash: '#/a' }, localStorage: { getItem: k => map.get(k) ?? null, setItem: (k, v) => map.set(k, v), removeItem: k => map.delete(k) } };
+    try { const d = lib('browser/typed-draft.js'); d.keepTyped('claude', 'x'.repeat(25000)); assert.equal(d.readTyped('claude').length, 25000); d.keepTyped('world-builder', 'a'); d.keepTyped('world-admin', 'b'); assert.equal(d.readTyped('world-builder'), 'a'); }
+    finally { if (old === undefined) delete global.window; else global.window = old; }
+});
+test('K162: after a reconnect a watcher never sees the old screen of a desk that may no longer be shared', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../src/node/remote-room-client.ts'), 'utf8'), replay = src.slice(src.indexOf('private replayDesks()'), src.indexOf('private readonly lostWatches'));
+    assert.ok(replay.indexOf('w.screen = new DeskScreen()') > 0 && replay.indexOf('w.screen = new DeskScreen()') < replay.indexOf('this.rewatch(key)'));
+});

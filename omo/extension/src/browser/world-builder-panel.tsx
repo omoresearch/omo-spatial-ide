@@ -192,7 +192,7 @@ function statusText(s: AdminEntry['status']): string {
 
 function TalkTab(props: { build: BuildMode; admin?: AdminController; state?: AdminState; world: WorldSpec }): React.ReactElement {
     const { build, admin, state, world } = props;
-    const [text, setText] = useTyped('world-admin');
+    const [text, setText] = useTyped('world-builder');
     const input = React.useRef<HTMLTextAreaElement>(null);
     const log = React.useRef<HTMLOListElement>(null);
     React.useEffect(() => { input.current?.focus({ preventScroll: true }); }, []);

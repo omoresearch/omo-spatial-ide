@@ -714,6 +714,7 @@ export class RuntimeConsoleController {
         this.sayLost(`${why}What you typed before the desk was ready was not sent. Please type it again.`);
     }
     private lostTimer?: unknown;
+    private pasteFailed = false;
     /** Stays on the desk for 15 s, also when the desk opens or asks something meanwhile. */
     sayLost(text: string): void {
         this.set({ lost: text });
@@ -746,7 +747,10 @@ export class RuntimeConsoleController {
             this.hold(' '); this.loseEarly(); return false;
         }
         if (this.skipped(text)) return false;
-        return this.paste(text);
+        const epoch = this.epoch, had = !!this.viewId, ok = await this.paste(text);
+        // review 25 O1: the connection lost this paste, so the rest of the line must not run without it
+        if (!ok && epoch === this.epoch && (!had || this.pasteFailed)) this.cutLine('');
+        return ok;
     }
     async sendInput(data: string): Promise<void> {
         if (this.disposed || !data) return;
@@ -1195,10 +1199,11 @@ export class RuntimeConsoleController {
         const viewId = this.needView('pasting');
         if (!viewId) return false;
         try {
+            this.pasteFailed = false;
             await this.service.paste({ viewId, text });
             if (viewId === this.viewId) this.set({ error: '', notice: multiLine ? 'Pasted as one block. Press Enter to run it.' : '' });
             return true;
-        } catch (error) { if (viewId === this.viewId) this.set({ error: `Paste was not delivered: ${message(error)}` }); return false; }
+        } catch (error) { this.pasteFailed = true; if (viewId === this.viewId) this.set({ error: `Paste was not delivered: ${message(error)}` }); return false; }
     }
 
     /** Project closed: detach the monitor view and forget the binding. The tabs keep running. */

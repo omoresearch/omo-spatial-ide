@@ -404,7 +404,9 @@ export class RemoteRoomClient {
         for (const desk of [...this.pendingStops]) if (!this.mine.has(desk)) void this.request({ t: 'desk-share', rid: this.rid(), desk, on: false }).then(() => this.pendingStops.delete(desk)).catch(() => undefined);
         for (const [desk, m] of this.mine) { m.differ.reset(); m.watchers = []; void this.request({ t: 'desk-share', rid: this.rid(), desk, on: true, state: m.state }).catch(() => { this.mine.delete(desk); this.bumpDesks(); }); }
         for (const key of [...this.lostWatches.keys()]) this.forgetLost(key);
-        for (const [key, w] of this.watched) if (!w.ended) this.rewatch(key);
+        // look7 K162: the old screen is gone at once. The sharer may have stopped while the room was down; a real share sends it all again.
+        for (const [key, w] of this.watched) if (!w.ended) { w.screen = new DeskScreen(); this.rewatch(key); }
+        this.bumpDesks();
     }
     /** look7 K138: watches the server refused after a reconnect because the sharer is not back yet; asked again when the share returns. */
     private readonly lostWatches = new Map<string, unknown>();
