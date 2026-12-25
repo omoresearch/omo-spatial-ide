@@ -42,6 +42,7 @@ export interface AdminWorldStore {
     /** look7: the change that was just undone (undefined = nothing to bring back). */
     redo?(): WorldResult;
     readonly redoLabel?: string;
+    readonly redoRemoves?: boolean;
 }
 
 /** STUB until the build lane's WorldStore lands: world v2 kept in localStorage, v1 room migrated. */
@@ -287,7 +288,10 @@ export class AdminController {
             if (plan.planner === 'agent') this.patchEntry(id, { planner: 'agent' });
             if (plan.undo) { // smart-arrange — "undo that": the store's one undo step
                 const s = this.host.store();
-                if (plan.redo && (plan.redo === 'redo' || s?.redoLabel !== undefined && !/\bremove\b/i.test(s.redoLabel))) { // look7 K112: it took back one more change
+                if (plan.redo === 'put-back' && s?.redoLabel !== undefined && s.redoRemoves) { // it would take things away without a plan
+                    this.patchEntry(id, { plan: { ...plan, explanation: `The change you undid, “${s.redoLabel}”, takes things away. Say “redo” to do it again, or “undo” to go back one more step.` }, status: 'answered' }); return;
+                }
+                if (plan.redo && (plan.redo === 'redo' || s?.redoLabel !== undefined)) { // look7 K112: it took back one more change
                     const label = s?.redoLabel, r = s?.redo ? s.redo() : { ok: false as const, error: 'Redo is not available here. Use Ctrl+Shift+Z.' };
                     const explanation = r.ok ? `Done again: “${label ?? 'the last undone change'}”.` : /^Nothing to redo/.test(r.error) ? 'There is nothing to redo in this room.' : r.error;
                     this.patchEntry(id, { plan: { ...plan, explanation }, status: 'answered' }); if (r.ok) this.host.message?.(explanation); return;

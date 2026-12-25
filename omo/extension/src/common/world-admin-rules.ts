@@ -460,6 +460,19 @@ class Planner {
         return out;
     }
 
+    mainSaid = false;
+    /** look7 K124: in another room, “desk 2” is desk 2 of that room; it removed a desk in HQ that nobody could see. */
+    private localDesk(text: string): WorldEntity | undefined {
+        if (!this.hereFloor || this.mainSaid) return undefined;
+        const said = [...text.matchAll(/\b(?:desk|station|workstation|terminal) (\d+|[a-z]+)\b/g)].map(m => /^\d+$/.test(m[1]) ? Number(m[1]) : ORDINALS.indexOf(m[1]) + 1).filter(n => n > 0);
+        const adj = ORDINAL_ADJ.findIndex(w => new RegExp(`\\b${w} (?:desk|station|workstation|terminal)\\b`).test(text)) + 1;
+        const n = said.length === 1 ? said[0] : !said.length ? adj : 0;
+        if (!n) return undefined;
+        const plain = (e: WorldEntity): string => plainWords(entityName(e)), short = new RegExp(`^desk (?:${n}|${ORDINALS[n - 1] ?? n})$`);
+        if (stations(this.draft).some(e => !short.test(plain(e)) && ` ${plainWords(text)} `.includes(` ${plain(e)} `))) return undefined; // named in full
+        const here = stations(this.draft).filter(e => floorAt(this.draft, e.transform)?.id === this.hereFloor);
+        return here.find(e => new RegExp(`\\bdesk (?:${n}|${ORDINALS[n - 1] ?? n})$`).test(plain(e))) ?? here[n - 1];
+    }
     /** Best matches for a reference text. Returns [] if nothing matches; several when ambiguous. */
     lookup(refText: string, filter?: (e: WorldEntity) => boolean): WorldEntity[] {
         const text = ` ${this.restore(refText).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{M}\p{N} -]+/gu, ' ').replace(/\s+/g, ' ')} `;
@@ -467,6 +480,7 @@ class Planner {
             const refs = this.lastRefs.map(id => this.draft.entities.find(e => e.id === id)).filter((e): e is WorldEntity => !!e && (!filter || filter(e)));
             if (refs.length) return refs;
         }
+        const local = this.localDesk(text); if (local && (!filter || filter(local))) { this.lastScore = 399; return [local]; }
         let best = 0; let found: WorldEntity[] = []; this.lastScore = 0;
         for (const e of this.draft.entities) {
             if (filter && !filter(e)) continue;
@@ -737,7 +751,7 @@ class Planner {
         // look7 K113: a desk that is only the place or the subject is not the thing to add (“a cat on desk 2”, “make the desks closer together”)
         if (kind === 'station' && !kitProp) {
             // only the thing itself: without “i want to add”, “give me”, “a”, “two more”
-            const said = lower.trim().replace(/^(?:(?:i|we) (?:want|need)|i'?d like)\s+(?:to\s+)?/, '').replace(/^(?:add|have|put|place|get|make|create|build|give(?:\s+(?:me|us))?|install|insert|include|spawn|set ?up)\s+/, '');
+            const said = lower.trim().replace(/^(?:(?:i|we) (?:want|need)|i'?d like)\s+(?:(?:you|u)\s+)?(?:also\s+)?(?:to\s+)?(?:also\s+)?/, '').replace(/^(?:add|have|put|place|get|make|create|build|give(?:\s+(?:me|us))?|install|insert|include|spawn|set ?up)\s+/, '');
             const refuse = (thing: string): void => { this.notes.push(`I do not have “${this.restore(thing).trim()}” to add. I can add desks, screens, web walls, sofas, plants, lamps, rugs, bookshelves and whiteboards.`); };
             const same = /^(?:the|my|our|all|both|these|those)\s+(?:\S+\s+)?(?:desks|stations|workstations|terminals)\b/.test(said) || /^desks?\b.*\b(?:closer|nearer|apart|more space)\b/.test(said);
             const subject = /^\s*make\s+(?:the|my)\s+(\S+(?:\s+\S+)?)\s*$/.exec(lower), there = subject ? this.lookup(subject[1]) : [];
@@ -745,8 +759,8 @@ class Planner {
             const given = /^(?:the\s+|my\s+)?(?:desk|station)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+(?:a|an|some)\s+(.+)$/.exec(said);
             if (given && !addKind(` ${given[1]} `)) { refuse(given[1]); return; }
             const placed = /^(.*?)\s(?:between|on|onto|on top of|next to|near|beside|behind|in front of|under|over|above|around|against|to|by|at|for(?=\s+(?:the\s+|my\s+)?(?:desk|station)\s+(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b))\s/.exec(`${said} `);
-            const wanted = placed ? placed[1].replace(/^(?:(?:a|an|the|another|one more|one|some|more|few|\d+|two|three|four|five|six|seven|eight)(?:\s+|$))*/, '').trim() : '';
-            if (wanted && !addKind(` ${wanted} `) && !/\u0001/.test(wanted) && !agentsIn(wanted) && !/^(?:work(?:place|space)?|(?:work ?)?place|somewhere|spot|area|seat)$/.test(wanted)) { refuse(wanted); return; }
+            const wanted = placed ? placed[1].replace(/^(?:(?:a|an|the|another|one more|one|some|more|few|new|second|third|extra|next|\d+|two|three|four|five|six|seven|eight)(?:\s+|$))*/, '').trim() : '';
+            if (wanted && !/\b(?:at|on|to|by) (?:a|another) (?:new|separate|extra|second) (?:desk|station)\b/.test(said) && !addKind(` ${wanted} `) && !/\u0001/.test(wanted) && !agentsIn(wanted) && !/^(?:work(?:place|space)?|(?:work ?)?place|somewhere|spot|area|seat)$/.test(wanted)) { refuse(wanted); return; }
         }
         if (kitProp?.prop.category === 'table') { const extra = /\swith\s+(.+)$/.exec(lower)?.[1]; if (extra) this.notes.push(`This adds the table only. For the rest, say “add ${this.restore(extra).trim()} next to the table”.`); } // look7: the table was dropped without a word
         const kindIndex = kitProp ? kitProp.index : kindPosition(lower, kind);
@@ -1316,7 +1330,7 @@ class Planner {
         else if (/\bfront\b/.test(dest) && (/\bwall\b/.test(dest) || corner || /\bto the front\b/.test(dest))) { t.z = cz + D - r.hz - 1.6; changed = true; }
         if (/\bleft\b/.test(dest) && /\b(wall|side|corner|all the way)\b/.test(dest)) { t.x = cx - W + r.hx + 0.2; changed = true; }
         else if (/\bright\b/.test(dest) && /\b(wall|side|corner|all the way)\b/.test(dest)) { t.x = cx + W - r.hx - 0.2; changed = true; }
-        if (!changed && !dist && /\b(?:left|right)\b/.test(dest)) { // a little to that side, where nothing stands
+        if (!changed && !dist && /\b(?:left|right)\b/.test(dest) && !/\b(?:back|backwards?|forwards?|front)\b/.test(dest)) { // a little to that side, where nothing stands
             const way = /\bleft\b/.test(dest) ? -1 : 1;
             for (const by of [1, 0.75, 0.5, 1.5, 2, 2.5, 3, 4]) { const spot = { ...t, x: round(t.x + way * by) }; if (Math.abs(spot.x - cx) + r.hx <= W - 0.1 && !touches(this.draft, e, spot)) return spot; }
             this.notes.push(`There is no free spot just ${way < 0 ? 'left' : 'right'} of “${entityName(e)}”.`); return undefined;
@@ -1800,7 +1814,7 @@ export function planWithRules(world: WorldSpec, prompt: string, options: RulePla
     const p = new Planner(world);
     const s = options.wallSpot;
     if (s && [s.x, s.z, s.rotation, s.elevation].every(Number.isFinite)) p.wallSpot = { x: s.x, z: s.z, rotation: s.rotation, elevation: s.elevation };
-    p.keepKit = options.openGround !== true;
+    p.keepKit = options.openGround !== true; p.mainSaid = MAIN_PLACE.test(prompt.toLowerCase());
     if (options.at && Number.isFinite(options.at.x) && Number.isFinite(options.at.z)) { const r = p.roomAt(options.at); p.hereFloor = r?.floor ? r.id : undefined; p.hereRoom = r?.id; p.at = { x: options.at.x, z: options.at.z }; }
     p.run(String(prompt ?? '').slice(0, 2000));
     const final = p.ops.length ? applyWorldOps(world, p.ops) : undefined;

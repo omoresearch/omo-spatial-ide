@@ -54,6 +54,7 @@ import { fitLargeFloor, moduleRoomFootprints } from './world-scene-floor-hall'; 
 import { MODULES, pickModule } from '../common/room-modules'; // room modules
 import { arrivalPose, fadeGlide, floorAt, floorMover, FloorRail, floorVisibility, railEntries } from './world-scene-floors'; // HQ floors
 import { floorRooms } from '../common/world-model'; // HQ floors
+import { onModuleSeat } from '../common/floor-size'; // look7
 import { HQ_ID } from '../common/hq-floors'; // HQ floors
 import { LIGHT_RIG } from './world-look'; // beauty:foundation
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'; // beauty:foundation
@@ -635,7 +636,7 @@ export class RoomScene {
             const onKit = !!kitShell && this.onKitAnchor(kit!, entity); // sky:merge M1 — kit desks draw only the live screen
             const lines = entity.kind === 'decor' && entity.id.startsWith('sign-') ? topicBoardLines(world, entity.id) : undefined; // promise:onboarding (4)
             const dress = entity.kind === 'room' ? roomDressing(entity, world).pieces.map(p => [p.key, p.x, p.z, p.rotY]) : undefined; // beauty r2 (5): contents move -> re-dress
-            const key = JSON.stringify([{ ...entity, transform: undefined }, world.shell.theme, standing, onKit, kitShell && entity.kind === 'decor' ? kit!.id : '', lines, dress]);
+            const key = JSON.stringify([{ ...entity, transform: undefined }, world.shell.theme, standing, onKit, this.onModuleDesk(entity), kitShell && entity.kind === 'decor' ? kit!.id : '', lines, dress]);
             const item = this.entities.get(entity.id);
             if (item && item.key === key) {
                 if (JSON.stringify(item.entity.transform) !== JSON.stringify(entity.transform)) { placeRoot(item.built.root, entity); refreeze(item.built.root); }
@@ -644,7 +645,7 @@ export class RoomScene {
             }
             if (item) { this.worldRoot.remove(item.built.root); disposeTree(item.built.root); this.screens.delete(entity.id); this.lamps.delete(entity.id); }
             const built = this.buildEntity(entity, jungle, standing, onKit ? kit : undefined, kitShell ? kit : undefined, lines);
-            if (world.shell.theme === 'skyline' && !onKit && !(entity.kind === 'station' && floorAt(world, entity.transform))) restyleForSkyline(built.root); // sky:render (HQ floors: module desks keep the kit screen)
+            if (world.shell.theme === 'skyline' && !onKit && !this.onModuleDesk(entity)) restyleForSkyline(built.root); // sky:render (HQ floors: module desks keep the kit screen)
             this.worldRoot.add(built.root); freezeTree(built.root);
             this.entities.set(entity.id, { entity, key, built, label: item?.label });
             if (built.screen) { built.screen.userData.screenOf = entity.id; built.screen.userData.screenKind = entity.kind; this.screens.set(entity.id, built.screen); }
@@ -1093,6 +1094,11 @@ export class RoomScene {
         return this.propLoader ??= this.kitLoaders.get(kit.id) ?? new SkylineKitLoader(this.renderer, kit);
     }
     /** sky:merge M1 — a station on a kit desk anchor (the baked desk + monitor body are in the shell). */
+    /** look7 K127: only a desk at a built-in seat is drawn as a screen; anywhere else it brings its own table. */
+    private onModuleDesk(entity: WorldEntity): boolean {
+        const floor = entity.kind === 'station' && this.world ? floorAt(this.world, entity.transform) : undefined;
+        return !!floor && roomModule(floor) === 'studio' && onModuleSeat(floor, 'studio', entity.transform);
+    }
     private onKitAnchor(kit: StyleKit, entity: WorldEntity): boolean {
         return entity.kind === 'station' && kitDeskIndex(kit, entity.transform) >= 0;
     }
@@ -1104,7 +1110,7 @@ export class RoomScene {
                 const card = { name: (entity.label ?? entity.station.name).slice(0, 26), tabs: entity.station.tabs.map(t => t.name).join(' · ').slice(0, 40), start: (entity.station.tabs[0]?.name ?? 'Shell').slice(0, 24) }; /* world-ui (g) */ const renamed = !!surface.card && (surface.card.name !== card.name || surface.card.tabs !== card.tabs || surface.card.start !== card.start);
                 if (surface.card?.name !== card.name || surface.card?.tabs !== card.tabs || surface.card?.start !== card.start) { surface.card = card; surface.layout = undefined; }
                 const floor = this.world ? floorAt(this.world, entity.transform) : undefined; // HQ floors: a studio desk is the baked bench seat; draw only its live screen
-                const moduleDesk = floor && roomModule(floor) === 'studio' ? { deskScreen: { y: 1.1, z: -0.236, width: 0.69, height: 0.4 } } : undefined;
+                const moduleDesk = floor && this.onModuleDesk(entity) ? { deskScreen: { y: 1.1, z: -0.236, width: 0.69, height: 0.4 } } : undefined;
                 const built = deskKit ? buildKitStation(entity, deskKit, surface.texture) : moduleDesk ? buildKitStation(entity, moduleDesk, surface.texture) : buildStation(entity, jungle, surface.texture); // sky:merge M1
                 // world-ui r4/3: a renamed desk (the starter world replacing the default one) repaints its card at once: one name, from the world model.
                 if (renamed) surface.frame = undefined;

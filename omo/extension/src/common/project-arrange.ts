@@ -60,7 +60,7 @@ const LAYOUT_SHAPES = /\b(u[- ]?shape|horseshoe|row|line|grid)\b/i;
 /** "arrange it based on the code base", "do it urself", "one area per service", with casual spelling. */
 export function isSmartArrangeRequest(prompt: string): boolean {
     const s = ` ${String(prompt ?? '').toLowerCase().replace(/[’']/g, '').replace(/\s+/g, ' ')} `;
-    if (/^ (?:(?:pls|please|can you|could you) )*(?:swap|switch|exchange) .+ (?:and|with) /.test(s)) return false; // look7 K117: “swap the plan desk and the code desk” is two moves, not a new layout
+    if (/^ (?:(?:pls|please|can you|could you) )*(?:swap|switch|exchange) .+ (?:and|with) /.test(s) && !/\b(?:arrange|organi[sz]e|lay ?out|sort)\b/.test(s)) return false; // look7 K117: “swap the plan desk and the code desk” is two moves, not a new layout
     if (!ARRANGE_VERB.test(s)) return false;
     if (LAYOUT_SHAPES.test(s) && !PROJECT_REF.test(s)) return false; // "arrange the desks in a U-shape" stays a rules command
     return PROJECT_REF.test(s) || SELF_DECIDE.test(s);

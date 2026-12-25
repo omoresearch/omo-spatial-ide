@@ -488,3 +488,29 @@ test('K117: a swap is not taken for “arrange around the project”', () => {
     for (const q of ['swap the plan desk and the code desk', 'pls swap the code desk with the review desk', 'switch the plan desk and the code desk']) assert.equal(isSmartArrangeRequest(q), false, q);
     for (const q of ['arrange it based on the code base', 'organize the desks around my project']) assert.equal(isSmartArrangeRequest(q), true, q);
 });
+test('review 16: “I want you to add a desk” works, and “looks like” does not eat the request', () => {
+    const run = q => lib('common/casual-admin.js').planRequest(kitWorld(), q), kinds = q => run(q).ops.filter(o => o.op === 'add').map(o => o.entity.kind);
+    for (const q of ['i want you to add a desk', 'i need you to add a desk', "i'd like you to add a desk", 'i want u to add a desk', 'i want you to create 2 desks', 'i want also to add a desk', 'I want you to add a desk and a lamp', 'add a new one next to desk one', 'add a second one next to desk one', 'add an extra one by desk two', 'add tests to a new desk', 'add a tester at a new desk', 'add 4 desks so it looks like a classroom']) assert.ok(kinds(q).includes('station'), q);
+    assert.ok(kinds('build a room that looks like a lab with 3 desks').includes('room'));
+    for (const q of ['make it look like space', 'i want it to look like a castle', 'make this room look like a jungle', 'put a cat on desk 2']) assert.deepEqual(run(q).ops, [], q);
+});
+test('K124: in another room, “desk 2” is that room’s desk 2', () => {
+    const r = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'make a meeting room').ops); assert.ok(r.ok);
+    const w = r.world, room = w.entities.find(e => e.kind === 'room'), at = { x: room.transform.x, z: room.transform.z }, local = w.entities.filter(e => e.kind === 'station' && Math.abs(e.transform.x - at.x) < 10).map(e => e.id), hq = w.entities.filter(e => e.kind === 'station' && !local.includes(e.id)).map(e => e.id);
+    const ids = (q, o) => lib('common/casual-admin.js').planRequest(w, q, o).ops.map(x => x.id);
+    for (const q of ['remove desk 2', 'remove desk two', 'remove the second desk', 'remove meeting room desk 2']) assert.deepEqual(ids(q, { at }), [local[1]], q);
+    assert.deepEqual(ids('swap desk 1 and desk 2', { at }), [local[0], local[1]]); assert.ok(!ids('remove desk 1 and desk 2', { at }).some(id => hq.includes(id)), 'two at once is refused, never taken from HQ');
+    assert.deepEqual(ids('remove desk 2 in hq', { at }), [hq[1]]); assert.deepEqual(ids('remove desk 2'), [hq[1]]); assert.deepEqual(ids('remove desk 2', { at: { x: 0, z: 0 } }), [hq[1]]);
+});
+test('K127: a desk that left the built-in table is not drawn as a bare screen', () => {
+    const { onModuleSeat } = lib('common/floor-size.js'), r = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'make a meeting room').ops); assert.ok(r.ok);
+    const room = r.world.entities.find(e => e.kind === 'room'), at = { x: room.transform.x, z: room.transform.z }, desks = w => w.entities.filter(e => e.kind === 'station' && Math.abs(e.transform.x - at.x) < 10);
+    assert.equal(desks(r.world).length, 3); for (const e of desks(r.world)) assert.ok(onModuleSeat(room, 'studio', e.transform), e.id);
+    const n = applyWorldOps(r.world, lib('common/casual-admin.js').planRequest(r.world, 'clean this place up', { at }).ops); assert.ok(n.ok);
+    for (const e of desks(n.world)) assert.ok(!onModuleSeat(room, 'studio', e.transform), e.id);
+    const scene = fs.readFileSync(path.join(__dirname, '../src/browser/room-scene.ts'), 'utf8'); assert.match(scene, /onKit, this\.onModuleDesk\(entity\), kitShell/, 'a move off the table redraws the desk');
+});
+test('K125: an app invite opened in a browser is never redeemed by the page', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../../server/src/server.cjs'), 'utf8'), js = /const JOIN_APP_JS = `([\s\S]*?)`;/.exec(src)[1];
+    assert.doesNotMatch(js, /fetch|api\/join/); assert.match(src, /url\.pathname === '\/join' \? joinPage\(\) : appInvitePage\(\)/); assert.doesNotMatch(src, /Connect to a room server/);
+});

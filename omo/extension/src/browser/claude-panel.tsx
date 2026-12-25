@@ -133,7 +133,9 @@ export class OmoClaudePanel {
     private session?: TerminalWidget;
 
     @postConstruct()
-    protected init(): void { this.launcher.onAsk = question => { void this.start(question); }; this.launcher.onContinue = () => { void this.start('', true); }; }
+    protected init(): void {
+        this.terminals.onDidCreateTerminal(t => { if (t.id === CLAUDE_TERMINAL_ID) t.onDidOpenFailure(() => this.attachFailed.add(t)); }); // it can fail before anyone asks
+        this.launcher.onAsk = question => { void this.start(question); }; this.launcher.onContinue = () => { void this.start('', true); }; }
 
     /** Show Claude in the right panel: the running session if there is one, else the launcher. Starts nothing. */
     async reveal(activate = false): Promise<void> {
@@ -148,6 +150,7 @@ export class OmoClaudePanel {
     /** r4 review: after a page reload Theia restores the Claude terminal by itself; use it (it re-attached to the live Claude). */
     private adoptRestored(): Promise<void> { return this.adopting ??= this.adoptOnce().finally(() => { this.adopting = undefined; }); }
     private adopting?: Promise<void>;
+    private readonly attachFailed = new WeakSet<TerminalWidget>();
     private async adoptOnce(): Promise<void> {
         if (this.session && !this.session.isDisposed) return;
         // look7 K120: standing up asked before the layout was back, so the live Claude (and its waiting approval) was dropped
@@ -157,9 +160,10 @@ export class OmoClaudePanel {
         if (!restored || restored.isDisposed) return;
         // After a backend restart the old process is gone: the re-attach fails, so drop the widget and the launcher offers
         // "Continue it". The id is also -1 WHILE it re-attaches, so wait for the answer first.
-        if (!await reattached(restored)) { if (!restored.isDisposed) restored.dispose(); return; }
+        if (this.attachFailed.has(restored) || !await reattached(restored)) { if (!restored.isDisposed) restored.dispose(); return; }
         if (restored.isDisposed || this.session && !this.session.isDisposed) return;
         this.adopt(restored);
+        restored.onDidOpenFailure(() => { if (!restored.isDisposed) restored.dispose(); }); // the server restarted later: offer “Continue it”
         if (this.launcher.isAttached) this.launcher.close();
     }
     private adopt(widget: TerminalWidget): void {
@@ -196,7 +200,7 @@ export class OmoClaudePanel {
                 iconClass: 'codicon codicon-sparkle', shellPath: claude.path, shellArgs: claudeArgs(claude.args, question, session)
             });
             widget.title.caption = 'Claude Code in this project';
-            await widget.start();
+            try { await widget.start(); } catch (error) { widget.dispose(); throw error; }
             markLastConversation(root.toString(), session.id); // r4: after a restart the launcher offers Continue
             this.adopt(widget);
             this.shell.addWidget(widget, { area: 'right', rank: 100 });

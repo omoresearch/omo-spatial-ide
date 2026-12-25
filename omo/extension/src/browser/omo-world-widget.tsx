@@ -221,7 +221,7 @@ export class OmoWorldWidget extends ReactWidget {
             propose: proposal => { shared.propose({ ...proposal }); },
             apply: () => shared.apply(),
             discard: () => shared.discard(),
-            undo: () => shared.undo(), get undoLabel() { return shared.undoLabel; }, redo: () => shared.redo(), get redoLabel() { return shared.redoLabel; }, // smart-arrange: "undo that"
+            undo: () => shared.undo(), get undoLabel() { return shared.undoLabel; }, redo: () => shared.redo(), get redoLabel() { return shared.redoLabel; }, get redoRemoves() { return shared.redoRemoves; }, // smart-arrange: "undo that"
             subscribe: listener => shared.onChange(() => listener()) };
         if (!this.project || !this.room || this.configuring) return undefined;
         const uri = this.project.toString();

@@ -263,6 +263,9 @@
     .omo-focus-layer[data-many="true"] .omo-focus-bar [data-testid="focus-exit"] kbd { display: none; }
     .omo-focus-layer[data-many="true"] .omo-focus-desk-short { display: inline; min-width: 10px; text-align: center; }
 }
+/* look7 K126: Resume is the way back after a restart, so it keeps its words at every width. */
+.omo-focus-layer .omo-focus-bar .omo-focus-tab-new.is-revive .omo-focus-tab-label { display: inline; }
+.omo-focus-pane-idle button.omo-focus-pane-idle-action { border: 0; cursor: pointer; font: inherit; font-weight: 600; }
 /* Overview camera: attaching needs first person, so the launcher hides. */
 .omo-scene-wrap:not(.omo-walking) .omo-focus-launch { display: none; }
 

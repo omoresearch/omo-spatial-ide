@@ -170,6 +170,8 @@ export class WorldStore {
         return local;
     }
     get undoLabel(): string | undefined { return this.undoStack[this.undoStack.length - 1]?.label; }
+    /** look7: the undone change takes something away, or swaps the whole world. */
+    get redoRemoves(): boolean { const e = this.redoStack[this.redoStack.length - 1]; if (!e) return false; const after = new Set(e.after.entities.map(x => x.id)); return e.before.entities.some(x => !after.has(x.id)); }
     get redoLabel(): string | undefined { return this.redoStack[this.redoStack.length - 1]?.label; }
 
     onChange(listener: (change: WorldStoreChange) => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }

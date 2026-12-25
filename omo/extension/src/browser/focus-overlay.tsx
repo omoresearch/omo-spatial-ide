@@ -132,6 +132,8 @@ function FocusPane(props: { station: TerminalWorkstation; frame: MonitorFrame; d
     const [menu, setMenu] = React.useState<{ x: number; y: number }>();
     const closeMenu = React.useCallback(() => setMenu(undefined), []);
     const idle = desk.state.phase === 'idle' && !props.frame.lines.length;
+    const stopped = desk.state.phase === 'interrupted' && !props.frame.lines.some(l => l.trim()); // look7 K126: the pane shrank to the one word "interrupted"
+    const stoppedTab = stopped ? desk.state.workspace?.tabs.find(t => t.id === desk.state.activeTabId) : undefined;
     const back = (): void => active ? props.refocus() : props.activate();
     const wheel = (event: React.WheelEvent): void => { void desk.controller?.wheel(-Math.sign(event.deltaY) * 3); };
     const contextMenu = (event: React.MouseEvent): void => {
@@ -154,6 +156,12 @@ function FocusPane(props: { station: TerminalWorkstation; frame: MonitorFrame; d
                     <strong>{DESK_LABEL[station]} is not open yet</strong>
                     <span className="omo-focus-pane-idle-action" role="button" aria-label={`Open ${DESK_LABEL[station]} here`}><Icon name="keyboard" size={14} />Open {DESK_LABEL[station]} here</span>
                     <small>The keys move here too. Same as clicking its monitor in the room. No agent starts.</small>
+                </div>
+                : stopped ? <div className="omo-focus-pane-idle is-stopped" data-testid={`focus-pane-stopped-${station}`}>
+                    <Icon name="refresh" size={28} />
+                    <strong role="status">{desk.state.statusText}</strong>
+                    {stoppedTab && <button type="button" className="omo-focus-pane-idle-action" data-testid={`focus-pane-revive-${station}`} onPointerUp={event => event.stopPropagation()}
+                        onClick={() => desk.controller?.requestRevive(stoppedTab.id)}><Icon name="refresh" size={14} />{stoppedTab.kind === 'shell' ? 'Start' : 'Resume'} {stoppedTab.name}</button>}
                 </div>
                 : <FocusTerminalView frame={props.frame} fontSize={fontSize} cols={desk.state.cols} rows={desk.state.rows} />}
             {menu && <TerminalMenu at={menu} screen={screen.current} controller={desk.controller} close={closeMenu} refocus={props.refocus} />}

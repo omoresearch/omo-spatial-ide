@@ -33,7 +33,7 @@ test('the panel terminal re-attaches on a page reload (not transient, kind not "
     assert.match(src, /export const CLAUDE_TERMINAL_KIND = 'omo-claude';/);
     assert.match(src, /destroyTermOnClose: true, useServerTitle: false, kind: CLAUDE_TERMINAL_KIND,/);
     assert.doesNotMatch(src, /isTransient: true/);
-    assert.match(src, /if \(!await reattached\(restored\)\) \{ if \(!restored\.isDisposed\) restored\.dispose\(\); return; \}/);
+    assert.match(src, /if \(this\.attachFailed\.has\(restored\) \|\| !await reattached\(restored\)\) \{ if \(!restored\.isDisposed\) restored\.dispose\(\); return; \}/);
 });
 
 // look7 K120: the id is -1 while the terminal re-attaches; that was taken for a failure and a live Claude was dropped
@@ -54,7 +54,7 @@ test('the launcher offers "Continue it" only on a click; the panel marks the pro
     assert.match(src, /data-testid="claude-continue" disabled=\{this\.starting\} onClick=\{\(\) => this\.onContinue\(\)\}/);
     assert.match(src, /this\.launcher\.onContinue = \(\) => \{ void this\.start\('', true\); \}/);
     const start = src.slice(src.indexOf('async start('));
-    assert.match(start, /await widget\.start\(\);\n\s+markLastConversation\(root\.toString\(\), session\.id\);/);
+    assert.match(start, /await widget\.start\(\); \} catch \(error\) \{ widget\.dispose\(\); throw error; \}\n\s+markLastConversation\(root\.toString\(\), session\.id\);/);
     const reveal = src.slice(src.indexOf('async reveal('), src.indexOf('async start('));
     assert.doesNotMatch(reveal, /newTerminal|start\(/, 'revealing still starts nothing');
 });

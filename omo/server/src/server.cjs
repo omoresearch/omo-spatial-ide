@@ -23,10 +23,25 @@ function joinPage() {
 <form id="f"><label>Your name<input id="name" maxlength="32" required autocomplete="nickname"></label><button>Join room</button></form>
 <p id="status" role="status"></p>
 <section id="done" hidden><h2>You joined <span id="room"></span></h2>
-<p>This is your room key. It is shown <b>only once</b>. Paste it into Omo (Room → Connect to a room server). Keep it private: anyone with it can enter as you.</p>
+<p>This is your room key. It is shown <b>only once</b>. It is for a room client that asks for a room key. The Omo app joins with an invite link instead. Keep it private: anyone with it can enter as you.</p>
 <textarea id="token" readonly rows="3"></textarea><button id="copy" type="button">Copy key</button>
 <p>Server: <code id="server"></code></p></section></main><script src="/join.js"></script></html>`;
 }
+/** look7 K125: an app invite link opened in a browser. It must NOT redeem: the invite works once and the app needs it. */
+function appInvitePage() {
+    return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Join an Omo room</title><link rel="stylesheet" href="/join.css">
+<main><h1>Join this room in the Omo app</h1>
+<section id="how"><p>This link works inside the Omo app. Opening this page did not use it up.</p>
+<ol><li>Copy the invite link.</li><li>In Omo, press Ctrl+K (Cmd+K on a Mac) and choose <b>Share or join a room</b>.</li><li>Under <b>Join a remote room</b>, paste it into <b>Invite link</b> and press <b>Join room</b>.</li></ol>
+<label>Invite link<textarea id="link" readonly rows="3"></textarea></label><button id="copy" type="button">Copy invite link</button></section>
+<p id="status" role="status"></p></main><script src="/join-app.js"></script></html>`;
+}
+const JOIN_APP_JS = `(function(){var st=document.getElementById('status'),t=document.getElementById('link');
+if(!/(?:^#|&)invite=[^&]+/.test(location.hash)){document.getElementById('how').hidden=true;st.textContent='This link has no invite in it. Ask the room owner for a new link.';return;}
+t.value=location.href;history.replaceState(null,'',location.pathname);
+document.getElementById('copy').addEventListener('click',function(){t.select();var ok=function(){st.textContent='Copied. Now paste it in Omo.'},no=function(){var done=false;try{done=document.execCommand('copy')}catch(e){}if(done)ok();else st.textContent='Press Ctrl+C (Cmd+C on a Mac) to copy the selected link.'};
+if(navigator.clipboard)navigator.clipboard.writeText(t.value).then(ok,no);else no();});})();`;
 const JOIN_CSS = 'body{font:16px system-ui,sans-serif;max-width:34rem;margin:3rem auto;padding:0 1rem;color:#e8ecf4;background:#11141c}input,button,textarea{font:inherit;padding:.55rem;margin:.3rem 0;width:100%;box-sizing:border-box}button{cursor:pointer}textarea{font-family:ui-monospace,monospace;font-size:.85rem}code{word-break:break-all}#status{min-height:1.4rem}';
 const JOIN_JS = `(function(){var m=/(?:^#|&)invite=([^&]+)/.exec(location.hash);var inv=m?decodeURIComponent(m[1]):'';history.replaceState(null,'',location.pathname);
 var st=document.getElementById('status');if(!inv){st.textContent='This link has no invite in it. Ask the room owner for a new link.';document.getElementById('f').hidden=true;return;}
@@ -98,8 +113,9 @@ function createServer(opts) {
         if (!originOk(req.headers.origin)) { send(res, 403, { error: 'Origin not allowed.' }); return; }
         try {
             if (req.method === 'GET' && url.pathname === '/healthz') { send(res, 200, { ok: true, service: 'omo-room-server', protocol: PROTOCOL_VERSION }); return; }
-            if (req.method === 'GET' && (url.pathname === '/join' || url.pathname.startsWith(IDE_INVITE_PATH))) { /* t2:pkg: Omo app invite links open the same page */ send(res, 200, joinPage(), 'text/html; charset=utf-8', { 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" }); return; }
+            if (req.method === 'GET' && (url.pathname === '/join' || url.pathname.startsWith(IDE_INVITE_PATH))) { /* t2:pkg: Omo app invite links open the same page */ send(res, 200, url.pathname === '/join' ? joinPage() : appInvitePage(), 'text/html; charset=utf-8', { 'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" }); return; }
             if (req.method === 'GET' && url.pathname === '/join.js') { send(res, 200, JOIN_JS, 'text/javascript; charset=utf-8'); return; }
+            if (req.method === 'GET' && url.pathname === '/join-app.js') { send(res, 200, JOIN_APP_JS, 'text/javascript; charset=utf-8'); return; }
             if (req.method === 'GET' && url.pathname === '/join.css') { send(res, 200, JOIN_CSS, 'text/css; charset=utf-8'); return; }
             if (req.method === 'POST' && url.pathname === '/api/join') {
                 if (!/^application\/json\b/i.test(req.headers['content-type'] || '')) { send(res, 415, { error: 'Send JSON.' }); return; }

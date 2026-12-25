@@ -75,7 +75,7 @@ export function planRequest(world: WorldSpec, prompt: string, options: Parameter
     if (whole) { const c = casualRequest(world, prompt); if (c && 'rewrite' in c) return planWithRules(world, c.rewrite, options); }
     // look7 K116/K118: about the light or the style of this place, never a new room or a sofa
     const early = /^(?:make|get|turn|have|i want) (?:the |this |my |our )?(?:room|place|office|world|it|everything|here)(?: in here)?(?: to be| look| feel)?(?: a (?:bit|little|lot)| much| way)? (?:darker|dark|brighter|bright|lighter)$/.test(short)
-        || /\blook(?:s|ing)? (?:more )?like (?!a? ?(?:mess|this|that|it)\b)/.test(short) && !/\b(?:room|desk) (?:called|named)\b/.test(short);
+        || /^(?:(?:make|get|have|let|i want|i need) )?(?:it|this|everything|(?:the |this |my |our )?(?:room|place|office|world))(?: in here)? (?:to |should )?look(?:s|ing)? (?:more )?like (?!a? ?(?:mess|this|that|it)\b)(?!.*\bwith \d)/.test(short);
     if (early) { const c = casualRequest(world, prompt); if (c) return 'answer' in c ? { ...planWithRules(world, 'hello', options), ops: [], steps: [], notes: [], summary: '', proposal: null, explanation: c.answer } : planWithRules(world, c.rewrite, options); }
     const plan = planWithRules(world, prompt, options), said = `${plan.explanation} ${plan.notes.join(' ')}`;
     const nearWindow = /could not find|Where should/i.test(said) && /\bwindows?\b/i.test(prompt);
