@@ -132,7 +132,8 @@ import { RuntimeSnapshot, ReturnRecord, returnRecord, sinceYouLeft } from '../co
 import { mergeStatus } from '../common/agent-status-signals'; // promise-agent
 import { worldFromPack, worldPackId } from '../common/world-pack'; // World Director
 import type { WorldPack } from '../common/world-pack'; // World Director
-import { addAcks, applyAcks, areaViews, deskLoopCards, doneCheckIds, needsYouList, paletteLoopRows, parseLoopSource, readAcks, toLoops, DEMO_AREAS, LOOPS_ACK_KEY, PROJECT_SOURCE_STALE_MS, type AreaView, type DeskAgentInput, type Loop, type LoopAcks, type LoopSourceDoc } from '../common/open-loops'; // open loops v1
+import { areaLinksFor, boardLink, ROOM_AREAS_STALE_MS } from '../common/room-areas'; // shared room areas
+import { addAcks, applyAcks, areaLoopCards, areaViews, deskLoopCards, doneCheckIds, needsYouList, paletteLoopRows, parseLoopSource, readAcks, toLoops, DEMO_AREAS, LOOPS_ACK_KEY, PROJECT_SOURCE_STALE_MS, type AreaView, type DeskAgentInput, type Loop, type LoopAcks, type LoopSourceDoc } from '../common/open-loops'; // open loops v1
 import { roomRect } from '../common/world-model'; // open loops v1
 // --- end w2:onboard ---
 
@@ -341,6 +342,16 @@ export class OmoWorldWidget extends ReactWidget {
     }
     private recomputeLoops(): void {
         const now = Date.now(), desks = deskLoopCards(this.deskLoopInputs(now));
+        // shared room areas: in a shared room with areas everyone reads the server's signs; this computer's own cards stay out
+        const roomAreas = this.remoteRoom?.state.status.phase === 'joined' ? this.remoteRoom.state.status.areas : undefined;
+        if (roomAreas) {
+            const mine = applyAcks(toLoops(areaLoopCards(roomAreas.areas), [], now), this.readLoopAcks());
+            this.loopList = mine; this.loopViews = areaViews(roomAreas.areas.map(a => a.name), mine, now, { shared: true, sourceAgeMs: now - roomAreas.at, staleMs: ROOM_AREAS_STALE_MS });
+            this.node.dataset.loopNeeds = needsYouList(mine).map(l => l.id).join(','); this.node.dataset.loopSource = 'room';
+            this.worldScene?.setRoomLoops(new Map(this.loopViews.map(v => [v.area.toLowerCase(), v])), true);
+            if (this.paletteOpen) this.update();
+            return;
+        }
         const loops = applyAcks(toLoops([...(this.loopDoc?.cards ?? []), ...desks], DEMO_AREAS, now), this.readLoopAcks());
         const rooms = (this.loopWorld()?.entities ?? []).filter(e => e.kind === 'room').map(e => (e.label ?? e.id));
         const areas = [...new Set([...rooms, ...(this.loopDoc?.source === 'kanban' ? DEMO_AREAS.map(r => r.area) : []), ...loops.map(l => l.area)])];
@@ -356,6 +367,15 @@ export class OmoWorldWidget extends ReactWidget {
         this.worldScene?.setRoomLoops(new Map(views.map(v => [v.area.toLowerCase(), v])));
         if (this.paletteOpen) this.update();
     }
+    /** shared room areas — a board or note stand in a shared room opens its Discord channel or thread. */
+    private openBoard = (id: string): boolean => {
+        const status = this.remoteRoom?.state.status; if (status?.phase !== 'joined') return false;
+        const entity = this.loopWorld()?.entities.find(e => e.id === id), link = entity && boardLink(status.areas, entity); if (!link) return false;
+        this.worldScene?.releaseTyping(); this.windows.openNewWindow(link.url, { external: true });
+        this.feedback = `Opening ${link.label} in Discord.`; this.update();
+        return true;
+    };
+    private areasKey = '';
     private loopTicks = 0;
     private loopBusy = false;
     private async refreshLoops(): Promise<void> {
@@ -632,7 +652,7 @@ export class OmoWorldWidget extends ReactWidget {
         try {const saved=sessionStorage.getItem('omo.presence.tab.v1');if(saved&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(saved))this.tabIdentity=saved;sessionStorage.setItem('omo.presence.tab.v1',this.tabIdentity);}catch{/* Memory-only identity; never guesses another tab's terminals. */}
         this.pointer=new SharedPointerController({scene:()=>this.worldScene as unknown as PointerScene|undefined,colour:()=>{const me=this.presenceState.snapshot?.members.find(m=>m.id===this.presenceState.snapshot?.selfId);return me?.colour?PRESENCE_COLOUR_HEX[me.colour]:undefined;}}); // promise:share
         this.toDispose.push({dispose:()=>{this.pointer?.dispose();this.pointer=undefined;}});
-        this.presence=new PresenceController({service:this.presenceService,pose:()=>{const base=this.worldScene?.getPlayerPose()??{...PLAYER_HOME};return this.pointer?this.pointer.pose(base):base;}/* promise:share: + pointer spot while Q is held */,schedule:(fn,ms)=>window.setTimeout(fn,ms),cancel:id=>window.clearTimeout(id as number),onChange:state=>this.presenceChanged(state)});
+        this.presence=new PresenceController({every:()=>this.presenceRouter.route==='remote'&&(this.presenceState.snapshot?.members.length??0)<=4?100:200/* every pose is sent to everyone: larger rooms keep 5 a second */,service:this.presenceService,pose:()=>{const base=this.worldScene?.getPlayerPose()??{...PLAYER_HOME};return this.pointer?this.pointer.pose(base):base;}/* promise:share: + pointer spot while Q is held */,schedule:(fn,ms)=>window.setTimeout(fn,ms),cancel:id=>window.clearTimeout(id as number),onChange:state=>this.presenceChanged(state)});
         this.toDispose.push({dispose:()=>{void this.presence?.dispose().catch(()=>undefined);}});
         // --- omo voice lane (mount hook): read-only access to presence, scene and desks. Starts nothing. ---
         this.voiceHub=new VoiceHub({presenceService:this.presenceService,voiceSettings:this.voiceSettings/* w2:voice */,presence:()=>this.presenceState,scene:()=>this.worldScene,layout:()=>this.room?.layout??'classic',
@@ -708,7 +728,7 @@ export class OmoWorldWidget extends ReactWidget {
                     }
                 });}/* look7 */,
             presence:()=>this.presenceState,agents:()=>this.voiceHub?.state.agents??[],seedWorld:()=>{const w=this.savedWorld();if(!w)return undefined;try{return cleanShareWorld(w).world;}catch{return undefined;}}/* promise:share: the CURRENT world, cleaned like a shared world file (no plan text, no Hermes profiles, no private labels) */,
-            schedule:(fn,ms)=>window.setTimeout(fn,ms),cancel:id=>window.clearTimeout(id as number),onChange:()=>{this.deskWatch?.sync()/* presence v1 */;this.update();},
+            schedule:(fn,ms)=>window.setTimeout(fn,ms),cancel:id=>window.clearTimeout(id as number),onChange:()=>{this.deskWatch?.sync()/* presence v1 */;const s=this.remoteRoom?.state.status,k=`${s?.phase}|${s?.areas?.at}`;if(k!==this.areasKey){this.areasKey=k;this.recomputeLoops();}/* shared room areas */this.update();},
             voiceTransport:t=>{void this.voiceHub?.useTransport(t);}/* t3:mp2 */});
         // presence v1: read-only desk watching rides the same remote room connection. Starts nothing, types nothing.
         this.deskWatch=new DeskWatchController(this.remoteRoomService,{joined:()=>this.remoteRoom?.state.status.phase==='joined',paused:()=>this.remoteRoom?.state.status.phase==='reconnecting',onResumed:n=>{const text=`The room is back. You still share ${n} desk${n===1?'':'s'}. Open Share to stop.`;this.hudHub?.toast('info',text);if(this.seat.seated)void this.messages.info(text,{timeout:8000});},role:()=>this.remoteRoom?.state.status.role,
@@ -1029,6 +1049,7 @@ export class OmoWorldWidget extends ReactWidget {
         /* open loops v1: every loop that needs you, oldest first (loop + age + one-line why); then each area's one loop */
         for (const r of paletteLoopRows(this.loopList, this.loopViews, this.loopsShared(), Date.now())) { const room = this.loopRoomId(r.loop.area); // look5: shared rooms get the state word only
             ownView.add(r.id); out.push({ id: r.id, group: r.group, label: r.label, hint: r.hint, keepHint: true, icon: room ? 'walk' : 'window', disabled: !room && r.loop.kind !== 'desk', run: () => this.goToLoop(r.loop) }); }
+        for (const [i, l] of areaLinksFor(this.remoteRoom?.state.status).entries()) out.push({ id: `area-link-${i}`, group: 'Rooms', label: `Open in Discord: ${l.label}`, hint: l.area, icon: 'window', run: () => { this.closePalette(); this.windows.openNewWindow(l.url, { external: true }); } }); // shared room areas
         /* rooms spike: one room per project — every room this device visited, with what is still running there */
         for (const r of roomEntries(readRooms(safeStorage()), this.project?.path.fsPath(), this.roomActivity, Date.now())) out.push({ id: `project-room-${r.path}`, group: 'Rooms', label: r.label, hint: r.hint, icon: r.running ? 'terminal' : 'walk', disabled: r.current, run: () => this.goToRoom(r.path) });
         if (this.homeService) out.push({ id: 'new-project-room', group: 'Rooms', label: 'New project room…', hint: 'A new project folder with its room ready: desks, a live shell, agents one click away', icon: 'plus', run: this.newProjectRoom });
@@ -1208,6 +1229,7 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
     private binding(station: string = this.activeStation): StationBinding | undefined {
         return this.stations.binding(station, this.bindingContext()); // w2:runtime (legacy ids keep 'terminal-1' / 'terminal-2')
     }
+    private arrivedAt=0; // 0 = not in a room, >0 = when I came in, -1 = settled
     private presenceChanged(state:PresenceState):void {
         const old=this.personalRoom;
         this.presenceState=state;
@@ -1215,6 +1237,10 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
         // w2:mp-client: a remote room keeps this person's own desks (their own backend), so no per-room desk scoping.
         if(state.phase==='joined'&&state.join&&this.presenceRouter.route!=='remote')this.personalRoom=state.join;
         this.worldScene?.setPeers(state.snapshot?.members.filter(m=>m.id!==state.snapshot?.selfId)??[]);
+        // shared room: once, 1.2 s after you come in (the shared world is drawn by then), step off anybody you landed on
+        if(state.phase!=='joined')this.arrivedAt=0;else if(this.arrivedAt===0)this.arrivedAt=Date.now();
+        if(this.arrivedAt>0&&Date.now()-this.arrivedAt>1200){const others=(state.snapshot?.members??[]).filter(m=>m.id!==state.snapshot?.selfId).map(m=>m.pose);
+            if(Date.now()-this.arrivedAt>6000||this.worldScene?.stepAsideOnArrival(others))this.arrivedAt=-1;}
         if(this.personalRoom&&(old?.roomId!==this.personalRoom.roomId||old?.clientId!==this.personalRoom.clientId)){
             this.worldScene?.releaseTyping();
             this.stations.reconnectSaved(this.bindingContext()); // w2:runtime
@@ -1761,7 +1787,7 @@ const w = this.currentWorldStore()?.world, hall = !!w && !!activeKit(w)?.hall; /
                     {this.room && !this.configuring && !this.immersive.mode.active && <div className="omo-console-dock" onPointerDownCapture={()=>this.worldScene?.releaseTyping()}>
                         {this.dockPieces(taskSourceUri)}
                     </div>}
-                    <SceneView key={`${theme}:${layout}:${this.configuring ? this.draftKit : this.room?.kit ?? 'hermes-desk'}:${this.presetRevision}`} theme={theme} layout={layout} kit={this.configuring ? this.draftKit : this.room?.kit ?? 'hermes-desk'} camera={(this.configuring ? this.draftCamera : undefined) ?? this.room?.camera ?? CAMERA} onSelect={this.selectStation} onTextSelect={this.chooseStation} onCamera={this.cameraChanged} walk={!this.configuring} terminalFrames={this.monitors} webFrame={this.webState.frame} onInstance={scene=>{this.worldScene=scene;this.loopSeat=undefined;/* open loops v1: a new scene re-seats you; not a walk-in */scene?.setBackdrop(this.firstMinuteShown()?'neutral':'world');/* promise:onboarding */this.drawStoredWorld(scene);/* w2:render */this.pushLinkedFrames();/* w2:runtime */scene?.setPeers(this.presenceState.snapshot?.members.filter(m=>m.id!==this.presenceState.snapshot?.selfId)??[]);scene?.setMirrorFrame(this.mirrorMonitor);if(this.codeReviewFrame)scene?.setCodeReview(this.codeReviewFrame);if(this.configuring&&!this.onboardingClassic&&this.onboardingWorld)scene?.setWorld(this.onboardingWorld);/* w2:onboard; t2:regress: not under the classic form */if(this.configuring&&this.onboardingClassic&&this.draftWorld)scene?.setWorld({...this.draftWorld,shell:{...this.draftWorld.shell,theme:this.draftTheme}});/* t3:polish2: Customise preview draws the template/imported world */}} onInput={this.terminalInput} onPaste={this.pasteInput} onScroll={this.worldScroll} onWebScroll={this.webScroll} onShortcut={this.monitorShortcut} onOpenLink={this.openTerminalLink} onPose={this.poseChanged} onMessage={text=>{this.feedback=text;this.note(text);if(/was not sent/.test(text))this.console?.sayLost(text);/* review 24 H3: the footer is hidden at a desk *//* r3 (persona E): a scene hint ("Walk closer…") clears itself */window.setTimeout(()=>{if(this.feedback===text){this.feedback='';this.update();}},7000);}}>
+                    <SceneView key={`${theme}:${layout}:${this.configuring ? this.draftKit : this.room?.kit ?? 'hermes-desk'}:${this.presetRevision}`} theme={theme} layout={layout} kit={this.configuring ? this.draftKit : this.room?.kit ?? 'hermes-desk'} camera={(this.configuring ? this.draftCamera : undefined) ?? this.room?.camera ?? CAMERA} onSelect={this.selectStation} onTextSelect={this.chooseStation} onCamera={this.cameraChanged} walk={!this.configuring} terminalFrames={this.monitors} webFrame={this.webState.frame} onInstance={scene=>{this.worldScene=scene;if(scene)scene.onBoard=this.openBoard;/* shared room areas */this.loopSeat=undefined;/* open loops v1: a new scene re-seats you; not a walk-in */scene?.setBackdrop(this.firstMinuteShown()?'neutral':'world');/* promise:onboarding */this.drawStoredWorld(scene);/* w2:render */this.pushLinkedFrames();/* w2:runtime */scene?.setPeers(this.presenceState.snapshot?.members.filter(m=>m.id!==this.presenceState.snapshot?.selfId)??[]);scene?.setMirrorFrame(this.mirrorMonitor);if(this.codeReviewFrame)scene?.setCodeReview(this.codeReviewFrame);if(this.configuring&&!this.onboardingClassic&&this.onboardingWorld)scene?.setWorld(this.onboardingWorld);/* w2:onboard; t2:regress: not under the classic form */if(this.configuring&&this.onboardingClassic&&this.draftWorld)scene?.setWorld({...this.draftWorld,shell:{...this.draftWorld.shell,theme:this.draftTheme}});/* t3:polish2: Customise preview draws the template/imported world */}} onInput={this.terminalInput} onPaste={this.pasteInput} onScroll={this.worldScroll} onWebScroll={this.webScroll} onShortcut={this.monitorShortcut} onOpenLink={this.openTerminalLink} onPose={this.poseChanged} onMessage={text=>{this.feedback=text;this.note(text);if(/was not sent/.test(text))this.console?.sayLost(text);/* review 24 H3: the footer is hidden at a desk *//* r3 (persona E): a scene hint ("Walk closer…") clears itself */window.setTimeout(()=>{if(this.feedback===text){this.feedback='';this.update();}},7000);}}>
                         {/* omo immersive lane (mount hook); world-ui: immersive shows the top bar (main level), not the launch buttons */}{this.room && !this.configuring && !this.immersive.mode.active
                             && <><BuildToggle build={this.buildMode}/>{/* w2:build */}<button type="button" className="omo-immersive-launch" data-testid="immersive-launch" title="Immersive world (G)" onMouseDown={event => event.preventDefault()} onClick={this.toggleImmersiveButton}>
                                 <Icon name="expand" size={14} />Immersive world <kbd>G</kbd></button></>}

@@ -189,6 +189,8 @@ export interface RemoteRoomView {
     status: RemoteRoomStatus;
     route: RoomRoute;
     busy: boolean;
+    /** A connection check is running. */
+    checking?: boolean;
     error: string;
     saved: SavedRemoteRoom[];
     invite?: { link: string; expiresAt: number; role?: RoomInviteRole; /** promise:share — short room code for the same invite. */ code?: string };
@@ -273,6 +275,13 @@ export class RemoteRoomController {
         // r3 quit reason 4: rejoin keeps the name you used in that room (a reload no longer makes you Builder).
         const who = name?.trim() && name.trim() !== DEFAULT_DISPLAY_NAME ? name.trim() : nameForRoom(room.server, room.roomId);
         return this.connect(who, () => this.service.rejoin(room.server, room.roomId, { name: who }));
+    }
+    /** Measure the connection to the room server now (about 3 s). */
+    async checkLink(): Promise<void> {
+        if (this.view.checking) return;
+        this.emit({ checking: true, error: '' });
+        try { const link = await this.service.checkLink(); this.emit(link ? { checking: false, status: { ...this.view.status, link } } : { checking: false }); }
+        catch (error) { this.emit({ checking: false, error: String((error as Error).message ?? error) }); }
     }
     async forget(room: SavedRemoteRoom): Promise<void> {
         try { await this.service.forget(room.server, room.roomId); } catch (error) { this.emit({ error: String((error as Error).message ?? error) }); }
