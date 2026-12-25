@@ -1,8 +1,11 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
+import { HOST_USER_RE, HostDeskTarget } from '../common/host-desk';
+import { isHostAddress, isHostFolder, isHostKind } from '../common/room-host';
+import { DeskHostBackend, SshDeskHost } from './desk-host';
 import {
-    AgentKind, CopyResult, FindResult, HostStatus, IdleSleepSettings, OmoRuntimeService, PASTE_MAX_BYTES, PasteResult, RuntimeClipboardNotification, ResumeResult,
+    AgentKind, CopyResult, FindResult, HostDeskResult, HostStatus, IdleSleepSettings, OmoRuntimeService, PASTE_MAX_BYTES, PasteResult, RuntimeClipboardNotification, ResumeResult,
     RuntimePoll, SessionWorkspace, ViewModes, WorkspaceSummary
 } from '../common/runtime-protocol';
 import { RuntimeLocations } from './runtime-discovery';
@@ -71,7 +74,11 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
     /** ssh-desks: which host serves which desk. Without a router every desk is local (as before). */
     protected readonly router?: DeskRouter;
 
+    /** host desks: how a room's host is reached, by kind. */
+    protected readonly deskHosts: DeskHostBackend[];
+
     constructor(host: RuntimeHost, router?: DeskRouter) {
+        this.deskHosts = router ? [new SshDeskHost(router)] : [];
         this.host = host;
         this.locations = host.locations;
         this.router = router;
@@ -154,6 +161,42 @@ export class OmoRuntimeServiceImpl implements OmoRuntimeService {
             return { ...this.remember(this.host, ws), machine: { id: machine.id, label: machine.label, remote: false, fallback: true, notice: `${reason} This desk runs on this computer for now.` } };
         }
         return this.remember(this.host, await this.host.request<SessionWorkspace>('open', { stationId, projectUri, projectDir, name, profile }));
+    }
+
+    // --- host desks: a shared room's desk on the room's host computer ---
+    /**
+     * Opens in this person's own space on the host, or returns why not. There is NO fallback to this computer: a
+     * desk that says "on Linux PC" must never run anywhere else. Not to be merged with openWorkspace, which falls back.
+     */
+    async openHostDesk(input: { stationId: string; projectUri: string; name: string; host: HostDeskTarget; retry?: boolean }): Promise<HostDeskResult> {
+        if (!this.router) throw new Error('host desks are not available here');
+        const stationId = requireString(input?.stationId, 'stationId', 128);
+        const projectUri = requireString(input?.projectUri, 'projectUri', 4096);
+        const folder = input.host?.folder ?? '~';
+        if (!isHostKind(input.host?.kind) || typeof input.host.address !== 'string' || !isHostFolder(folder)) throw new Error('that host is not allowed');
+        const label = typeof input.host.label === 'string' && input.host.label.trim() ? input.host.label.replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 40) : 'the host';
+        const backend = this.deskHosts.find(b => b.kind === input.host.kind);
+        if (!backend) return { failure: { kind: 'connect', message: `This Omo cannot open desks on ${label} yet. Update Omo. Nothing was opened.` } };
+        const reached = await backend.connect(input.host, label, input.retry === true);
+        if ('failure' in reached) return reached;
+        const { host: remote, home } = reached;
+        const projectDir = folder === '~' ? home : `${home.replace(/\/+$/, '')}/${folder.slice(2)}`;
+        try {
+            const ws = await remote.request<SessionWorkspace>('open', { stationId, projectUri, projectDir, name: typeof input.name === 'string' ? input.name.slice(0, 80) : '', profile: '' });
+            return { workspace: { ...this.remember(remote, ws), machine: { id: reached.machineId, label, remote: true } } };
+        } catch (err) {
+            if (/project directory does not exist/.test((err as Error).message)) return { failure: { kind: 'folder', message: `There is no folder ${folder} in your home on ${label}. Make it there, or ask the room owner. Nothing was opened.` } };
+            return { failure: { kind: 'connect', message: `The desk on ${label} could not open: ${(err as Error).message}` } };
+        }
+    }
+    async hostLogin(input: { address: string }): Promise<string> {
+        return this.router && isHostAddress(input?.address) ? this.router.hostLogins.get(input.address) : '';
+    }
+    async setHostLogin(input: { address: string; user: string }): Promise<void> {
+        if (!this.router) throw new Error('host desks are not available here');
+        const user = typeof input?.user === 'string' ? input.user.trim() : '';
+        if (user && !HOST_USER_RE.test(user)) throw new Error('Type only your login name on that computer, like “sam”');
+        this.router.hostLogins.set(input?.address, user);
     }
 
     // --- ssh-desks: saved machines, the connection test and the desk -> machine choice ---

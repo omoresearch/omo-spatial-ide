@@ -3,6 +3,8 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { RuntimeHost, RuntimeHostError } from './runtime-host';
+import { HOST_USER_RE } from '../common/host-desk';
+import { isHostAddress } from '../common/room-host';
 
 /**
  * SSH desks (Kaviru's go "3", 20 Dec 2026; spike PR #27): a desk whose terminals run on ANOTHER machine.
@@ -795,6 +797,30 @@ export class DeskMachineStore {
     }
 }
 
+/** host desks: the person's own login name per room host. Names only (0600), never a key or a password. */
+export class HostLoginStore {
+    constructor(readonly file: string) { }
+    protected read(): Record<string, string> {
+        const out: Record<string, string> = Object.create(null);
+        try {
+            const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+            for (const [k, v] of Object.entries(raw && typeof raw === 'object' ? raw : {})) if (isHostAddress(k) && typeof v === 'string' && HOST_USER_RE.test(v)) out[k] = v;
+        } catch { /* first use */ }
+        return out;
+    }
+    get(address: string): string { return this.read()[address] ?? ''; }
+    set(address: string, user: string): void {
+        if (!isHostAddress(address)) throw new RuntimeHostError('that host address is not allowed');
+        if (user && !HOST_USER_RE.test(user)) throw new RuntimeHostError('Type only your login name on that computer, like “sam”');
+        const all = this.read();
+        if (user) all[address] = user; else delete all[address];
+        fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
+        const tmp = `${this.file}.${process.pid}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(all, undefined, 1), { mode: 0o600 });
+        fs.renameSync(tmp, this.file);
+    }
+}
+
 /** Which host serves which desk. "This computer" is the default for every desk. */
 export class DeskRouter {
     protected readonly remotes = new Map<string, RemoteRuntimeHost>();
@@ -813,6 +839,16 @@ export class DeskRouter {
             const raw = JSON.parse(fs.readFileSync(this.seenFile, 'utf8'));
             for (const [k, v] of Object.entries(raw && typeof raw === 'object' ? raw : {})) if (ID_RE.test(k) && typeof v === 'number') this.seen.set(k, v);
         } catch { /* first use */ }
+    }
+
+    /** host desks: kept beside machines.json, apart from the person's own machines. */
+    get hostLogins(): HostLoginStore { return new HostLoginStore(path.join(path.dirname(this.store.file), 'room-host-logins.json')); }
+    /** The connection to a room's host with this login. One per address; another login retires the old connection. */
+    roomHost(address: string, label: string, user: string): RemoteRuntimeHost {
+        const id = `room-host-${crypto.createHash('sha256').update(address).digest('hex').slice(0, 12)}`;
+        const h = this.remoteFor({ id, label, target: `${user}@${address}` });
+        if (h.machine.label !== label) h.rename(label);
+        return h;
     }
 
     protected get seenFile(): string { return path.join(path.dirname(this.store.file), 'machines-seen.json'); }

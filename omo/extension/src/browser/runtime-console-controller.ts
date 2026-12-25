@@ -1,5 +1,6 @@
 import { plainError, plainSentence } from '../common/plain-error'; // look7
 import type { AgentKind, DeskMachine, FindResult, HostStatus, MachineDesksInfo, MachineProbe, OmoRuntimeService, RuntimeFrame, RuntimePoll, SessionTab, SessionWorkspace, ViewModes, WorkspaceSummary } from '../common/runtime-protocol';
+import { hostDeskPlace, sameHost, type HostDeskFailure, type HostDeskTarget } from '../common/host-desk';
 import type { AgentTaskTarget } from './agent-task-draft';
 import type { StationRecipe } from './station-recipe';
 export type { AgentTaskTarget } from './agent-task-draft';
@@ -38,7 +39,11 @@ export const DSH_START_NOTE = 'dsh has no terminal screen of its own: this tab r
 export const PASTE_LIMIT_BYTES = 256 * 1024;
 export interface CopyRange { x1: number; y1: number; x2: number; y2: number; unit?: 'char' | 'word' | 'line' }
 
-export interface StationBinding { stationId: string; projectUri: string; name: string }
+export interface StationBinding { stationId: string; projectUri: string; name: string;
+    /** host desks: this desk runs on the room's host computer and nowhere else. */
+    host?: HostDeskTarget;
+    /** host desks: where the desk runs, in words ('on Linux PC'). Set for every desk of a shared room. */
+    where?: string }
 export type RuntimePhase = 'idle' | 'checking' | 'unavailable' | 'opening' | 'attaching' | 'live' | 'reconnecting' | 'interrupted' | 'error';
 export interface PendingAction { type: 'new' | 'close' | 'revive' | 'deleteWorkspace' | 'deleteWorkspaceBusy' | 'resume' | 'clearHistory' | 'recipe'; kind?: AgentKind; tabId?: string; workspaceId?: string; recipe?: StationRecipe; message: string; confirmLabel: string;
     /** w2:runtime — the station's own StationConfig tabs (world setup). Allowed on a locked station; still needs the one confirmation. */
@@ -88,6 +93,9 @@ export interface RuntimeConsoleState {
     machineDesks?: MachineDesksInfo[];
     machineDesksLoading?: boolean;
     machineNote?: { machineId: string; ok: boolean; message: string };
+    /** host desks: set while this desk belongs to the room's host computer; the failure says why it is not open there. */
+    hostDesk?: HostDeskTarget;
+    hostFailure?: { kind: HostDeskFailure; message: string };
 }
 export interface LauncherOption { kind: AgentKind; label: string; available: boolean; reason: string; installHint?: string }
 export interface StorageLike { getItem(key: string): string | null; setItem(key: string, value: string): void }
@@ -462,7 +470,8 @@ export class RuntimeConsoleController {
         if (viewId) this.service.detach(viewId).catch(() => undefined);
     }
     private sameBinding(binding: StationBinding): boolean {
-        return !!this.binding && this.binding.projectUri === binding.projectUri && this.binding.stationId === binding.stationId;
+        return !!this.binding && this.binding.projectUri === binding.projectUri && this.binding.stationId === binding.stationId
+            && sameHost(this.binding.host, binding.host); // the same area folder on another computer is another desk
     }
 
     /**
@@ -488,7 +497,7 @@ export class RuntimeConsoleController {
     async bind(binding: StationBinding): Promise<void> {
         if (this.disposed) return;
         if (this.sameBinding(binding) && ACTIVE_PHASES.includes(this.current.phase)) return;
-        await this.open(binding, this.readStored(binding)?.tabId);
+        await this.open(binding, this.readStored(binding)?.tabId, true);
     }
     /** Refresh/project switch: reconnect only a binding the user opened before. */
     async reconnect(binding: StationBinding): Promise<void> {
@@ -496,7 +505,7 @@ export class RuntimeConsoleController {
         const stored = this.readStored(binding);
         if (!stored) {
             this.epoch++; this.releaseView(); this.binding = binding;
-            this.current = { ...RuntimeConsoleController.initial(), stationLocked: this.current.stationLocked, host: this.current.host };
+            this.current = { ...RuntimeConsoleController.initial(), stationLocked: this.current.stationLocked, host: binding.host || this.current.hostDesk ? undefined : this.current.host, hostDesk: binding.host };
             this.set({});
             return;
         }
@@ -504,13 +513,14 @@ export class RuntimeConsoleController {
         await this.open(binding, stored.tabId);
     }
 
-    private async open(binding: StationBinding, preferredTab: string | undefined): Promise<void> {
+    private async open(binding: StationBinding, preferredTab: string | undefined, retry = false): Promise<void> {
         this.early = undefined; this.skipSince = 0; // typed for another opening
         const lost = this.current.lost;
         const epoch = ++this.epoch;
         this.releaseView();
         this.binding = binding;
-        this.current = { ...RuntimeConsoleController.initial(), stationLocked: this.current.stationLocked, host: this.current.host, profile: this.current.profile, lost };
+        this.current = { ...RuntimeConsoleController.initial(), stationLocked: this.current.stationLocked, ...(binding.host || this.current.hostDesk ? {} : { host: this.current.host, profile: this.current.profile }), hostDesk: binding.host, lost };
+        if (binding.host) { await this.openOnHost(binding, binding.host, preferredTab, epoch, retry); return; }
         this.set({ phase: 'checking', statusText: 'Getting this desk ready…' });
         let host: HostStatus;
         try { host = await this.service.status(); } catch (error) {
@@ -555,6 +565,44 @@ export class RuntimeConsoleController {
         await this.attachActive(epoch);
     }
 
+    /** host desks: open there, or stop and say why. Nothing here ever opens a desk on this computer. */
+    private async openOnHost(binding: StationBinding, target: HostDeskTarget, preferredTab: string | undefined, epoch: number, retry: boolean): Promise<void> {
+        this.set({ phase: 'opening', statusText: `Connecting to ${target.label}…` });
+        const fail = (kind: HostDeskFailure, text: string): void => {
+            this.set({ phase: 'error', hostFailure: { kind, message: text }, statusText: `Not open on ${target.label}. It was not opened on your own computer either.` });
+            this.loseEarly();
+        };
+        try {
+            if (typeof this.service.openHostDesk !== 'function') { fail('connect', `This Omo cannot open desks on ${target.label}. Update Omo.`); return; }
+            const result = await this.service.openHostDesk({ stationId: binding.stationId, projectUri: binding.projectUri, name: binding.name, host: target, retry });
+            if (epoch !== this.epoch) return;
+            const workspace = result.workspace;
+            if (!workspace) { fail(result.failure?.kind ?? 'connect', result.failure?.message ?? `The desk on ${target.label} did not open.`); return; }
+            let host: HostStatus | undefined;
+            try { host = await this.service.status({ workspaceId: workspace.id }); } catch { /* the launchers then say "Checking" */ }
+            if (epoch !== this.epoch) return;
+            const active = workspace.tabs.find(t => t.id === preferredTab) ?? workspace.tabs.find(t => t.state === 'running') ?? workspace.tabs[0];
+            this.set({ host, workspace, activeTabId: active?.id, profile: host?.profiles.includes(workspace.profile) ? workspace.profile : host?.profiles[0] ?? '' });
+            this.store();
+        } catch (error) { if (epoch === this.epoch) fail('connect', `The desk on ${target.label} could not open: ${message(error)}`); return; }
+        await this.attachActive(epoch);
+    }
+    /** host desks: save this person's login name on the host, then connect. The key itself stays with ssh. */
+    async useHostLogin(user: string): Promise<void> {
+        const binding = this.binding;
+        if (this.disposed || !binding?.host || typeof this.service.setHostLogin !== 'function') return;
+        try { await this.service.setHostLogin({ address: binding.host.address, user: user.trim() }); } catch (error) {
+            if (binding === this.binding) this.set({ hostFailure: { kind: 'login', message: plainSentence(error) } });
+            return;
+        }
+        if (binding === this.binding) await this.open(binding, this.readStored(binding)?.tabId, true);
+    }
+    async hostLogin(): Promise<string> {
+        const address = this.binding?.host?.address;
+        try { return address && this.service.hostLogin ? await this.service.hostLogin({ address }) : ''; } catch { return ''; }
+    }
+    async retryHost(): Promise<void> { const b = this.binding; if (b?.host && !this.disposed) await this.open(b, this.readStored(b)?.tabId, true); }
+
     private async attachActive(epoch: number): Promise<void> {
         if (epoch !== this.epoch || this.disposed) return;
         this.releaseView();
@@ -571,6 +619,13 @@ export class RuntimeConsoleController {
             if (epoch !== this.epoch || gen !== this.viewGen) return;
             this.set({ phase: 'reconnecting', error: `Could not attach to ${tab.name}: ${message(error)}`, statusText: 'Reconnecting…' });
             this.loseEarly();
+            // The computer that runs this desk may have restarted: its tab is then interrupted, and only fresh metadata says so
+            // (and offers Start). Without it the desk said "Reconnecting…" for ever.
+            try {
+                const fresh = await this.service.getWorkspace(workspace.id);
+                if (epoch !== this.epoch || gen !== this.viewGen || this.disposed) return;
+                if (fresh?.id === workspace.id) this.set({ workspace: this.sameWorkspace({ ...fresh, ...(workspace.machine ? { machine: workspace.machine } : {}) }) });
+            } catch { if (epoch !== this.epoch || gen !== this.viewGen || this.disposed) return; }
             this.later(() => void this.attachActive(epoch), this.options.retryMs ?? RETRY_MS);
             return;
         }
@@ -605,7 +660,7 @@ export class RuntimeConsoleController {
             if (this.pollInFlight === gen) this.pollInFlight = -1;
             if (epoch !== this.epoch || gen !== this.viewGen) return;
             // follow-you: a desk on another machine says where it runs and that the machine may be asleep.
-            const away = this.current.workspace?.machine?.remote ? this.current.workspace.machine.label : '';
+            const away = this.current.hostDesk?.label ?? (this.current.workspace?.machine?.remote ? this.current.workspace.machine.label : '');
             this.set({ phase: 'reconnecting', error: `Connection lost: ${message(error)}`, statusText: away ? `Not reaching ${away}: asleep, lid closed or offline. Reconnecting…` : 'Connection lost. Reconnecting…' });
             this.later(() => void this.pollOnce(epoch, gen), this.options.retryMs ?? RETRY_MS);
             return;
@@ -626,7 +681,7 @@ export class RuntimeConsoleController {
         }
         const patch: Partial<RuntimeConsoleState> = result.state === 'connecting'
             ? { workspace, phase: 'attaching', statusText: result.detail || 'Connecting…' }
-            : { workspace, phase: 'live', error: '', statusText: (tab ? describeTab(tab) : 'Live') + (workspace?.machine?.remote ? ` · on ${workspace.machine.label}` : workspace?.machine?.fallback ? ` · on this computer (${workspace.machine.label} not reachable)` : '') };
+            : { workspace, phase: 'live', error: '', statusText: (tab ? describeTab(tab) : 'Live') + (this.current.hostDesk ? ` · on ${this.current.hostDesk.label} · ${hostDeskPlace(this.current.hostDesk)}` : workspace?.machine?.remote ? ` · on ${workspace.machine.label}` : workspace?.machine?.fallback ? ` · on this computer (${workspace.machine.label} not reachable)` : '') };
         const frame = result.frame;
         if (frame && frame.sequence > this.current.sequence) {
             if (Number.isSafeInteger(frame.bell) && frame.bell! >= 0) {
@@ -691,8 +746,8 @@ export class RuntimeConsoleController {
         if (this.current.stationLocked && !setup) { this.set({ pending: undefined, notice: '', error: 'This desk is locked, so the recipe was not applied. Unlock it in Station recipes first.' }); return; }
         const kinds = recipe.tabs.map(tab => tab.kind === 'shell' ? 'Shell' : tab.kind === 'hermes' ? 'Hermes' : tab.kind === 'claude' ? 'Claude Code' : 'Codex').join(', ');
         this.set({ error: '', notice: '', pending: { type: 'recipe', recipe, setup, confirmLabel: setup ? 'Start station tabs' : 'Start recipe tabs',
-            message: setup ? `Set up ${workspace.name} as this station is configured? It will use profile “${recipe.profile}” and start exactly these tabs: ${kinds}. Nothing launches until you confirm; Cancel keeps just the shell.`
-                : `Apply “${recipe.name}” to ${workspace.name}? It will save profile “${recipe.profile}” and start exactly these requested tabs: ${kinds}. Nothing launches until you confirm.` } });
+            message: setup ? `Set up ${workspace.name} as this station is configured? It will use profile “${recipe.profile}” and start exactly these tabs: ${kinds}. ${this.current.hostDesk ? `They run on ${this.current.hostDesk.label}. ` : ''}Nothing launches until you confirm; Cancel keeps just the shell.`
+                : `Apply “${recipe.name}” to ${workspace.name}? It will save profile “${recipe.profile}” and start exactly these requested tabs: ${kinds}. ${this.current.hostDesk ? `They run on ${this.current.hostDesk.label}. ` : ''}Nothing launches until you confirm.` } });
     }
 
     /**
@@ -842,7 +897,7 @@ export class RuntimeConsoleController {
     /** Use a desk that already runs on that machine (made by any Omo window) for THIS desk, then open it. */
     async useSharedDesk(machineId: string, workspaceId: string): Promise<void> {
         const binding = this.binding;
-        if (!binding || typeof this.service.useSharedDesk !== 'function' || this.current.acting) return;
+        if (!binding || binding.host || typeof this.service.useSharedDesk !== 'function' || this.current.acting) return;
         const label = this.current.machineDesks?.find(m => m.machineId === machineId)?.label ?? 'that machine';
         this.set({ statusText: `Connecting to ${label} over SSH…`, error: '' });
         try { await this.service.useSharedDesk({ stationId: binding.stationId, projectUri: binding.projectUri, machineId, workspaceId }); } catch (error) {
@@ -864,7 +919,7 @@ export class RuntimeConsoleController {
     /** Point this desk at a machine ('' = this computer) and reopen it there. Tabs on the old machine keep running. */
     async setDeskMachine(machineId: string): Promise<void> {
         const binding = this.binding;
-        if (!binding || typeof this.service.setDeskMachine !== 'function' || this.current.acting) return;
+        if (!binding || binding.host || typeof this.service.setDeskMachine !== 'function' || this.current.acting) return;
         try { await this.service.setDeskMachine({ stationId: binding.stationId, machineId }); } catch (error) {
             this.set({ error: `Could not change the machine: ${message(error)}` }); return;
         }
@@ -900,7 +955,7 @@ export class RuntimeConsoleController {
      * user toggle calls this; it never starts, wakes or types into an agent.
      */
     async setIdleSleep(authorized: boolean, afterSeconds = 900): Promise<void> {
-        if (this.disposed || !this.current.host) return;
+        if (this.disposed || !this.current.host || this.current.hostDesk) return; // it would change this computer, not the host
         try {
             const idleSleep = await this.service.setIdleSleep(authorized ? { authorized, afterSeconds: Math.max(60, Math.min(86400, Math.round(afterSeconds))) } : { authorized: false });
             this.set({ host: { ...this.current.host!, idleSleep }, error: '', notice: idleSleep.authorized ? `Idle Hermes tabs you are not watching will sleep after ${Math.round(idleSleep.afterSeconds / 60)} min and wake when you look.` : 'Idle sleep is off. Tabs keep running.' });
@@ -923,7 +978,7 @@ export class RuntimeConsoleController {
         const profile = kind === 'hermes' ? ` with profile “${this.current.profile}”` : '';
         const extra = kind === 'dsh' ? ` ${DSH_START_NOTE}` : ''; // w2:agents
         this.set({ error: '', notice: '', pending: { type: 'new', kind, confirmLabel: `Start ${option.label}`,
-            message: `Start ${option.label}${profile} in a new tab? It runs on this computer under your own account and may use your plan or API credits. It keeps running when you walk away.${extra}` } });
+            message: `Start ${option.label}${profile} in a new tab? It runs on ${this.current.hostDesk?.label ?? 'this computer'} under your own account and may use your plan or API credits. It keeps running when you walk away.${extra}` } });
     }
     /** Station Lock flag from the widget. Changing it never touches a tab. */
     setStationLocked(locked: boolean): void { if (!!this.current.stationLocked !== locked) this.set({ stationLocked: locked }); }
@@ -943,7 +998,7 @@ export class RuntimeConsoleController {
             if (!option.available) { this.set({ error: `${option.label} is not available: ${option.reason}${option.installHint ? ` Install: ${option.installHint}` : ''}` }); return; }
         }
         this.set({ error: '', notice: '', pending: { type: 'revive', tabId, confirmLabel: `Resume ${tab.name}`,
-            message: `Start “${tab.name}” (${AGENT_LABELS[tab.kind]}) again?${tab.kind === 'claude' ? ' It opens this tab’s conversation with its history.' : tab.kind === 'hermes' ? ' It resumes this tab’s own Hermes conversation.' : ''} Commands that were running are not re-run.` } });
+            message: `Start “${tab.name}” (${AGENT_LABELS[tab.kind]}) again?${tab.kind === 'claude' ? ' It opens this tab’s conversation with its history.' : tab.kind === 'hermes' ? ' It resumes this tab’s own Hermes conversation.' : ''} Commands that were running are not re-run.${this.current.hostDesk ? ` It runs on ${this.current.hostDesk.label}.` : ''}` } });
     }
     cancelPending(): void { this.set({ pending: undefined }); }
     async confirmPending(): Promise<void> {
@@ -1014,6 +1069,7 @@ export class RuntimeConsoleController {
     /** Read-only workspace board from live metadata. */
     async refreshBoard(): Promise<void> {
         if (this.disposed) return;
+        if (this.current.hostDesk) { this.set({ board: undefined, notice: `This list shows desks on this computer only. This desk runs on ${this.current.hostDesk.label}.` }); return; }
         const epoch = this.epoch;
         try {
             const board = await this.service.listWorkspaces();
@@ -1053,7 +1109,7 @@ export class RuntimeConsoleController {
     /** Point this station at an existing workspace of the same project. Starts nothing. */
     async bindToWorkspace(workspaceId: string): Promise<void> {
         const binding = this.binding;
-        if (this.disposed || this.current.acting || !binding) return;
+        if (this.disposed || this.current.acting || !binding || binding.host) return; // a workspace of this computer never lands on a host desk
         const epoch = this.epoch;
         this.set({ acting: true, error: '', notice: '' });
         try {
@@ -1139,7 +1195,7 @@ export class RuntimeConsoleController {
                 if (this.current.workspace?.id === workspaceId) {
                     this.epoch++; this.releaseView();
                     if (this.binding) { try { this.options.storage?.setItem(bindingKey(this.binding), ''); } catch { /* optional */ } }
-                    this.current = { ...RuntimeConsoleController.initial(), stationLocked: this.current.stationLocked, host: this.current.host, board: this.current.board };
+                    this.current = { ...RuntimeConsoleController.initial(), stationLocked: this.current.stationLocked, host: this.current.host, hostDesk: this.current.hostDesk, board: this.current.board };
                 }
                 this.set({ acting: false, notice: result.detail || 'Workspace deleted.' });
                 await this.refreshBoard();
@@ -1210,7 +1266,7 @@ export class RuntimeConsoleController {
     release(): void {
         if (this.disposed) return;
         this.early = undefined; this.epoch++; this.releaseView(); this.binding = undefined;
-        this.current = { ...RuntimeConsoleController.initial(), stationLocked: this.current.stationLocked, host: this.current.host };
+        this.current = { ...RuntimeConsoleController.initial(), stationLocked: this.current.stationLocked, host: this.current.hostDesk ? undefined : this.current.host };
         this.set({});
     }
 

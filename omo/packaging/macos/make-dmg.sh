@@ -64,7 +64,17 @@ end tell
 EOF
 fi
 sync
-retry hdiutil detach "$MOUNT" -quiet -force
+# Detach the whole disk, not the volume: a "busy" (16) try can still unmount the volume, and every later try by its path then
+# fails (1) although the disk only needs a moment. A disk that is no longer listed is detached.
+DEV="$(awk '/^\/dev\/disk/{print $1; exit}' "$WORK/attach.txt")"
+[ -n "$DEV" ] || { echo "make-dmg: no disk device for the image" >&2; exit 1; }
+detach_rw() {
+    hdiutil detach "$DEV" -quiet -force && return 0; rc=$?
+    info="$(hdiutil info)" || return "$rc"
+    if printf '%s\n' "$info" | awk -v d="$DEV" '$1 == d {f=1} END {exit !f}'; then return "$rc"; fi
+    return 0
+}
+retry detach_rw
 MOUNT=""
 convert_dmg() { rm -f "$DMG"; hdiutil convert -quiet "$WORK/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$DMG"; }
 retry convert_dmg

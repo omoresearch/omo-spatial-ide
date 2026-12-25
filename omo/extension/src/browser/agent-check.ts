@@ -61,9 +61,9 @@ export class AgentCheckController {
         const ws = this.o.workspace();
         if (!ws) { this.set({ phase: 'error', message: 'Click a desk monitor first, so the check has a workspace to open tabs in. Nothing was started.' }); return; }
         let host: HostStatus | undefined;
-        try { host = await this.o.runtime.status(); } catch (e) { this.set({ phase: 'error', message: `The runtime is not available: ${plainError(e)}` }); return; }
+        try { host = await this.o.runtime.status({ workspaceId: ws.id }); /* host desks: the computer that runs this desk */ } catch (e) { this.set({ phase: 'error', message: `The runtime is not available: ${plainError(e)}` }); return; }
         const kinds = installedCheckKinds(host);
-        if (!kinds.length) { this.set({ phase: 'error', kinds, message: 'No agent is installed on this computer. Nothing was started.' }); return; }
+        if (!kinds.length) { this.set({ phase: 'error', kinds, message: 'No agent is installed on the computer that runs this desk. Nothing was started.' }); return; }
         this.set({ phase: 'confirm', kinds, observations: [], file: undefined, message: '' });
     }
 

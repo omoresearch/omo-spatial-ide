@@ -1,6 +1,8 @@
 import * as React from 'react';
 import { AgentTaskDrawer } from './agent-task-drawer';
 import { AgentGlyph } from './agent-glyphs';
+import { hostDeskPlace } from '../common/host-desk';
+import { DeskWhereChip, HostDeskNotice, type DeskWhere } from './host-desk-notice';
 import { Icon } from './icons';
 import type { GitReviewSnapshot } from '../common/git-review-protocol';
 import type { MachineDesksInfo, SessionTab } from '../common/runtime-protocol';
@@ -272,7 +274,7 @@ export function YourMachines(props: { state: RuntimeConsoleState; controller?: R
 }
 
 /** Compact world overlay for the terminal station. It manages tabs; the monitor itself stays the terminal. */
-export function RuntimeConsoleStrip(props: { state: RuntimeConsoleState; controller?: RuntimeConsoleController; initialDrawer?: boolean; onOpenLink?: (url: string) => void; onReview?: () => Promise<GitReviewSnapshot | undefined>; onNewAgentTask?: () => void }): React.ReactElement {
+export function RuntimeConsoleStrip(props: { state: RuntimeConsoleState; controller?: RuntimeConsoleController; initialDrawer?: boolean; onOpenLink?: (url: string) => void; onReview?: () => Promise<GitReviewSnapshot | undefined>; onNewAgentTask?: () => void; where?: DeskWhere }): React.ReactElement {
     const { state, controller } = props;
     const ws = state.workspace;
     const [drawer, setDrawer] = React.useState(!!props.initialDrawer);
@@ -294,10 +296,12 @@ export function RuntimeConsoleStrip(props: { state: RuntimeConsoleState; control
             <span className="omo-console-status" role="status" data-testid="runtime-status">{state.statusText}</span>
             {state.phase === 'unavailable' && state.host?.blocked && <button type="button" className="omo-console-fix" data-testid="runtime-fix" disabled={state.acting}
                 onClick={() => void controller?.fixHost()} title="Open this desk again. An Omo nobody uses is closed first; your desks keep running.">Try again</button>}
-            {ws && <span className="omo-console-ws" title={ws.projectUri}>{ws.name}</span>}
+            {ws && <span className="omo-console-ws" title={state.hostDesk ? hostDeskPlace(state.hostDesk) : ws.projectUri}>{ws.name}</span>}
+            <DeskWhereChip where={props.where} place={state.hostDesk && hostDeskPlace(state.hostDesk)} />
             {state.pendingClipboard && <button type="button" data-testid="runtime-copy-osc52" onClick={() => void copyPending()} title="Write the pending terminal copy to this browser clipboard">Copy pending terminal text ({state.pendingClipboard.chars})</button>}
             {state.unreadBells > 0 && <button data-testid="runtime-bell-ack" className="omo-bell-alert" onClick={() => controller?.acknowledgeBells()} title="Clear this desk's visual bell signal only; no command is sent">Acknowledge bell ({state.unreadBells})</button>}
         </div>
+        <HostDeskNotice state={state} controller={controller} where={props.where} />
         {ws && <div className="omo-console-tabs" role="tablist" aria-label="Workspace tabs">
             {ws.tabs.map(tab => <span key={tab.id} className={`omo-console-tab kind-${tab.kind} state-${tab.state} ${tab.id === state.activeTabId ? 'active' : ''}`}>
                 <button role="tab" aria-selected={tab.id === state.activeTabId} data-testid={`runtime-tab-${tab.id}`} disabled={state.acting}
@@ -335,13 +339,13 @@ export function RuntimeConsoleStrip(props: { state: RuntimeConsoleState; control
                 </select></label>}
             <button type="button" data-testid="runtime-task-toggle" aria-expanded={task} onClick={() => { setTask(!task); setDrawer(false); setMachine(false); }}>Task<Icon name={task ? 'chevron-up' : 'chevron-down'} size={12} /></button>
             {props.onNewAgentTask && <button type="button" data-testid="agent-workflow-toggle" onClick={props.onNewAgentTask}>New agent task</button>}
-            {typeof controller?.loadMachines === 'function' && <button type="button" data-testid="runtime-machine-toggle" aria-expanded={machine}
+            {!state.hostDesk && typeof controller?.loadMachines === 'function' && <button type="button" data-testid="runtime-machine-toggle" aria-expanded={machine}
                 title="Run this desk's terminal on another machine over SSH" onClick={() => { if (!machine) void controller?.loadMachines(); setMachine(!machine); setTask(false); setDrawer(false); }}>
                 {ws.machine?.remote ? ws.machine.label : 'This computer'}<Icon name={machine ? 'chevron-up' : 'chevron-down'} size={12} /></button>}
             <button data-testid="runtime-manage-toggle" aria-expanded={drawer} onClick={() => { setDrawer(!drawer); setTask(false); setMachine(false); }} title="Find, scrollback, copy, paste and workspaces">Manage<Icon name={drawer ? 'chevron-up' : 'chevron-down'} size={12} /></button>
         </div>}
         {ws && task && <AgentTaskDrawer state={state} controller={controller} onReview={props.onReview} />}
-        {ws && machine && <MachinePanel state={state} controller={controller} locked={locked} />}
+        {ws && machine && !state.hostDesk && <MachinePanel state={state} controller={controller} locked={locked} />}
         {ws && drawer && <ManageDrawer state={state} controller={controller} locked={locked} onOpenLink={props.onOpenLink} />}
         {ws && hint && <div className="omo-console-hint" data-testid="runtime-install-hint">Not available — {hint}</div>} {/* t2:agents: dsh can be installed but blocked by an old Node */}
         {state.pending && <div className="omo-console-confirm" role="alertdialog" aria-label="Confirm" data-testid="runtime-confirm">

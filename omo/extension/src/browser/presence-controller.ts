@@ -2,7 +2,7 @@ import { plainError, plainSentence } from '../common/plain-error'; // look7
 import { OmoPresenceService, PresenceJoin, RoomSnapshot, presenceJoin } from '../common/presence-protocol';
 import { PlayerPose } from '../common/player-state';
 export interface PresenceState { phase: 'solo'|'joining'|'joined'; join?: PresenceJoin; snapshot?: RoomSnapshot; error: string }
-interface Options { service: OmoPresenceService; pose(): PlayerPose; schedule(fn: ()=>void, ms: number): unknown; cancel(handle: unknown): void; onChange(state: PresenceState): void }
+interface Options { service: OmoPresenceService; pose(): PlayerPose; /** ms between updates; default 200. A room on another computer uses 100 (its server takes 10 a second). */ every?(): number; schedule(fn: ()=>void, ms: number): unknown; cancel(handle: unknown): void; onChange(state: PresenceState): void }
 /** Serialized presence requests. Never owns or starts terminals, browsers or agents. */
 export class PresenceController {
     state: PresenceState = {phase:'solo',error:''};
@@ -27,7 +27,7 @@ export class PresenceController {
     }
     private schedule(epoch:number):void {
         if(this.disposed||epoch!==this.epoch||!this.state.snapshot)return;
-        this.timer=this.options.schedule(()=>this.tick(epoch),200);
+        this.timer=this.options.schedule(()=>this.tick(epoch),this.options.every?.()??200);
     }
     private async tick(epoch:number):Promise<void> {
         this.timer=undefined;

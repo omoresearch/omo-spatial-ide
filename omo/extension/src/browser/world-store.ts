@@ -134,6 +134,7 @@ export class WorldStore {
             this.remoteOn = false; this.pending = undefined; this.previewWorld = undefined; this.undoStack = []; this.redoStack = [];
             this.current = undefined;
             this.load();
+            this.emit('external'); // host desks: the desk list must follow too, or it keeps the shared room's desks
         }
     }
     /** t3:mp2 — send ops to the room. The local world changes only when the server accepts them. */

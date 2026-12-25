@@ -14,7 +14,7 @@ import type { RuntimeColorMetadata } from '../common/runtime-protocol';
 import { terminalLinks } from '../common/terminal-links';
 import { CodeReviewFrame, codeReviewPreview } from '../common/code-review-preview';
 import { workstationLabelVisible, layoutLabels, declutterLabels, chipText, avoidRects } from './workstation-label-visibility'; // t3:polish2 layoutLabels; w3:look declutter + chips
-import { PoseSmoother } from './movement-smoothing';
+import { PoseSmoother, PeerGlide, stepAside } from './movement-smoothing';
 // w2:render — the room is built from a WorldSpec (shared contract) by the world scene builders.
 import type { RoomEntity, WorldEntity, WorldSpec } from '../common/world-model';
 import { readWorld, roomRect } from '../common/world-model';
@@ -122,6 +122,8 @@ export interface MonitorFrame {
     cursor?: { x: number; y: number; visible: boolean };
     title?: string;
     status?: string;
+    /** host desks: 'on Linux PC' — always drawn, also on a desk that is not open. */
+    where?: string;
 }
 
 /**
@@ -172,7 +174,7 @@ const SURFACE_W = 1024, SURFACE_H = 576;
  * old READY / Click-to-start card. Live desks paint their real terminal frame instead; this only shows before a
  * desk is opened.
  */
-function paintIdleCard(c: CanvasRenderingContext2D, card: { name: string; tabs: string; start?: string }, status?: string): void {
+function paintIdleCard(c: CanvasRenderingContext2D, card: { name: string; tabs: string; start?: string }, status?: string, where?: string): void {
     const g = c.createLinearGradient(0, 0, 0, SURFACE_H); g.addColorStop(0, '#10161a'); g.addColorStop(1, '#0a0d0f');
     c.fillStyle = g; c.fillRect(0, 0, SURFACE_W, SURFACE_H);
     const font = (w: number, px: number): string => `${w} ${px}px Inter, "Segoe UI", system-ui, sans-serif`;
@@ -180,6 +182,7 @@ function paintIdleCard(c: CanvasRenderingContext2D, card: { name: string; tabs: 
     c.fillStyle = '#d7e0da'; c.font = font(600, 46); c.fillText(card.name, 56, 120, SURFACE_W - 112);
     c.fillStyle = '#8fa39b'; c.font = font(400, 30); c.fillText(card.tabs, 56, 176, SURFACE_W - 116);
     c.fillStyle = 'rgba(127,209,180,.28)'; c.fillRect(56, 214, 120, 3);
+    if (where) { c.fillStyle = '#87cdb4'; c.font = font(600, 30); c.fillText(where, 56, SURFACE_H - 92, SURFACE_W - 116); }
     const note = status && !/click to use|click to start/i.test(status) ? status : '';
     if (note) { c.fillStyle = '#6f8584'; c.font = font(400, 26); c.fillText(note.slice(0, 64), 56, 270, SURFACE_W - 116); }
     c.fillStyle = '#5f7268'; c.font = font(400, 24); c.fillText('click to open', 56, SURFACE_H - 48);
@@ -249,7 +252,7 @@ export interface RoomSceneOptions {
     onMessage: (text: string) => void;
     onError: (message: string) => void;
     onShortcut?: (shortcut: 'new-shell' | 'select-tab-2' | 'workspace-picker') => void;
-    onOpenLink?: (url: string) => void;
+    onOpenLink?: (url: string, station?: string) => void;
     onPose?: (pose: PlayerPose) => void;
 }
 
@@ -368,7 +371,10 @@ export class RoomScene {
     private pointer?: { x: number; y: number; startX: number; startY: number; dragged: boolean };
     private cleanup: Array<() => void> = [];
     private contextLost = false; // agent-devs fix 1
-    private peerAvatars = new Map<string,{root:THREE.Group;member:RoomMember}>();
+    private peerAvatars = new Map<string,{root:THREE.Group;member:RoomMember;glide:PeerGlide}>();
+    private peerTick?: () => void;
+    /** shared room areas — a click on a board or note stand; true = handled (it opened its link). */
+    onBoard?: (id: string) => boolean;
     constructor(private host: HTMLElement, private options: RoomSceneOptions) {
         this.state = { ...options.camera };
         try { this.init(); } catch (error) {
@@ -526,20 +532,44 @@ export class RoomScene {
         for(const member of members){
             let avatar=this.peerAvatars.get(member.id);
             if(!avatar){
-                const root=new THREE.Group();
+                const root=new THREE.Group();root.name=`omo-peer:${member.id}`;
                 /* space:arrange — people keep their colour under the beauty light rig (AgX + warm fill washed the pink to beige): flat, not tone-mapped */
                 const person=(c:number):THREE.MeshBasicMaterial=>new THREE.MeshBasicMaterial({color:c,toneMapped:false});
                 for(const [size,at,c] of [[[.42,.75,.28],[0,1,0],0xff56c8],[[.35,.35,.35],[0,1.55,0],0xff56c8],[[.14,.5,.16],[-.12,.38,0],0x75438b],[[.14,.5,.16],[.12,.38,0],0x75438b]] as Array<[number[],number[],number]>){const m=this.box(root,size,at,c);(m.material as THREE.Material).dispose();m.material=person(c);}
                 const label=document.createElement('canvas');label.width=512;label.height=96;
                 const ctx=label.getContext('2d')!;ctx.fillStyle='#101622e8';ctx.fillRect(0,0,512,96);ctx.font='32px sans-serif';ctx.textAlign='center';ctx.fillStyle='#ffe3f6';ctx.fillText(member.name,256,60,490);
                 const tag=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(label),depthTest:true}));tag.position.y=2.05;tag.scale.set(1.7,.32,1);root.add(tag);
-                avatar={root,member};this.peerAvatars.set(member.id,avatar);this.scene.add(root);
+                avatar={root,member,glide:new PeerGlide(member.pose)};this.peerAvatars.set(member.id,avatar);this.scene.add(root);
             }
-            avatar.member=member;avatar.root.position.set(member.pose.x,0,member.pose.z);avatar.root.rotation.y=member.pose.yaw;
+            avatar.member=member;avatar.root.userData.pose=member.pose;avatar.glide.target(member.pose,performance.now());
         }
         this.peerVersion++;
+        if(this.placePeers()&&!this.peerTick&&this.renderer){
+            const tick=():boolean=>{const moving=this.placePeers();this.peerVersion++;if(!moving){this.ambientTicks.delete(tick);this.peerTick=undefined;this.invalidate();}return moving;};
+            this.peerTick=()=>{this.ambientTicks.delete(tick);};this.ambientTicks.add(tick);
+        }
         this.drawPointers(); // promise:share
         if (this.renderer) { this.renderer.shadowMap.needsUpdate = true; this.invalidate(); }
+    }
+    /** shared room — just arrived on top of somebody: stand beside them. True when the place is settled (moved or already free). */
+    stepAsideOnArrival(others: ReadonlyArray<{ x: number; z: number }>): boolean {
+        const walker = this.walker; if (!walker || this.navigation !== 'walk' || walker.cameraOwned) return false;
+        const to = stepAside(walker.pose, others, p => walker.canWalkTo(p)); if (to) this.standAt(to);
+        return true;
+    }
+    /** Put every other person where their glide is now. True while anyone still moves. */
+    private placePeers():boolean {
+        const now=performance.now();let moving=false;
+        for(const {root,glide} of this.peerAvatars.values()){if(glide.step(now))moving=true;root.position.set(glide.x,0,glide.z);root.rotation.y=glide.yaw;}
+        return moving;
+    }
+    /** shared room areas — the board (sign-*) or note stand (note-*) in front at this ray, if the host opens it. */
+    private boardAt(ray: THREE.Raycaster): boolean {
+        if (!this.onBoard) return false;
+        const hit = ray.intersectObjects(this.roots, true)[0]; if (!hit || (this.navigation === 'walk' && hit.distance > 12)) return false;
+        let node: THREE.Object3D | null = hit.object; while (node && typeof node.userData.entity !== 'string') node = node.parent;
+        const id = node?.userData.entity as string | undefined;
+        return !!id && /^(sign|note)-/.test(id) && !this.behindShell(hit.distance, ray) && this.onBoard(id);
     }
     private material(color: THREE.ColorRepresentation, metalness = 0.1): THREE.MeshStandardMaterial {
         return new THREE.MeshStandardMaterial({ color, roughness: 0.68, metalness });
@@ -811,8 +841,17 @@ export class RoomScene {
     // --- open loops v1: each room's door sign shows its ONE most important open loop (views keyed by room label) ---
     private loopKeys = new Map<string, string>();
     private loopRepaints = 0; // test hook: a sign repaints only when its words change
-    setRoomLoops(views: ReadonlyMap<string, AreaView>): void {
+    /** shared room areas — overview chips: the first desk of an area carries the area's name and state word, not a number. */
+    private areaChips = new Map<string, string>();
+    setRoomLoops(views: ReadonlyMap<string, AreaView>, chips = false): void {
         if (this.disposed) return;
+        const next = new Map<string, string>(), all = [...this.entities.values()].map(i => i.entity);
+        if (chips) for (const room of all) {
+            const view = room.kind === 'room' ? views.get((room.label ?? '').toLowerCase()) : undefined; if (!view || room.kind !== 'room') continue;
+            const r = roomRect(room), desk = all.find(e => e.kind === 'station' && e.transform.x > r.minX && e.transform.x < r.maxX && e.transform.z > r.minZ && e.transform.z < r.maxZ);
+            if (desk) next.set(desk.id, `${view.area} · ${view.word}`);
+        }
+        if (JSON.stringify([...next]) !== JSON.stringify([...this.areaChips])) { this.areaChips = next; for (const l of this.labels) { this.showLabelText(l); this.labelPos.delete(l); } this.lastView[0] = NaN; this.invalidate(); }
         const shown: Record<string, { state: string; sign: string; grey: boolean }> = {}; // test hook; titles only when the sign itself shows them
         for (const [id, item] of this.entities) {
             if (item.entity.kind !== 'room') continue;
@@ -1223,7 +1262,7 @@ export class RoomScene {
     /** w3:look — open-world overview shows short chips ("03"); walking and classic rooms show the full title. */
     private chipLabels(): boolean { return this.navigation === 'overview' && !!this.world?.shell.open; }
     private showLabelText(label: HTMLButtonElement): void {
-        const base = label.dataset.baseText ?? '', chip = this.chipLabels(), text = chip ? chipText(base) : base;
+        const base = label.dataset.baseText ?? '', chip = this.chipLabels(), text = chip ? this.areaChips.get(label.dataset.workstation ?? '') ?? chipText(base) : base;
         if (label.textContent !== text) { label.textContent = text; this.labelSize.delete(label); }
         label.classList.toggle('is-chip', chip);
         if (chip) label.title = base.replace(/\s*↗$/, ''); else label.removeAttribute('title');
@@ -1356,7 +1395,7 @@ export class RoomScene {
             if(!this.pointer)return;const dragged=this.pointer.dragged;this.pointer=undefined;
             if(dragged){this.options.onCameraChange({...this.state});return;}
             const rect=canvas.getBoundingClientRect();const p=new THREE.Vector2((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);
-            const ray=new THREE.Raycaster();ray.setFromCamera(p,this.camera);const hits=ray.intersectObjects(this.roots,true);
+            const ray=new THREE.Raycaster();ray.setFromCamera(p,this.camera);if(this.boardAt(ray))return;const hits=ray.intersectObjects(this.roots,true);
             for(const hit of hits){let node:THREE.Object3D|null=hit.object;while(node&&!node.userData.workstation)node=node.parent;if(node?.userData.workstation){this.options.onSelect(this.selectId(node.userData.workstation));break;}}
         };
         // omo webscroll lane: in walk mode the wheel scrolls the web page under the pointer (within reach), clicked or not.
@@ -1557,8 +1596,8 @@ export class RoomScene {
         // The frame's most common background is the terminal's own background; the monitor keeps its accepted base colour for it.
         const plainBg = lines.length && frame.background ? frame.palette?.[dominantKey(frame.background) ?? ''] : undefined;
         const skip = plainBg ? (plainBg.startsWith('#') ? plainBg : `#${plainBg}`).toLowerCase() : base;
-        const header = `${frame.title ?? ''}\u0000${frame.status ?? ''}\u0000${frame.unreadBells ?? 0}`;
-        const layout = lines.length ? `${skip}\u0000${!!frame.foreground}\u0000${frame.cells !== undefined}\u0000${JSON.stringify(frame.palette ?? null)}` : `empty\u0000${frame.status ?? ''}\u0000${surface.hint ?? ''}`;
+        const header = `${frame.where ?? ''}\u0000${frame.title ?? ''}\u0000${frame.status ?? ''}\u0000${frame.unreadBells ?? 0}`;
+        const layout = lines.length ? `${skip}\u0000${!!frame.foreground}\u0000${frame.cells !== undefined}\u0000${JSON.stringify(frame.palette ?? null)}` : `empty\u0000${frame.where ?? ''}\u0000${frame.status ?? ''}\u0000${surface.hint ?? ''}`;
         const cursor = frame.cursor?.visible && frame.cursor.y - offset >= 0 && frame.cursor.y - offset < MONITOR_ROWS && frame.cursor.x >= 0 && frame.cursor.x < MONITOR_COLS ? frame.cursor : undefined;
         const keys: string[] = [];
         for (let i = 0; i < MONITOR_ROWS; i++) {
@@ -1580,13 +1619,13 @@ export class RoomScene {
         if (full) { c.fillStyle = base; c.fillRect(0,0,SURFACE_W,SURFACE_H); }
         if (headerDirty) {
             if (!full) { c.fillStyle = base; c.fillRect(0,0,SURFACE_W,49); }
-            c.fillStyle = '#87cdb4'; c.font = '17px monospace'; c.fillText((frame.title ?? 'OMO / LIVE PROJECT TERMINAL').slice(0,52),24,29);
+            c.fillStyle = '#87cdb4'; c.font = '17px monospace'; c.fillText(`${frame.where ? `${frame.where} | ` : ''}${frame.title ?? 'OMO / LIVE PROJECT TERMINAL'}`.slice(0,52),24,29);
             if (frame.status || frame.unreadBells) { c.fillStyle = frame.unreadBells ? '#ff9e4a' : '#7e9a9e'; c.textAlign = 'right'; c.fillText((frame.unreadBells ? `BELL (${frame.unreadBells})` : frame.status ?? '').slice(0,38),1000,29); c.textAlign = 'left'; }
             c.fillStyle = '#283e48'; c.fillRect(20,42,984,1);
         }
         c.font = '20px monospace'; c.textBaseline = 'alphabetic';
         if (!lines.length) {
-            if (full && surface.card) { paintIdleCard(c, surface.card, frame.status); this.markDirty(surface, true, 0, 0); return true; } // world-ui (g)
+            if (full && surface.card) { paintIdleCard(c, surface.card, frame.status, frame.where); this.markDirty(surface, true, 0, 0); return true; } // world-ui (g)
             if (full) { c.fillStyle='#c7ded4';c.fillText((surface.hint ?? 'Click to use this desk.').slice(0,MONITOR_COLS),24,104); c.fillStyle='#7e9a9e';c.fillText((frame.status ?? '').slice(0,MONITOR_COLS),24,140); }
             this.markDirty(surface, full, 0, headerDirty ? 49 : 0);
             return true;
@@ -1745,6 +1784,7 @@ export class RoomScene {
     private interactAt(x: number, y: number, modifiers?: { ctrlKey: boolean; metaKey: boolean }): 'terminal' | 'code' | undefined {
         const rect=this.renderer.domElement.getBoundingClientRect();
         const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((x-rect.left)/rect.width*2-1,-(y-rect.top)/rect.height*2+1),this.camera);
+        if (this.boardAt(ray)) return undefined; // shared room areas
         for(const hit of ray.intersectObjects(this.roots,true)){
             let node:THREE.Object3D|null=hit.object;while(node&&!node.userData.workstation)node=node.parent;
             const id=node?.userData.workstation as string|undefined;
@@ -1797,7 +1837,7 @@ export class RoomScene {
                 this.options.onMessage(kind === 'review-screen' ? 'Walk closer to the code screen, or press Ctrl+K and choose Code.' : `${this.deskTitle(id)} is too far away. Walk closer.`);return;}
             if ((modifiers?.ctrlKey || modifiers?.metaKey) && kind === 'station' && hit.object === screen) {
                 const link = this.terminalLinkAt(id, hit);
-                if (link) { this.options.onOpenLink?.(link); return 'terminal'; }
+                if (link) { this.options.onOpenLink?.(link, id); return 'terminal'; }
                 this.options.onMessage('Ctrl-click a complete safe HTTP(S) link on this monitor.'); return 'terminal';
             }
             const point = action === 'web' && hit.object === screen && hit.uv ? { x: Math.min(this.webSize.width-1, Math.max(0, hit.uv.x*this.webSize.width)), y: Math.min(this.webSize.height-1, Math.max(0, (1-hit.uv.y)*this.webSize.height)) } : undefined;
@@ -2083,7 +2123,7 @@ export class RoomScene {
         const toScreen=(v:THREE.Vector3):{x:number;y:number}=>({x:(v.x*.5+.5)*w,y:(-v.y*.5+.5)*h});
         this.setData('peerPositions',JSON.stringify(Object.fromEntries([...this.peerAvatars].map(([id,avatar])=>{
             const p=avatar.root.localToWorld(a.set(0,1.55,0)).project(this.camera);
-            return [id,{name:avatar.member.name,...avatar.member.pose,screenX:(p.x*.5+.5)*w,screenY:(-p.y*.5+.5)*h,visible:p.z>=-1&&p.z<=1&&Math.abs(p.x)<1&&Math.abs(p.y)<1}];
+            return [id,{name:avatar.member.name,...avatar.member.pose,drawnX:avatar.root.position.x,drawnZ:avatar.root.position.z,screenX:(p.x*.5+.5)*w,screenY:(-p.y*.5+.5)*h,visible:p.z>=-1&&p.z<=1&&Math.abs(p.x)<1&&Math.abs(p.y)<1}];
         }))));
         const targets: Record<string, { x: number; y: number; visible: boolean }> = {};
         const sightRay = new THREE.Raycaster(); // r3

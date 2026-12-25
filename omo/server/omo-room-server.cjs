@@ -9,6 +9,7 @@
 //   node omo/server/omo-room-server.cjs invites     --data DIR --room ROOM
 //   node omo/server/omo-room-server.cjs revoke      --data DIR --room ROOM --invite ID
 //   node omo/server/omo-room-server.cjs rooms       --data DIR
+//   node omo/server/omo-room-server.cjs host        --data DIR --room ROOM [--label TEXT --address HOST [--folder 'Area=~/path']... | --clear]
 //   node omo/server/omo-room-server.cjs reset-owner --data DIR --room ROOM      (server must be stopped)
 //
 // Secrets (owner token, invite links) are printed ONCE to stdout and never written to disk or logs.
@@ -17,9 +18,9 @@ const path = require('path');
 const U = require('./src/util.cjs');
 const { DataDir, createRoom, issueInvite } = require('./src/store.cjs');
 
-const FLAGS_WITH_VALUE = new Set(['data', 'port', 'host', 'tls-cert', 'tls-key', 'public-url', 'allow-origin', 'id', 'name', 'owner', 'theme', 'world', 'room', 'role', 'ttl', 'note', 'invite', 'trace-frames']);
+const FLAGS_WITH_VALUE = new Set(['data', 'port', 'host', 'tls-cert', 'tls-key', 'public-url', 'allow-origin', 'id', 'name', 'owner', 'theme', 'world', 'room', 'role', 'ttl', 'note', 'invite', 'label', 'address', 'folder', 'trace-frames']);
 function parseArgs(argv) {
-    const out = { _: [], 'allow-origin': [] };
+    const out = { _: [], 'allow-origin': [], folder: [] };
     for (let i = 0; i < argv.length; i++) {
         const a = argv[i];
         if (!a.startsWith('--')) { out._.push(a); continue; }
@@ -27,7 +28,7 @@ function parseArgs(argv) {
         if (FLAGS_WITH_VALUE.has(k)) {
             const v = inline !== undefined ? inline : argv[++i];
             if (v === undefined) throw new Error(`--${k} needs a value.`);
-            if (k === 'allow-origin') out[k].push(v); else out[k] = v;
+            if (k === 'allow-origin' || k === 'folder') out[k].push(v); else out[k] = v;
         } else out[k] = true;
     }
     return out;
@@ -38,7 +39,7 @@ const isLoopback = h => h === '127.0.0.1' || h === 'localhost' || h === '::1';
 
 async function main() {
     const argv = process.argv.slice(2);
-    if (argv.includes('--help') || argv.includes('-h')) { process.stdout.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(2, 15).map(l => l.replace(/^\/\/ ?/, '')).join('\n') + '\n'); return; }
+    if (argv.includes('--help') || argv.includes('-h')) { process.stdout.write(fs.readFileSync(__filename, 'utf8').split('\n').slice(2, 16).map(l => l.replace(/^\/\/ ?/, '')).join('\n') + '\n'); return; }
     const a = parseArgs(argv);
     const cmd = a._[0] || 'serve';
     const data = new DataDir(need(a, 'data'));
@@ -97,6 +98,20 @@ async function main() {
             const r = data.read(id);
             process.stdout.write(`${id}  "${r.name}"  members ${Object.keys(r.members).length}  world rev ${r.world.revision}  entities ${r.world.entities.length}\n`);
         }
+        return;
+    }
+    // host desks: which computer this room's desks run on, and the folder of each area. Gives nobody access: people use their own SSH login.
+    if (cmd === 'host') {
+        const roomId = need(a, 'room');
+        if (!data.exists(roomId)) die(`No room ${roomId}.`);
+        if (a.clear) { data.writeHost(roomId, undefined); data.audit({ event: 'host-cleared', room: roomId, by: 'cli' }); process.stdout.write(`${roomId} has no host computer now.\n`); return; }
+        if (a.label || a.address || a.folder.length) {
+            const folders = a.folder.map(f => { const i = f.indexOf('='); if (i < 1) die(`--folder needs Area=~/path, not ${f}.`); return { area: f.slice(0, i), folder: f.slice(i + 1) }; });
+            data.writeHost(roomId, { label: need(a, 'label'), address: need(a, 'address'), folders });
+            data.audit({ event: 'host-set', room: roomId, by: 'cli' });
+        }
+        const host = data.readHost(roomId);
+        process.stdout.write(host ? [`${host.label} (${host.address})`, ...host.folders.map(f => `  ${f.area}: ${f.folder}`), ''].join('\n') : `${roomId} has no host computer.\n`);
         return;
     }
     if (cmd === 'reset-owner') {

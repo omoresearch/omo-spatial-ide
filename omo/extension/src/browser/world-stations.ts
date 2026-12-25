@@ -21,6 +21,8 @@ import type { StationConfig, StationEntity, WorldEntity, WorldOp, WorldResult, W
 import { WORLD_ID_RE, applyWorldOps, stations as worldStations, readWorld, worldFromRoomV1, worldStorageKey } from '../common/world-model';
 import { RuntimeConsoleController, bindingKey } from './runtime-console-controller';
 import type { RuntimeConsoleState, StationBinding, StorageLike } from './runtime-console-controller';
+import { hostDeskKey, hostDeskTarget } from '../common/host-desk';
+import type { RoomHost } from '../common/room-host';
 import type { StationRecipe, StationRecipeTab } from './station-recipe';
 import { deskActivity } from './desk-activity'; // w3:perf
 import { STATION_RECIPE_VERSION, validateStationRecipe } from './station-recipe';
@@ -171,7 +173,9 @@ export interface WorldStationsOptions {
     localLock?: (station: StationId) => boolean;
 }
 
-export interface BindingContext { projectUri: string; roomName: string; personal?: PresenceJoin }
+export interface BindingContext { projectUri: string; roomName: string; personal?: PresenceJoin;
+    /** host desks: set while in a shared room. Every desk then says where it runs. */
+    shared?: { roomId: string; host?: RoomHost; /** 'on my Mac' */ here: string; /** desks this person moved to their own computer */ local: (station: StationId) => boolean } }
 
 export class WorldStations {
     private world?: WorldSpec;
@@ -180,6 +184,8 @@ export class WorldStations {
     private states = new Map<StationId, RuntimeConsoleState>();
     private offered = new Set<string>();
     private armed = new Set<StationId>(); // t4:polish: desks the user just opened for the first time
+    /** host desks: was on the room's host, now belongs to this computer. Opens here only when the person clicks it. */
+    private held = new Set<StationId>();
     private disposed = false;
     private offActivity?: () => void; // w3:perf
     /** True when the world came from storage (not a fresh v1 migration). */
@@ -244,8 +250,12 @@ export class WorldStations {
 
     binding(id: StationId, ctx: BindingContext | undefined): StationBinding | undefined {
         if (!ctx || !this.has(id)) return undefined;
-        const local = runtimeStationId(id);
-        return { stationId: ctx.personal ? presenceStation(ctx.personal, local) : local, projectUri: ctx.projectUri,
+        const local = runtimeStationId(id), shared = ctx.shared;
+        if (shared?.host && !shared.local(id)) { // host desks
+            const host = hostDeskTarget(shared.host, this.world, id);
+            return { ...hostDeskKey(shared.roomId, id, host), name: `${host.area ?? ctx.roomName} · ${this.name(id)}`, host, where: `on ${host.label}` };
+        }
+        return { ...(shared ? { where: shared.here } : {}), stationId: ctx.personal ? presenceStation(ctx.personal, local) : local, projectUri: ctx.projectUri,
             name: `${ctx.roomName}${ctx.personal ? ` · ${ctx.personal.name}` : ''}${id === 'terminal' ? '' : ` · ${this.name(id)}`}` };
     }
     /** True when this browser opened that station's workspace before (so a reconnect is allowed). */
@@ -257,11 +267,20 @@ export class WorldStations {
     reconnectSaved(ctx: BindingContext | undefined): void {
         for (const id of this.ids()) {
             const binding = this.binding(id, ctx);
-            if (binding && this.hasSavedBinding(binding)) void this.controller(id)?.reconnect(binding);
-            else if (binding) { const c = this.peek(id); if (c) void c.reconnect(binding); }
+            if (binding && this.hasSavedBinding(binding)) this.follow(id, binding);
+            else if (binding) { if (this.peek(id)) this.follow(id, binding); }
             else this.peek(id)?.release();
         }
     }
+    /** Point a desk at its binding. A desk that ran on the room's host never reopens on this computer by itself. */
+    follow(id: StationId, binding: StationBinding): void {
+        if (binding.host) this.held.delete(id); else if (this.peek(id)?.state.hostDesk) this.held.add(id);
+        if (this.held.has(id)) this.peek(id)?.release(); else void this.controller(id)?.reconnect(binding);
+    }
+    /** Another project: its own desks follow its own saved state, not the room the last project was in. */
+    projectChanged(): void { this.controllers.forEach(c => { if (c.state.hostDesk) c.release(); }); this.held.clear(); }
+    /** The person clicked this desk: it may open where its label says. */
+    allow(id: StationId): void { this.held.delete(id); }
     /** Station whose runtime binding id is `stationId` (agent task panel "continue at desk"). */
     stationForRuntimeId(stationId: string, ctx: BindingContext | undefined): StationId | undefined {
         return this.ids().find(id => this.binding(id, ctx)?.stationId === stationId);

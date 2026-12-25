@@ -31,6 +31,8 @@
  *    from `world-model.ts` and rejects stale `baseRevision` with code `conflict`.
  *  - No op, chat line or signal ever starts an agent or types into a terminal.
  */
+import { parseRoomAreas, type RoomAreas } from './room-areas';
+import { parseRoomHost, type RoomHost } from './room-host';
 import { isRoomCode } from './room-code'; // promise:share
 import { withPoint } from './shared-pointer'; // promise:share
 import type { PlayerPose } from './player-state';
@@ -236,7 +238,9 @@ export interface WelcomeFrame {
     roomId: string; roomName: string; memberId: string; role: RoomRole; memberToken: string; serverTime: number;
 }
 /** Reply to join: full room snapshot including the shared world (with its revision). */
-export interface RoomFrame { t: 'room'; rid?: string; roomId: string; roomName: string; selfId: string; members: RemoteRoomMember[]; world: WorldSpec }
+export interface RoomFrame { t: 'room'; rid?: string; roomId: string; roomName: string; selfId: string; members: RemoteRoomMember[]; world: WorldSpec;
+    /** host desks: the computer this room's desks run on; null = none, or not for your role; absent = an older server. */
+    host?: RoomHost | null }
 /** Presence push: the full member list (sent on change, throttled to ≤ 10 Hz by the server). */
 export interface PresenceFrame { t: 'presence'; members: RemoteRoomMember[] }
 /** World snapshot (reply to world-get, or pushed after a conflict / server-side reset). */
@@ -277,7 +281,13 @@ export interface DeskWatchEndedFrame { t: 'desk-watch-ended'; member: string; de
  */
 export interface ErrorFrame { t: 'error'; rid?: string; code: RoomErrorCode; message: string; fatal?: boolean; revision?: number }
 
-export type RoomServerFrame = WelcomeFrame | RoomFrame | PresenceFrame | WorldFrame | WorldAckFrame | WorldAppliedFrame
+/** shared room areas — each area's state word and its Discord links (see room-areas.ts). Older apps ignore it. */
+export interface AreasFrame extends RoomAreas { t: 'areas' }
+
+/** host desks — the room's host computer changed, or your role did. null = none for you. Older apps ignore it. */
+export interface HostFrame { t: 'host'; host: RoomHost | null }
+
+export type RoomServerFrame = AreasFrame | HostFrame | WelcomeFrame | RoomFrame | PresenceFrame | WorldFrame | WorldAckFrame | WorldAppliedFrame
     | ChatPushFrame | ChatAckFrame | SignalPushFrame | AgentsPushFrame | InviteFrame | RoleAckFrame | PongFrame | ErrorFrame
     | DeskAckFrame | DeskSharesFrame | DeskWatchersFrame | DeskFrameIn | DeskWatchEndedFrame | DeskResendFrame; // presence v1
 
@@ -487,7 +497,7 @@ export function parseServerFrame(raw: unknown): RoomServerFrame | undefined {
                 memberId: f.memberId, role: f.role, memberToken: f.memberToken, serverTime: time(f.serverTime) ? f.serverTime : 0 };
         case 'room':
             if (typeof f.roomId !== 'string' || !ROOM_ID_RE.test(f.roomId) || typeof f.selfId !== 'string' || !ROOM_MEMBER_ID_RE.test(f.selfId)) throw new Error('Invalid room snapshot.');
-            return { t: 'room', rid: optRid(f.rid), roomId: f.roomId, roomName: line(f.roomName, 120) ? (f.roomName as string).trim() : f.roomId, selfId: f.selfId, members: members(f.members), world: world(f.world) };
+            return { t: 'room', rid: optRid(f.rid), roomId: f.roomId, roomName: line(f.roomName, 120) ? (f.roomName as string).trim() : f.roomId, selfId: f.selfId, members: members(f.members), world: world(f.world), ...(f.host !== undefined ? { host: parseRoomHost(f.host) ?? null } : {}) };
         case 'presence': return { t: 'presence', members: members(f.members) };
         case 'world': return { t: 'world', rid: optRid(f.rid), world: world(f.world) };
         case 'world-ack': if (!int(f.revision, 0, Number.MAX_SAFE_INTEGER)) throw new Error('Invalid ack.'); return { t: 'world-ack', rid: needRid(f.rid), revision: f.revision };
@@ -516,6 +526,8 @@ export function parseServerFrame(raw: unknown): RoomServerFrame | undefined {
             if (int(f.revision, 0, Number.MAX_SAFE_INTEGER)) out.revision = f.revision;
             return out;
         }
+        case 'host': return { t: 'host', host: parseRoomHost(f.host) ?? null }; // a broken map = no host, never half a map
+        case 'areas': { const a = parseRoomAreas(f); if (!a) throw new Error('Invalid areas.'); return { t: 'areas', ...a }; }
         // presence v1 — read-only desk watching
         case 'desk-ack': return { t: 'desk-ack', rid: needRid(f.rid) };
         case 'desk-shares': {

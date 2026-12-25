@@ -72,7 +72,7 @@ function serveIdeSocket(ws, ctx) {
                     for (const p of m.presence || []) presence.set(p.id, ideMember(p));
                     for (const [id, stations] of Object.entries(m.agents || {})) agents.set(id, fromStations(stations));
                     phase = 'joined';
-                    raw({ t: 'room', rid: 'join', roomId: m.room.id, roomName: m.room.name, selfId, members: [...presence.values()].map(ideMember), world: m.world });
+                    raw({ t: 'room', rid: 'join', roomId: m.room.id, roomName: m.room.name, selfId, members: [...presence.values()].map(ideMember), world: m.world, host: m.host ?? null });
                     raw({ t: 'desk-shares', shares: Array.isArray(m.deskShares) ? m.deskShares : [] }); // presence v1
                     return;
                 }
@@ -87,6 +87,8 @@ function serveIdeSocket(ws, ctx) {
                 case 'signal': raw({ t: 'signal', envelope: { from: m.from, fromSession: m.fromSession, kind: m.kind, data: m.data } }); return;
                 case 'agent-status': { const list = fromStations(m.stations); agents.set(m.member, list); raw({ t: 'agents', memberId: m.member, agents: list }); return; }
                 case 'world': raw({ t: 'world', world: m.world }); return;
+                case 'host': raw({ t: 'host', host: m.host ?? null }); return; // host desks
+                case 'areas': raw({ t: 'areas', at: m.at, areas: m.areas }); return; // shared room areas
                 // presence v1 — read-only desk watching (same frames, `type` -> `t`)
                 case 'desk-shares': raw({ t: 'desk-shares', shares: m.shares }); return;
                 case 'desk-resend': raw({ t: 'desk-resend', desk: m.desk }); return;

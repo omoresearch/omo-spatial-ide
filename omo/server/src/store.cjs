@@ -11,6 +11,8 @@ const crypto = require('crypto');
 const U = require('./util.cjs');
 const W = require('../vendor/world-model.cjs');
 const { canonicalWorld } = require('./world-guard.cjs');
+const { parseRoomAreas } = require('../vendor/room-areas.cjs');
+const { parseRoomHost, ROOM_HOST_FORMAT } = require('../vendor/room-host.cjs');
 
 const ROOM_FILE_VERSION = 1;
 
@@ -23,6 +25,22 @@ class DataDir {
     }
     roomFile(id) { if (!U.ROOM_ID_RE.test(id)) throw new Error('Bad room id.'); return path.join(this.roomsDir, `${id}.json`); }
     inviteDir(id) { if (!U.ROOM_ID_RE.test(id)) throw new Error('Bad room id.'); return path.join(this.roomsDir, `${id}.invites`); }
+    /** shared room areas — written by the host's tooling, only read here. Missing = none; oversized or broken = the last good one stays. */
+    areasStamp(id) { try { const s = fs.statSync(this.areasFile(id)); return s.isFile() ? `${s.mtimeMs}:${s.size}` : ''; } catch { return ''; } }
+    areasFile(id) { if (!U.ROOM_ID_RE.test(id)) throw new Error('Bad room id.'); return path.join(this.roomsDir, `${id}.areas.json`); }
+    readAreas(id) { try { if (fs.statSync(this.areasFile(id)).size > 64 * 1024) return undefined; return parseRoomAreas(JSON.parse(fs.readFileSync(this.areasFile(id), 'utf8')), U.looksSecret); } catch { return undefined; } }
+    /** host desks — the computer this room's desks run on. Only the host's own tooling writes it. Missing, broken or oversized = no host. */
+    hostFile(id) { if (!U.ROOM_ID_RE.test(id)) throw new Error('Bad room id.'); return path.join(this.roomsDir, `${id}.host.json`); }
+    hostStamp(id) { try { const s = fs.statSync(this.hostFile(id)); return s.isFile() ? `${s.mtimeMs}:${s.size}` : ''; } catch { return ''; } }
+    readHost(id) { try { if (fs.statSync(this.hostFile(id)).size > 16 * 1024) return undefined; const raw = JSON.parse(fs.readFileSync(this.hostFile(id), 'utf8')); return raw?.format === ROOM_HOST_FORMAT ? parseRoomHost(raw) : undefined; } catch { return undefined; } }
+    /** undefined removes it. Throws when the map is not allowed. */
+    writeHost(id, host) {
+        if (!host) { fs.rmSync(this.hostFile(id), { force: true }); return undefined; }
+        const clean = parseRoomHost(host);
+        if (!clean) throw new Error('Host refused. Use a label, a full address like my-pc.example.net (no user, port or localhost), and folders like ~/work/baker.');
+        U.atomicWriteJson(this.hostFile(id), { format: ROOM_HOST_FORMAT, version: 1, ...clean });
+        return clean;
+    }
     exists(id) { return U.ROOM_ID_RE.test(id) && fs.existsSync(this.roomFile(id)); }
     listRooms() { return fs.readdirSync(this.roomsDir).filter(f => f.endsWith('.json')).map(f => f.slice(0, -5)).filter(id => U.ROOM_ID_RE.test(id)).sort(); }
     read(id) {
