@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const THREE = require('three');
 const { ManualTimers, deferred, settle } = require('./frontend-runtime-helpers.cjs');
-const { WebSurfaceController } = require(path.resolve(__dirname, '../src/browser/web-surface-controller.ts'));
+const { WebSurfaceController } = require(path.resolve(__dirname, '../lib/browser/web-surface-controller.js'));
 const { ALLOWED_KEYS } = require('../lib/node/web-runtime-service.js');
 const { FirstPersonControls } = require('../lib/browser/first-person-controls.js');
 

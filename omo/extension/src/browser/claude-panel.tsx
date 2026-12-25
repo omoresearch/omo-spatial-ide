@@ -6,6 +6,7 @@
  * same right panel, with the typed question as its first prompt. Without Claude Code the panel says how to install it.
  * Desks in the world keep their own agent tabs; this panel is the IDE's.
  */
+import { keepTyped, readTyped } from './typed-draft';
 import * as React from 'react';
 import type { Message } from '@lumino/messaging';
 import { injectable, inject, postConstruct } from '@theia/core/shared/inversify';
@@ -17,6 +18,8 @@ import type { TerminalWidget } from '@theia/terminal/lib/browser/base/terminal-w
 import type { ClaudeCommand } from '../common/home-protocol';
 import { OmoHomeService } from '../common/home-protocol';
 import { claudePanelWidth } from './home-logic';
+import { FrontendApplicationStateService } from '@theia/core/lib/browser/frontend-application-state';
+import { looksLikeApproval } from './notifications-hub'; // look7
 
 // r4 (personas n1 + s1, ~5 min lost): after quitting and reopening the app the Claude panel came back as a blank launcher and
 // the conversation was gone. The panel now starts Claude with its OWN session id (`--session-id <uuid>`, like the desks) and
@@ -61,6 +64,9 @@ export class OmoClaudeLauncher extends ReactWidget {
     onContinue: () => void = () => undefined;
     private claude?: ClaudeCommand;
     private text = '';
+    private setText(text: string): void { this.text = text; keepTyped('claude', text); this.update(); }
+    /** The question is with Claude now. */
+    asked(): void { this.setText(''); }
     private starting = false;
     private empty = false;
     private readonly box = React.createRef<HTMLTextAreaElement>();
@@ -72,7 +78,7 @@ export class OmoClaudeLauncher extends ReactWidget {
         this.title.closable = true;
         this.addClass('omo-claude-launcher'); this.node.tabIndex = -1;
         void this.home.claude().then(c => { this.claude = c; this.update(); }).catch(() => undefined);
-        void this.workspace.roots.then(() => this.update());
+        void this.workspace.roots.then(() => { this.text ||= readTyped('claude'); this.update(); });
         this.toDispose.push(this.workspace.onWorkspaceChanged(() => this.update()));
         this.update();
     }
@@ -92,7 +98,7 @@ export class OmoClaudeLauncher extends ReactWidget {
                     <label className="omo-claude-label" htmlFor="omo-claude-ask">Ask anything about this project, or what to change</label>
                     <textarea id="omo-claude-ask" ref={this.box} data-testid="claude-ask" rows={4} placeholder="What does this project do?"
                         value={this.text} disabled={this.starting} aria-invalid={this.empty || undefined}
-                        onChange={e => { this.text = e.target.value; this.empty = false; this.update(); }}
+                        onChange={e => { this.empty = false; this.setText(e.target.value); }}
                         onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
                     {this.empty && <p className="omo-claude-empty" data-testid="claude-empty" role="status">Type your question here first, then press Enter.</p>}
                     <div className="omo-claude-row">
@@ -103,15 +109,26 @@ export class OmoClaudeLauncher extends ReactWidget {
                         <span>Your last Claude conversation in this project is saved.</span>
                         <button type="button" className="theia-button secondary" data-testid="claude-continue" disabled={this.starting} onClick={() => this.onContinue()}>Continue it</button>
                     </div>}
-                    <div className="omo-claude-chips">{['Explain this project', 'Find a bug', 'Write a test'].map(q => <button type="button" key={q} data-testid="claude-chip" disabled={this.starting} onClick={() => { this.text = q; this.update(); window.setTimeout(() => this.box.current?.focus(), 0); }}>{q}</button>)}</div>
+                    <div className="omo-claude-chips">{['Explain this project', 'Find a bug', 'Write a test'].map(q => <button type="button" key={q} data-testid="claude-chip" disabled={this.starting} onClick={() => { this.setText(q); window.setTimeout(() => this.box.current?.focus(), 0); }}>{q}</button>)}</div>
                     <p className="omo-claude-note">Claude Code starts here, in your project folder, only when you ask. It runs under your own Claude account and may use your plan subscription or API credits.</p>
                 </>}
         </div>;
     }
 }
 
+/** look7 K120: true when a restored terminal is on its live process; false when that failed or gave no answer in time. */
+export function reattached(t: Pick<TerminalWidget, 'terminalId' | 'onDidOpen' | 'onDidOpenFailure' | 'onDidDispose'>, wait = 8000): Promise<boolean> {
+    if (typeof t.terminalId === 'number' && t.terminalId >= 0) return Promise.resolve(true);
+    return new Promise(resolve => {
+        const subs: Array<{ dispose(): void }> = [];
+        const done = (ok: boolean): void => { clearTimeout(timer); subs.forEach(s => s.dispose()); resolve(ok); };
+        const timer = setTimeout(() => done(typeof t.terminalId === 'number' && t.terminalId >= 0), wait);
+        subs.push(t.onDidOpen(() => done(true)), t.onDidOpenFailure(() => done(false)), t.onDidDispose(() => done(false)));
+    });
+}
 @injectable()
 export class OmoClaudePanel {
+    @inject(FrontendApplicationStateService) protected readonly appState!: FrontendApplicationStateService;
     @inject(ApplicationShell) protected readonly shell!: ApplicationShell;
     @inject(WorkspaceService) protected readonly workspace!: WorkspaceService;
     @inject(TerminalService) protected readonly terminals!: TerminalService;
@@ -120,11 +137,13 @@ export class OmoClaudePanel {
     private session?: TerminalWidget;
 
     @postConstruct()
-    protected init(): void { this.launcher.onAsk = question => { void this.start(question); }; this.launcher.onContinue = () => { void this.start('', true); }; }
+    protected init(): void {
+        this.terminals.onDidCreateTerminal(t => { if (t.id === CLAUDE_TERMINAL_ID) t.onDidOpenFailure(() => this.attachFailed.add(t)); }); // it can fail before anyone asks
+        this.launcher.onAsk = question => { void this.start(question); }; this.launcher.onContinue = () => { void this.start('', true); }; }
 
     /** Show Claude in the right panel: the running session if there is one, else the launcher. Starts nothing. */
     async reveal(activate = false): Promise<void> {
-        this.adoptRestored();
+        await this.adoptRestored();
         const target = this.session && !this.session.isDisposed ? this.session : this.launcher;
         if (!target.isAttached) this.shell.addWidget(target, { area: 'right', rank: 100 });
         if (!this.shell.isExpanded('right')) this.shell.expandPanel('right');
@@ -133,16 +152,22 @@ export class OmoClaudePanel {
 
     /** The person asked (Enter / Ask / palette): start Claude Code at the project with the question as its first prompt. */
     /** r4 review: after a page reload Theia restores the Claude terminal by itself; use it (it re-attached to the live Claude). */
-    private adoptRestored(): void {
+    private adoptRestored(): Promise<void> { return this.adopting ??= this.adoptOnce().finally(() => { this.adopting = undefined; }); }
+    private adopting?: Promise<void>;
+    private readonly attachFailed = new WeakSet<TerminalWidget>();
+    private async adoptOnce(): Promise<void> {
+        if (this.session && !this.session.isDisposed) return;
+        // look7 K120: standing up asked before the layout was back, so the live Claude (and its waiting approval) was dropped
+        await this.appState.reachedState('initialized_layout').catch(() => undefined);
         if (this.session && !this.session.isDisposed) return;
         const restored = this.terminals.getById(CLAUDE_TERMINAL_ID);
         if (!restored || restored.isDisposed) return;
-        // After a backend restart the old process is gone: the re-attach fails (terminalId -1), so drop the widget and the
-        // launcher offers "Continue it". A failure that already happened before we looked counts the same.
-        const failed = (): void => { if (!restored.isDisposed) restored.dispose(); };
-        if (typeof restored.terminalId === 'number' && restored.terminalId < 0) { failed(); return; }
+        // After a backend restart the old process is gone: the re-attach fails, so drop the widget and the launcher offers
+        // "Continue it". The id is also -1 WHILE it re-attaches, so wait for the answer first.
+        if (this.attachFailed.has(restored) || !await reattached(restored)) { if (!restored.isDisposed) restored.dispose(); return; }
+        if (restored.isDisposed || this.session && !this.session.isDisposed) return;
         this.adopt(restored);
-        restored.onDidOpenFailure(failed);
+        restored.onDidOpenFailure(() => { if (!restored.isDisposed) restored.dispose(); }); // the server restarted later: offer “Continue it”
         if (this.launcher.isAttached) this.launcher.close();
     }
     private adopt(widget: TerminalWidget): void {
@@ -150,8 +175,14 @@ export class OmoClaudePanel {
         widget.onDidDispose(() => { if (this.session === widget) { this.session = undefined; if (this.workspace.tryGetRoots().length) void this.reveal(false); } });
     }
 
+    /** look7: true while the side panel's Claude shows an approval question. Reads its last screen lines only. */
+    waiting(): boolean {
+        const s = this.session; if (!s || s.isDisposed) return false;
+        try { const n = s.buffer.length, lines = s.buffer.getLines(Math.max(0, n - 200), 200, true).filter(l => l.trim()); return looksLikeApproval(lines); } catch { return false; }
+    }
+
     async start(question: string, resume = false): Promise<void> {
-        this.adoptRestored();
+        await this.adoptRestored();
         if (this.session && !this.session.isDisposed) {
             await this.shell.activateWidget(this.session.id);
             if (question) this.session.sendText(question); // typed, not sent: the person presses Enter in Claude
@@ -173,9 +204,9 @@ export class OmoClaudePanel {
                 iconClass: 'codicon codicon-sparkle', shellPath: claude.path, shellArgs: claudeArgs(claude.args, question, session)
             });
             widget.title.caption = 'Claude Code in this project';
-            await widget.start();
+            try { await widget.start(); } catch (error) { widget.dispose(); throw error; }
             markLastConversation(root.toString(), session.id); // r4: after a restart the launcher offers Continue
-            this.adopt(widget);
+            this.adopt(widget); if (question) this.launcher.asked();
             this.shell.addWidget(widget, { area: 'right', rank: 100 });
             if (this.launcher.isAttached) this.launcher.close();
             await this.shell.activateWidget(widget.id);

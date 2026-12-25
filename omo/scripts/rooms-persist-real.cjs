@@ -182,7 +182,7 @@ const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=O
         check('P0 every tracked key (rooms list, both layouts, desk pointers) is on disk with the same value', Object.keys(before).length >= 5 && missing0.length === 0, { keys: Object.keys(before).length, missing: missing0 });
         check('P0 layouts for both rooms on disk', Object.keys(fe0).some(k => k.startsWith('omo.world.v2:') && k.includes('alpha-api')) && Object.keys(fe0).some(k => k.startsWith('omo.world.v2:') && k.includes('gamma-tool')), Object.keys(fe0).filter(k => k.startsWith('omo.world')));
         check('P0 desk pointers on disk (runtime.v1)', Object.keys(fe0).filter(k => k.startsWith('omo.runtime.v1:')).length >= 2, Object.keys(fe0).filter(k => k.startsWith('omo.runtime')));
-        check('P0 device prefs not on disk', !Object.keys(fe0).some(k => /^omo\.(coach|focus|deskLabel)/.test(k)));
+        check('P0 device prefs not on disk', !Object.keys(fe0).some(k => /^omo\.(focus|deskLabel|quality|voice)/.test(k))); // look7: the tips choice (omo.coach.v1) is kept on purpose
 
         // M. upgrade from a build that kept rooms only in window storage: no file, same window profile
         await quit();

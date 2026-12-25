@@ -190,7 +190,7 @@ test('Claude panel: nothing starts until the person asks; the question goes in a
     // first-5-minutes persona a-n3: a suggestion chip started Claude in one click. A chip only fills the box; Enter / Ask starts.
     const chip = s.slice(s.indexOf('data-testid="claude-chip"'), s.indexOf('</button>', s.indexOf('data-testid="claude-chip"')));
     assert.doesNotMatch(chip, /onAsk/, 'a chip never starts Claude');
-    assert.match(chip, /this\.text = q/);
+    assert.match(chip, /this\.setText\(q\)/);
     // first-5-minutes personas d-n2, d-n3: Ask with an empty box started an empty Claude and the question was lost.
     const send = s.slice(s.indexOf('const send = '), s.indexOf('\n', s.indexOf('const send = ')));
     assert.match(send, /if \(!q\) \{ this\.box\.current\?\.focus\(\); this\.setEmpty\(true\); return; \}/, 'an empty Ask never starts Claude; it points at the box');

@@ -24,7 +24,8 @@ function fakeStorage(init = {}) {
 
 test('tracks rooms, layouts and desk/loop pointers; not device prefs or drafts', () => {
     for (const k of ['omo.rooms.v1', W, 'omo.room.v1:file:///x', R, 'omo.agent-task-run.v1:abc', 'omo.home.last', 'omo.station-setup.v1:"x"#d']) assert.ok(P.tracksKey(k), k);
-    for (const k of ['omo.worldLook', 'omo.quality', 'omo.displayName', 'omo.agent-task-draft.v1:x', 'omo.world.v2:', 'omo.rooms.v1x', 'x', '']) assert.ok(!P.tracksKey(k), k);
+    for (const k of ['omo.worldLook', 'omo.displayName', 'omo.seated']) assert.ok(P.tracksKey(k), k); // look7
+    for (const k of ['omo.quality', 'omo.voice.prefs.v1', 'omo.agent-task-draft.v1:x', 'omo.world.v2:', 'omo.rooms.v1x', 'x', '']) assert.ok(!P.tracksKey(k), k);
 });
 
 test('parseRoomsFile: current, v0 migration, newer kept read-only, corrupt shapes', () => {
@@ -144,11 +145,11 @@ test('mirror: upgrade migrates window storage to disk; wipe + relaunch restores 
         await m1.flush();
         ls.clear(); // wiping the window profile is not a delete
         await m1.flush();
-        assert.deepEqual((await store(dir).load()).entries, { [W]: 'layout', [R]: 'ptr', 'omo.rooms.v1': '[r2]' });
+        assert.deepEqual((await store(dir).load()).entries, { [W]: 'layout', [R]: 'ptr', 'omo.rooms.v1': '[r2]', 'omo.displayName': 'me' /* look7: the name is kept */ });
         // 3. relaunch on an empty window profile: everything back before the world opens
         const fresh = fakeStorage();
         const m2 = new RoomsStorageMirror(store(dir), fresh); await m2.start();
-        assert.equal(m2.status.restored, 3); assert.equal(fresh.getItem(W), 'layout'); assert.equal(fresh.getItem(R), 'ptr'); assert.equal(fresh.getItem('omo.quality'), null);
+        assert.equal(m2.status.restored, 4); assert.equal(fresh.getItem('omo.displayName'), 'me'); assert.equal(fresh.getItem(W), 'layout'); assert.equal(fresh.getItem(R), 'ptr'); assert.equal(fresh.getItem('omo.quality'), null);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

@@ -1,3 +1,4 @@
+import { plainError, plainSentence } from '../common/plain-error'; // look7
 import type { OmoWebService, WebSurface, WebSurfaceFrame, WebKey } from '../common/web-runtime-protocol';
 
 function distanceGain(distance: number): number {
@@ -60,7 +61,7 @@ export class WebSurfaceController {
             this.point = { x: next.width / 2, y: next.height / 2 };
             await this.poll(epoch);
         } catch (error) {
-            if (epoch === this.epoch) this.set({ phase: 'error', error: error instanceof Error ? error.message : String(error) });
+            if (epoch === this.epoch) this.set({ phase: 'error', error: plainSentence(error) });
         }
     }
     private async poll(epoch: number): Promise<void> {
@@ -73,18 +74,18 @@ export class WebSurfaceController {
             if (!this.current.frame || frame.sequence > this.current.frame.sequence) this.set({ frame, surface: frame.surface, phase: 'live', error: '' });
             this.timer = this.options.schedule(() => { this.timer = undefined; void this.poll(epoch); }, 500);
         } catch (error) {
-            if (epoch === this.epoch) this.set({ phase: 'error', error: `Web wall disconnected: ${error instanceof Error ? error.message : String(error)}. Close and open it again to reconnect.` });
+            if (epoch === this.epoch) this.set({ phase: 'error', error: `Web wall disconnected: ${plainError(error)}. Close and open it again to reconnect.` });
         } finally { if (this.polling === epoch) this.polling = -1; }
     }
     private async action(run: (surface: WebSurface) => Promise<void>): Promise<void> {
         const surface = this.current.surface, epoch = this.epoch;
         if (!surface || this.disposed) { this.set({ error: 'Open a page on this wall first.' }); return; }
         try { await run(surface); } catch (error) {
-            if (epoch === this.epoch) this.set({ error: error instanceof Error ? error.message : String(error) });
+            if (epoch === this.epoch) this.set({ error: plainSentence(error) });
         }
     }
     async sendInput(text: string): Promise<void> {
-        const keys: Record<string, WebKey> = { '\r': 'Enter', '\n': 'Enter', '\x7f': 'Backspace', '\t': 'Tab', '\x1b[A': 'ArrowUp', '\x1b[B': 'ArrowDown', '\x1b[C': 'ArrowRight', '\x1b[D': 'ArrowLeft', '\x1b[H': 'Home', '\x1b[F': 'End', '\x1b[3~': 'Delete', '\x1b[5~': 'PageUp', '\x1b[6~': 'PageDown', ' ': 'Space', '\x01': 'Control+a', '\x03': 'Control+c', '\x18': 'Control+x', '\x1a': 'Control+z' };
+        const keys: Record<string, WebKey> = { '\r': 'Enter', '\n': 'Enter', '\x7f': 'Backspace', '\t': 'Tab', '\x1b[Z': 'Tab', '\x1b[A': 'ArrowUp', '\x1b[B': 'ArrowDown', '\x1b[C': 'ArrowRight', '\x1b[D': 'ArrowLeft', '\x1b[H': 'Home', '\x1b[F': 'End', '\x1b[3~': 'Delete', '\x1b[5~': 'PageUp', '\x1b[6~': 'PageDown', ' ': 'Space', '\x01': 'Control+a', '\x03': 'Control+c', '\x18': 'Control+x', '\x1a': 'Control+z' };
         const key = keys[text];
         if (key) await this.action(surface => this.service.key({ id: surface.id, key }));
         else if (text && !/[\u0000-\u001f\u007f]/.test(text)) await this.action(surface => this.service.typeText({ id: surface.id, text }));
@@ -105,7 +106,7 @@ export class WebSurfaceController {
         try {
             const next = await this.service.setAudio({ id: surface.id, muted: surface.muted, volume: this.effectiveVolume() });
             if (epoch === this.epoch) this.set({ surface: next, distance: this.distance, gain: distanceGain(this.distance), baseVolume: this.baseVolume });
-        } catch (error) { if (epoch === this.epoch) this.set({ error: `Distance audio update denied: ${error instanceof Error ? error.message : String(error)}` }); }
+        } catch (error) { if (epoch === this.epoch) this.set({ error: `Distance audio update denied: ${plainError(error)}` }); }
     }
     async setAudio(muted: boolean, volume: number): Promise<void> {
         if (!Number.isFinite(volume)) return;
@@ -170,7 +171,7 @@ export class WebSurfaceController {
             this.set({ surface: next, error: '' });
             this.point = { x: next.width / 2, y: next.height / 2 };
         } catch (error) {
-            if (epoch === this.epoch) this.set({ error: error instanceof Error ? error.message : String(error) });
+            if (epoch === this.epoch) this.set({ error: plainSentence(error) });
         }
     }
     async close(): Promise<void> {

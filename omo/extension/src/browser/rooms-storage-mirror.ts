@@ -1,5 +1,5 @@
 /* rooms-persist (frontend, no Theia imports: unit-tested in extension/test/rooms-persist.test.cjs). */
-import { OmoRoomsPersistService, ROOMS_DIRTY_KEY, ROOMS_LIST_KEY, ROOMS_PERSIST_PREF, RoomsSnapshot, mergeOnStart, tracksKey, unionRoomLists } from '../common/rooms-persist-protocol';
+import { OmoRoomsPersistService, ROOMS_DIRTY_KEY, ROOMS_LIST_KEY, ROOMS_PERSIST_PREF, RoomsSnapshot, fileWorldIsNewer, mergeOnStart, tracksKey, unionRoomLists } from '../common/rooms-persist-protocol';
 
 /** How long start-up waits for the rooms file before it opens with window storage alone (a late reply still merges). */
 export const LOAD_TIMEOUT_MS = 1500;
@@ -91,6 +91,12 @@ export class RoomsStorageMirror {
     /** Stop retries and timers (tests; the app keeps one mirror for its lifetime). */
     dispose(): void { this.disposed = true; if (this.timer) clearTimeout(this.timer); this.timer = undefined; }
 
+    /** look7: the world that lost a merge stays readable under its own key (one per project). */
+    private keepCopy(key: string, value: string): void {
+        if (!key.startsWith('omo.world.v2:')) return;
+        try { this.rawSet(key.replace('omo.world.v2:', 'omo.world.kept.v1:'), value); } catch { /* storage full: best effort */ }
+    }
+    private dropCopy(key: string): void { if (key.startsWith('omo.world.v2:')) try { this.rawRemove(key.replace('omo.world.v2:', 'omo.world.kept.v1:')); } catch { /* best effort */ } }
     private merge(snap: RoomsSnapshot, late: boolean): void {
         if (this.status.merged || this.disposed) return;
         this.status.state = snap.state; this.status.file = snap.file; this.status.readOnly = snap.readOnly;
@@ -100,7 +106,8 @@ export class RoomsStorageMirror {
         // 2. keys this window wrote before the merge: the saved file wins (they are fresh defaults written while the
         //    file was still loading); the rooms list keeps both sides; keys the file lacks are uploaded
         //    except for keys journaled at start (changed here and never saved): their current local value is newer
-        const ownedAtStart = (k: string): boolean => this.startDirty.includes(k); // changed here last session and never saved
+        const ownedAtStart = (k: string): boolean => (k in this.startLocal && this.startLocal[k] === disk[k]) || this.startDirty.includes(k) && !fileWorldIsNewer(k, disk[k], this.startLocal[k]); // look7: changes made on a stale start copy are a side branch: the file wins and the branch is kept
+        // // changed here last session and never saved
         for (const k of this.sessionWrites) {
             delete restore[k]; delete upload[k];
             const now = this.get(k), has = Object.prototype.hasOwnProperty.call(disk, k);
@@ -110,8 +117,14 @@ export class RoomsStorageMirror {
             else if (!has && now !== null) upload[k] = now;
         }
         for (const [k, v] of Object.entries(restore)) {
-            if (this.get(k) === v) continue;
-            try { this.rawSet(k, v); this.status.restored++; if (late) this.status.reloadSuggested = true; } catch { /* quota: stays on disk */ }
+            const now = this.get(k);
+            if (now === v) continue;
+            const otherWindow = now !== this.startLocal[k] && !this.sessionWrites.has(k); // a window that had already read the file
+            if (now !== null && k in this.startLocal && (otherWindow || snap.state === 'recovered-backup') && fileWorldIsNewer(k, now, v)) { this.keepCopy(k, v); delete restore[k]; upload[k] = now; continue; }
+            const put = (): boolean => { try { this.rawSet(k, v); return true; } catch { return false; } };
+            if (!put()) { const copy = this.get(k.replace('omo.world.v2:', 'omo.world.kept.v1:')); this.dropCopy(k); if (!put()) { if (copy !== null) this.keepCopy(k, copy); continue; } /* storage full: stays on disk */ }
+            this.status.restored++; if (late) this.status.reloadSuggested = true;
+            if (now !== null) this.keepCopy(k, now); // after the restore, so the copy never takes its space
         }
         // a late restore changed what the open views hold in memory: stop writing (their next save would carry the
         // old defaults over the restored rooms) and let the app reload once so every view reads the restored values
@@ -122,6 +135,7 @@ export class RoomsStorageMirror {
             this.sessionWrites.clear();
             this.onLateRestore?.(); return;
         }
+        for (const [k, v] of Object.entries(upload)) if (disk[k] !== undefined && disk[k] !== v && !fileWorldIsNewer(k, v, disk[k])) this.keepCopy(k, disk[k]); // same number, other world
         this.status.merged = true;
         const keys = [...Object.keys(upload), ...remove];
         this.status.uploaded = Object.keys(upload).length; this.status.removed = remove.length;

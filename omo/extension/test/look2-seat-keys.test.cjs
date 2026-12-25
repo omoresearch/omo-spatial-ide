@@ -85,5 +85,5 @@ test('closing Shape puts you back where you stood; a re-home is undone; once you
 test('the Agents popover closes on Esc and on a click outside it', () => {
     const h = src('hud-overlay.tsx');
     assert.match(h, /if \(e\.key === 'Escape' && !document\.body\.classList\.contains\('omo-seated'\)\) \{[^}]*setOpen\(false\)/); // review: seated, Esc belongs to the editor
-    assert.match(h, /closest\?\.\('\.omo-hud-notices'\)\) setOpen\(false\)/);
+    assert.match(h, /closest\?\.\('\.omo-hud-notices, \[data-testid=\"topbar-bell\"\]'\)\) setOpen\(false\)/);
 });

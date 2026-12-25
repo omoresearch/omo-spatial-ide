@@ -74,7 +74,7 @@
 .omo-coach-body { display: flex; align-items: flex-start; gap: var(--omo-sp-3); }
 .omo-coach-body strong { font-size: var(--omo-fs-lg); font-weight: 600; }
 .omo-coach-body p { margin: var(--omo-sp-1) 0 0; color: var(--omo-text-2); font-size: var(--omo-fs-sm); }
-.omo-coach-keys { display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 96px; padding-top: 2px; }
+.omo-coach-keys { display: inline-flex; flex-wrap: wrap; gap: 2px; max-width: 132px; padding-top: 2px; }
 .omo-coach-actions { display: flex; justify-content: flex-end; gap: var(--omo-sp-2); }
 
 /* ---------- Desk-key toast (W/N/E/R feedback) ---------- */

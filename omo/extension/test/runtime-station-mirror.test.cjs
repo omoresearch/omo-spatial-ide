@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { RuntimeConsoleController } = require('../src/browser/runtime-console-controller.ts');
+const { RuntimeConsoleController } = require('../lib/browser/runtime-console-controller.js');
 
 function rig() {
   const calls = [];
@@ -21,12 +21,18 @@ function rig() {
   return { controller, service, calls, states, timers };
 }
 
-test('desk and mirror attach use the same station id but keep requested dimensions', async () => {
+test('desk and mirror attach use the same station id and the same size', async () => {
   const r = rig(); await r.controller.bind({ stationId: 'desk-a', projectUri: 'file:///p', name: 'Room' });
   assert.deepEqual(r.calls.find(c => c[0] === 'attach')[1], { workspaceId: 'ws-1', tabId: 'tab-1', cols: 80, rows: 22, stationId: 'desk-a' });
   assert.equal(await r.controller.attachMirror('desk-a'), true);
-  assert.deepEqual(r.calls.filter(c => c[0] === 'attach')[1][1], { workspaceId: 'ws-1', tabId: 'tab-1', cols: 120, rows: 40, stationId: 'desk-a' });
+  assert.deepEqual(r.calls.filter(c => c[0] === 'attach')[1][1], { workspaceId: 'ws-1', tabId: 'tab-1', cols: 80, rows: 22, stationId: 'desk-a' }); // look7 K141: a wider mirror widened the tmux window and the monitor cut the lines
   assert.ok(r.calls.filter(c => c[0] === 'poll').length >= 2);
+});
+
+test('look7 K141: the mirror follows the size the desk has now', async () => {
+  const r = rig(); await r.controller.bind({ stationId: 'desk-a', projectUri: 'file:///p', name: 'Room' });
+  await r.controller.resizeView(132, 38); assert.equal(await r.controller.attachMirror('desk-a'), true);
+  const { cols, rows } = r.calls.filter(c => c[0] === 'attach')[1][1]; assert.deepEqual({ cols, rows }, r.controller.viewSize); assert.equal(cols, 132);
 });
 
 test('recipe apply is pending until one explicit confirmation', async () => {

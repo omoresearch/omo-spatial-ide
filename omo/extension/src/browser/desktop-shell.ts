@@ -12,6 +12,7 @@
  */
 import { injectable, inject } from '@theia/core/shared/inversify';
 import URI from '@theia/core/lib/common/uri';
+import { StopReason } from '@theia/core/lib/common/frontend-application-state'; // look7
 import { CommandContribution, CommandRegistry } from '@theia/core/lib/common/command';
 import { FrontendApplicationContribution } from '@theia/core/lib/browser/frontend-application-contribution';
 import { MessageService } from '@theia/core/lib/common/message-service';
@@ -53,6 +54,13 @@ export function desktopBridge(): OmoDesktopBridge | undefined {
 export class OmoWorkspaceService extends WorkspaceService {
     override onStop(): void { this.setMostRecentlyUsedWorkspace(); }
     override onWillStop(): undefined { return undefined; }
+    /** look7: Theia set the address first and asked about unsaved files second, so after Cancel a reload opened the other project. */
+    protected override reloadWindow(workspacePath: string): void {
+        void (async () => {
+            if (!await this.windowService.isSafeToShutDown(StopReason.Reload)) return;
+            this.setURLFragment(workspacePath); this.windowService.setSafeToShutDown(); this.windowService.reload();
+        })();
+    }
 }
 
 export const DESKTOP_NEW_FILE = { id: 'omo.desktop.newFile', label: 'File: New File' };

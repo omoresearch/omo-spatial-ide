@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test');const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),Module=require('node:module'),ts=require('typescript');
-const {RuntimeConsoleController}=require('../src/browser/runtime-console-controller.ts');
+const {RuntimeConsoleController}=require('../lib/browser/runtime-console-controller.js');
 const {FakeRuntime,ManualTimers,settle,deferred}=require('./frontend-runtime-helpers.cjs');
 // Exercise the actual widget method and callback, without booting Theia's DOM.
 const filename=path.join(__dirname,'../src/browser/omo-world-widget.tsx');

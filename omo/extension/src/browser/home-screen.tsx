@@ -29,6 +29,9 @@ export interface HomeScreenProps {
 export function HomeScreen(props: HomeScreenProps): React.ReactElement {
     const [cloning, setCloning] = React.useState(false);
     const [url, setUrl] = React.useState('');
+    const [tried, setTried] = React.useState(false); // look7: a wrong address gets an answer
+    const said = React.useRef<HTMLParagraphElement>(null);
+    React.useEffect(() => { said.current?.scrollIntoView({ block: 'nearest' }); }, [props.error, props.busy]); // look7: it was below the window
     const [naming, setNaming] = React.useState(false); // look2: New project
     const [name, setName] = React.useState('');
     const nameBox = React.useRef<HTMLInputElement>(null);
@@ -58,6 +61,9 @@ export function HomeScreen(props: HomeScreenProps): React.ReactElement {
             {props.backTo && props.onBack && <button type="button" className="omo-home-link omo-home-back" data-testid="home-back" disabled={busy} onClick={props.onBack}>‹ Back to {props.backTo} <kbd>Esc</kbd></button>}
             <h1>Open a project to start</h1>
             <p className="omo-home-sub">Your files, editor, terminal and Claude open at your desk, with your world all around.</p>
+            {/* look7: above the buttons, where the eye is */}
+            {props.busy && <p ref={said} className="omo-home-status" role="status" data-testid="home-status">{props.busy}</p>}
+            {props.error && !props.busy && <p ref={said} className="omo-home-error" role="alert" data-testid="home-error">{props.error}</p>}
             <div className="omo-home-actions">
                 <button ref={first} type="button" className="omo-home-action is-primary" data-testid="home-open-folder" disabled={busy} onClick={props.onOpenFolder}>
                     <span className="omo-home-ico codicon codicon-folder-opened" aria-hidden="true" /><span><strong>Open folder…</strong><small>A project already on this computer</small></span><kbd>{mac ? '⌘O' : 'Ctrl+O'}</kbd>
@@ -73,11 +79,12 @@ export function HomeScreen(props: HomeScreenProps): React.ReactElement {
                 <button type="button" className="omo-home-action" data-testid="home-clone" disabled={busy} aria-expanded={cloning} onClick={() => { setCloning(c => !c); setNaming(false); }}>
                     <span className="omo-home-ico codicon codicon-repo-clone" aria-hidden="true" /><span><strong>Clone a repository</strong><small>From GitHub or any Git address</small></span>
                 </button>
-                {cloning && <form className="omo-home-clone" onSubmit={e => { e.preventDefault(); if (okUrl && !busy) props.onClone(url.trim()); }}>
+                {cloning && <form className="omo-home-clone" onSubmit={e => { e.preventDefault(); if (busy) return; setTried(!okUrl); if (okUrl) props.onClone(url.trim()); }}>
                     <input ref={urlBox} data-testid="home-clone-url" type="text" spellCheck={false} autoComplete="off" placeholder="https://github.com/owner/repo" value={url}
                         onChange={e => setUrl(e.target.value)} aria-label="Repository address" />
-                    <button type="submit" data-testid="home-clone-go" disabled={!okUrl || busy}>Clone</button>
+                    <button type="submit" data-testid="home-clone-go" disabled={!url.trim() || busy}>Clone</button>
                 </form>}
+                {cloning && tried && !okUrl && <p className="omo-home-error" role="alert" data-testid="home-clone-hint">That is not a Git address. Paste one like https://github.com/owner/repo</p>}
                 <button type="button" className="omo-home-action" data-testid="home-sample" disabled={busy} onClick={props.onSample}>
                     <span className="omo-home-ico codicon codicon-beaker" aria-hidden="true" /><span><strong>Try a sample project</strong><small>Creates ~/Omo/hello-omo — a tiny Python app (hello.py) to try your first edit</small></span>
                 </button>
@@ -100,8 +107,6 @@ export function HomeScreen(props: HomeScreenProps): React.ReactElement {
                         <strong>{p.name}</strong><span>{shortPath(p.path, props.info?.home)}</span>{p.branch && <em>{p.branch}</em>}
                     </button></li>)}</ul>
             </div>}
-            {props.busy && <p className="omo-home-status" role="status" data-testid="home-status">{props.busy}</p>}
-            {props.error && <p className="omo-home-error" role="alert" data-testid="home-error">{props.error}</p>}
             <div className="omo-home-foot"><button type="button" className="omo-home-link" data-testid="home-explore" disabled={busy} onClick={props.onExplore}>Explore the world without a project</button></div>
         </div>
     </section>;

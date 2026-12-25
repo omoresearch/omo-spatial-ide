@@ -7,6 +7,7 @@
  * user previews it and applies it as one undo step. Existing desks keep their ids (their terminals keep running) and
  * their tabs; nothing is removed; locked desks and pinned things never move.
  */
+import { activeKit } from './world-style-kits'; // look7
 import type { RoomEntity, StationEntity, TabKind, Transform, WorldEntity, WorldOp, WorldProposal, WorldSpec } from './world-model';
 import { applyWorldOps, growOpsFor, roomRect, rooms, stations, WORLD_ID_RE } from './world-model';
 import { describeOp, newProposalId, planWithRules } from './world-admin-rules';
@@ -59,12 +60,19 @@ const LAYOUT_SHAPES = /\b(u[- ]?shape|horseshoe|row|line|grid)\b/i;
 /** "arrange it based on the code base", "do it urself", "one area per service", with casual spelling. */
 export function isSmartArrangeRequest(prompt: string): boolean {
     const s = ` ${String(prompt ?? '').toLowerCase().replace(/[’']/g, '').replace(/\s+/g, ' ')} `;
+    if (/^ (?:(?:pls|please|can you|could you) )*(?:swap|switch|exchange) .+ (?:and|with) /.test(s) && !/\b(?:arrange|organi[sz]e|lay ?out|sort)\b/.test(s)) return false; // look7 K117: “swap the plan desk and the code desk” is two moves, not a new layout
     if (!ARRANGE_VERB.test(s)) return false;
     if (LAYOUT_SHAPES.test(s) && !PROJECT_REF.test(s)) return false; // "arrange the desks in a U-shape" stays a rules command
     return PROJECT_REF.test(s) || SELF_DECIDE.test(s);
 }
 export function isUndoRequest(prompt: string): boolean {
     return /^\s*(?:pls\s+|please\s+|ok\s+|now\s+)?(?:undo|revert|roll ?back|go back|take (?:that|it) back|put (?:it|everything|them|that) back)\b(?:\s+(?:that|it|this|the last (?:one|change)|please|pls|how it was|to how it was|as it was))*\s*[.!]*\s*$/i.test(String(prompt ?? ''));
+}
+/** look7 K112: "redo" always; "put that back" / "bring it back" only right after an undo (then it is not one more undo). */
+export function redoRequest(prompt: string): 'redo' | 'put-back' | undefined {
+    const s = String(prompt ?? '').trim().replace(/^(?:(?:pls|please|ok|okay|no|now|wait)[, ]+)+/i, '').replace(/(?:[, ]+(?:pls|please|again))*\s*[.!]*$/i, '');
+    if (/^(?:re-?do|undo (?:the|that|my|last) undo)(?: (?:that|it|this|the last (?:one|change)))?$/i.test(s)) return 'redo';
+    return /^put (?:it|that|them|this) back$/i.test(s) ? 'put-back' : undefined;
 }
 /** "move the tests closer", "bring the api a bit nearer to web". */
 export function closerRequest(prompt: string): { what: string; to?: string } | undefined {
@@ -225,7 +233,7 @@ export function planLayout(world: WorldSpec, layout: Layout, opts: LayoutPlanOpt
     }
     const reasons = layout.zones.map(z => `${z.name}: ${z.why}`);
     if (!clauses.length) return { ...none('The world already follows this layout. Nothing to change.'), reasons };
-    const rules = planWithRules(world, clauses.join('. '), { makeId: () => 'tmp' });
+    const rules = planWithRules(world, clauses.join('. '), { makeId: () => 'tmp', openGround: true });
     notes.push(...rules.notes.filter(n => !/^I did not understand/.test(n)));
     if (!rules.ops.length) return none(`I could not lay out the areas: ${rules.notes.join(' ') || rules.explanation}`);
     const ops: WorldOp[] = [...rules.ops];
@@ -259,8 +267,10 @@ export function planLayout(world: WorldSpec, layout: Layout, opts: LayoutPlanOpt
     if (!final.ok) return none(`The layout does not fit this world: ${final.error}`);
     if (ops.some(o => o.op === 'remove')) return none('The layout tried to remove something, so it was stopped. Nothing was changed.');
     if (ops.length > SHARED_MAX_OPS) notes.push(`This layout is ${ops.length} changes; a shared room takes at most ${SHARED_MAX_OPS} at once, so apply it before you share the world.`);
+    const loses = !!activeKit(world) && !activeKit(final.world); // look7: it dropped the finished room without a word
+    if (loses) notes.unshift('This layout needs open ground, so the finished room you have now (its walls, view and furniture) becomes plain rooms. Undo brings it back.');
     const proposal: WorldProposal = { id: (opts.makeId ?? (() => newProposalId('arrange')))(), source: 'admin', summary: layout.summary.slice(0, 240), ops, baseRevision: world.revision };
-    const explanation = `${layout.summary}. ${ops.length} change${ops.length === 1 ? '' : 's'}; running desks keep running, locked and pinned things stay. Nothing changes until you press Apply, and one Undo puts it all back.`;
+    const explanation = `${layout.summary}. ${loses ? 'Your finished room becomes plain rooms (Undo brings it back). ' : ''}${ops.length} change${ops.length === 1 ? '' : 's'}; running desks keep running, locked and pinned things stay. Nothing changes until you press Apply, and one Undo puts it all back.`;
     return { proposal, steps, notes, reasons, explanation };
 }
 

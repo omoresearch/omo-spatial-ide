@@ -95,7 +95,7 @@ export class RemoteRoomClient {
     private disposed = false;
     // ---- presence v1: read-only desk watching (memory only; the server forgets it all when we leave) ----
     private deskShares: DeskShareInfo[] = [];
-    private mine = new Map<string, { state: DeskStateWord; differ: DeskFrameDiffer; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number; last?: { lines: string[]; cols: number; rows: number }; resendAt?: number }>();
+    private mine = new Map<string, { state: DeskStateWord; differ: DeskFrameDiffer; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number; wants?: number; last?: { lines: string[]; cols: number; rows: number }; resendAt?: number }>();
     private watched = new Map<string, { member: string; desk: string; screen: DeskScreen; frames: number; lastAt: number; ended?: WatchedDesk['ended'] }>();
     private deskSeq = 0;
     private deskWaiters: Array<() => void> = [];
@@ -138,11 +138,15 @@ export class RemoteRoomClient {
         return this.start({ server: invite.server, socketUrl: invite.socketUrl, roomId: invite.roomId, join: clean, auth, memberId: saved?.memberId });
     }
 
+    private usedCodes = new Map<string, string>(); // look7: server|code -> room, this session only
     /** promise:share — a short room code. The room is learnt from `welcome`; the member token is stored like an invite join. */
     async joinCode(serverUrl: string, rawCode: string, join: RemoteJoinRequest): Promise<RemoteRoomStatus> {
         if (!(serverUrl ?? '').trim()) throw new Error('Type the room server address too, like https://rooms.example.com.');
         const server = roomServerOrigin(serverUrl);
         const code = normaliseRoomCode(rawCode);
+        // look7: a join refused for a name clash had already used the code up. The membership it gave is saved: use that.
+        const known = this.usedCodes.get(`${server}|${code}`), saved = known ? await this.options.store.token(server, known, this.claimId) : undefined;
+        if (known && saved) return this.start({ server, socketUrl: roomSocketUrl(server), roomId: known, join: this.cleanJoin(join), auth: { kind: 'member', roomId: known, token: saved.token }, memberId: saved.memberId });
         return this.start({ server, socketUrl: roomSocketUrl(server), roomId: '', join: this.cleanJoin(join), auth: { kind: 'code', code } });
     }
 
@@ -340,7 +344,7 @@ export class RemoteRoomClient {
         this.requireJoined('Join a room before watching a desk.');
         const key = `${member}:${desk}`;
         if (!on) {
-            this.watched.delete(key); this.bumpDesks();
+            this.forgetLost(key); this.watched.delete(key); this.bumpDesks();
             await this.request({ t: 'desk-watch', rid: this.rid(), member, desk, on: false }).catch(() => undefined);
             return this.deskView();
         }
@@ -374,7 +378,7 @@ export class RemoteRoomClient {
     }
     deskView(): DeskWatchView {
         const name = (id: string): string => this.members.find(m => m.id === id)?.name ?? 'Someone';
-        const mine: MyDeskShare[] = [...this.mine].map(([desk, m]) => ({ desk, state: m.state, watchers: m.watchers.map(w => ({ ...w })), sentFrames: m.sentFrames, sentBytes: m.sentBytes }));
+        const mine: MyDeskShare[] = [...this.mine].map(([desk, m]) => ({ desk, state: m.state, watchers: m.watchers.map(w => ({ ...w })), sentFrames: m.sentFrames, sentBytes: m.sentBytes, ...(m.wants ? { wants: m.wants } : {}) }));
         const watching: WatchedDesk[] = [...this.watched.values()].map(w => ({ member: w.member, memberName: name(w.member), desk: w.desk, cols: w.screen.cols, rows: w.screen.rows, lines: [...w.screen.lines], frames: w.frames, lastAt: w.lastAt, ...(w.ended ? { ended: w.ended } : {}) }));
         return { seq: this.deskSeq, shares: this.deskShares.filter(s => s.member !== this.selfId).map(s => ({ ...s, memberName: name(s.member) })), mine, watching };
     }
@@ -399,7 +403,33 @@ export class RemoteRoomClient {
         // Stops first: a share the server kept through a half-open socket ends now (its watchers are told).
         for (const desk of [...this.pendingStops]) if (!this.mine.has(desk)) void this.request({ t: 'desk-share', rid: this.rid(), desk, on: false }).then(() => this.pendingStops.delete(desk)).catch(() => undefined);
         for (const [desk, m] of this.mine) { m.differ.reset(); m.watchers = []; void this.request({ t: 'desk-share', rid: this.rid(), desk, on: true, state: m.state }).catch(() => { this.mine.delete(desk); this.bumpDesks(); }); }
-        for (const [key, w] of this.watched) { if (w.ended) continue; void this.request({ t: 'desk-watch', rid: this.rid(), member: w.member, desk: w.desk, on: true }).catch(() => { const e = this.watched.get(key); if (e) { e.ended = 'unshared'; this.bumpDesks(); } }); }
+        for (const key of [...this.lostWatches.keys()]) this.forgetLost(key);
+        // look7 K162: the old screen is gone at once. The sharer may have stopped while the room was down; a real share sends it all again.
+        for (const [key, w] of this.watched) if (!w.ended) { w.screen = new DeskScreen(); this.rewatch(key); }
+        this.bumpDesks();
+    }
+    /** look7 K138: watches the server refused after a reconnect because the sharer is not back yet; asked again when the share returns. */
+    private readonly lostWatches = new Map<string, unknown>();
+    private forgetLost(key: string): void { if (this.lostWatches.has(key)) { this.cancel(this.lostWatches.get(key)); this.lostWatches.delete(key); } }
+    private rewatch(key: string): void {
+        this.forgetLost(key);
+        const w = this.watched.get(key); if (!w) return;
+        const end = (why: 'removed' | 'unshared'): void => { if (this.watched.get(key) === w && !w.ended) { w.ended = why; this.bumpDesks(); } };
+        void this.request({ t: 'desk-watch', rid: this.rid(), member: w.member, desk: w.desk, on: true }).catch((error: Error & { code?: string }) => {
+            if (this.watched.get(key) !== w || w.ended || this.phase !== 'joined') return;
+            if (error.code === 'forbidden') { end('removed'); return; } // the sharer took this person off: never again by itself
+            this.forgetLost(key);
+            // Not back yet: wait for them, 45 s at most. Back in the room without the share: they really stopped.
+            const until = this.now() + 45_000;
+            let back = 0;
+            const look = (): void => {
+                if (this.watched.get(key) !== w || w.ended) { this.lostWatches.delete(key); return; }
+                back = this.members.some(m => m.id === w.member) ? back + 1 : 0; // the share can arrive a moment after the person
+                if (this.now() >= until || back >= 2) { this.lostWatches.delete(key); end('unshared'); return; }
+                this.lostWatches.set(key, this.schedule(look, 3_000));
+            };
+            this.lostWatches.set(key, this.schedule(look, 3_000));
+        });
     }
 
     // ------------------------------------------------------------------ internals
@@ -480,7 +510,7 @@ export class RemoteRoomClient {
                 try { frame = parseServerFrame(event.data); } catch (error) { this.log(`remote room: dropped bad frame: ${String(error)}`); return; }
                 if (!frame) return;
                 if (frame.t === 'welcome') {
-                    if (target.auth.kind === 'code') target.roomId = frame.roomId; // promise:share: the code named the room
+                    if (target.auth.kind === 'code') { target.roomId = frame.roomId; this.usedCodes.set(`${target.server}|${target.auth.code}`, frame.roomId); } // promise:share: the code named the room
                     if (!this.options.store.claim(target.server, target.roomId, frame.memberId, this.claimId)) {
                         // Another tab of this IDE is already this member; joining would kick it out.
                         this.phase = 'failed'; this.error = 'Another tab of this IDE is already in this room as you. Use a new invite link for a second person.';
@@ -528,7 +558,7 @@ export class RemoteRoomClient {
                 this.pending.clear();
                 if (epoch !== this.epoch) return done(new Error('Cancelled.'));
                 const final = ROOM_CLOSE_FINAL.includes(event.code);
-                const why = event.reason || (event.code === ROOM_CLOSE.replaced ? 'This room was opened somewhere else with the same membership.' : event.code === ROOM_CLOSE.removed ? 'The room owner removed you or closed the room.' : `Connection closed (${event.code}).`);
+                const why = (/^Name already used/.test(event.reason) ? 'Somebody in this room already has that name (it can be you, from an earlier visit). Change “Your name” and join again.' : event.reason) || /* look7 */ (event.code === ROOM_CLOSE.replaced ? 'This room was opened somewhere else with the same membership.' : event.code === ROOM_CLOSE.removed ? 'The room owner removed you or closed the room.' : 'The room server does not answer. Check the address and that the server is running.');
                 if (!settled && this.phase === 'connecting') { if (final) this.phase = 'failed'; done(new Error(this.error || why)); return; }
                 if (final || this.phase === 'failed') { this.phase = 'failed'; this.error = this.error || why; done(new Error(this.error)); return; }
                 // Transient: keep the last snapshot visible and retry with backoff.
@@ -613,7 +643,7 @@ export class RemoteRoomClient {
             case 'chat': if (frame.message.from !== this.selfId) { this.chat.push(frame.message); if (this.chat.length > CHAT_INBOX_MAX) this.chat.splice(0, this.chat.length - CHAT_INBOX_MAX); } break;
             case 'signal': if (this.voice) { if (this.signals.length >= VOICE_INBOX_MAX) this.signals.shift(); this.signals.push(frame.envelope); } break;
             // presence v1 — read-only desk watching
-            case 'desk-shares': this.deskShares = frame.shares; this.bumpDesks(); break;
+            case 'desk-shares': this.deskShares = frame.shares; for (const key of [...this.lostWatches.keys()]) if (frame.shares.some(x => `${x.member}:${x.desk}` === key)) this.rewatch(key); this.bumpDesks(); break;
             case 'desk-resend': { // the server dropped a frame: resend the last screen in full, at most once a second per desk
                 const m = this.mine.get(frame.desk); if (!m) break;
                 m.differ.reset();
@@ -628,7 +658,8 @@ export class RemoteRoomClient {
                 const mine = this.mine.get(frame.desk); if (!mine) break;
                 const before = new Set(mine.watchers.map(w => w.id));
                 mine.watchers = frame.watchers;
-                if (frame.watchers.some(w => !before.has(w.id))) mine.differ.reset(); // a new watcher needs the full screen
+                if (frame.watchers.some(w => !before.has(w.id))) { mine.differ.reset(); mine.wants = (mine.wants ?? 0) + 1; } // a new watcher needs the full screen: the browser sends the one of now
+                if (!frame.watchers.length) mine.last = undefined; // review 4 U3: never an old screen for the next watcher
                 this.bumpDesks(); break;
             }
             case 'desk-frame': {

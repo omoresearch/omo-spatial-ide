@@ -22,7 +22,7 @@ export function HudOverlay(props: { hub: HudHub; view: HudView; chat: ChatState;
     const [open, setOpen] = React.useState(false);
     // omo immersive lane: the immersive pill's bell opens the same list.
     React.useEffect(() => {
-        const toggle = (): void => setOpen(was => !was);
+        const toggle = (event: Event): void => { const show = (event as CustomEvent<{ open?: boolean } | null>).detail?.open === true; setOpen(was => show || !was); };
         window.addEventListener(NOTICES_TOGGLE_EVENT, toggle);
         return () => window.removeEventListener(NOTICES_TOGGLE_EVENT, toggle);
     }, []);
@@ -37,7 +37,7 @@ export function HudOverlay(props: { hub: HudHub; view: HudView; chat: ChatState;
     React.useEffect(() => {
         if (!open) return undefined;
         const key = (e: KeyboardEvent): void => { if (e.key === 'Escape' && !document.body.classList.contains('omo-seated')) { e.preventDefault(); e.stopImmediatePropagation(); setOpen(false); } };
-        const down = (e: PointerEvent): void => { const t = e.target as Element | null; if (!t?.closest?.('.omo-hud-notices')) setOpen(false); };
+        const down = (e: PointerEvent): void => { const t = e.target as Element | null; if (!t?.closest?.('.omo-hud-notices, [data-testid="topbar-bell"]')) setOpen(false); /* look7: the bell itself toggles; closing here made its click open the list again */ };
         window.addEventListener('keydown', key, true); window.addEventListener('pointerdown', down, true);
         return () => { window.removeEventListener('keydown', key, true); window.removeEventListener('pointerdown', down, true); };
     }, [open]);

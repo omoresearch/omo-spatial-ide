@@ -85,6 +85,8 @@ export interface StyleKit {
     dais: { x: number; z: number; width: number; depth: number; height: number };
     /** The baked desk monitor in desk-local space (the IDE's live station screen covers it exactly). */
     deskScreen: { y: number; z: number; width: number; height: number };
+    /** look7: desk-local box of one baked desk with its chair and monitor. With it, a desk that was removed or moved leaves no empty copy. */
+    deskBox?: { x: number; back: number; front: number; y0: number; y1: number };
     /** Floor rectangles of the baked furniture that never moves (world space, axis aligned) — extra walking colliders. */
     blocks: readonly KitBlock[];
     /** arrange-kit-furniture — baked furniture and live plants that auto-arrange (and build mode) may move. */
@@ -129,7 +131,7 @@ export const KIT_PROPS: readonly StyleKitProp[] = [
     P('bar_chair_round_01', 'Bar stool', 'seat', ['bar stool', 'stool', 'bar chair'], 0.25, 0.25, 'lamp'),
     P('dining_chair_02', 'Chair', 'seat', ['dining chair', 'chair'], 0.25, 0.3, 'lamp'),
     P('coffee_table_round_01', 'Coffee table', 'table', ['coffee table', 'round table', 'low table'], 0.55, 0.55, 'rug'),
-    P('round_wooden_table_01', 'Round table', 'table', ['wooden table', 'meeting table', 'cafe table'], 0.6, 0.6, 'rug'),
+    P('round_wooden_table_01', 'Round table', 'table', ['wooden table', 'meeting table', 'cafe table', 'table'], 0.6, 0.6, 'rug'),
     P('side_table_01', 'Side table', 'table', ['side table', 'end table'], 0.28, 0.25, 'lamp'),
     P('modern_coffee_table_01', 'Modern coffee table', 'table', ['modern coffee table', 'marble table'], 0.6, 0.4, 'rug'),
     P('metal_office_desk', 'Office desk', 'table', ['office desk', 'metal desk'], 1.0, 0.48, 'bookshelf'),
@@ -173,6 +175,7 @@ export const STYLE_KITS: readonly StyleKit[] = [{
     dais: { x: 6.3, z: 3.6, width: 3.2, depth: 2.4, height: 0.18 },
     // Baked EmitScreen0..2: 0.69 x 0.40 m planes at y 1.01..1.41, baked z -5.10 (world 0.9) -> desk-local z -0.1.
     deskScreen: { y: 1.21, z: -0.094, width: 0.69, height: 0.4 },
+    deskBox: { x: 1.1, back: 0.6, front: 1.15, y0: -0.01, y1: 2 }, // look7: the baked desk, chair, lamp and monitor (measured; the rug and ceiling track stay out)
     // From the glTF accessor bounds (world = baked + offset). Desks themselves are IDE stations (their own footprint).
     blocks: [
         { x: 7.0, z: 4.65, hx: 1.6, hz: 1.35 },      // bar counter + stools

@@ -169,11 +169,13 @@ export class FirstPersonControls {
             if (!this.pointer) return; const {dragged,startX,startY}=this.pointer;this.pointer=undefined;
             if (!dragged) {
                 const locked=this.locked, x=locked?startX:event.clientX, y=locked?startY:event.clientY;
-                if(this.buildClick?.(x,y))return; // w2:build
+                if(this.buildClick?.(x,y)){this.dropHeldKeys();return;} // w2:build
+                const holds=this.holds;
                 const hit=this.interact(x,y,{ctrlKey:event.ctrlKey,metaKey:event.metaKey});
                 // A plain click frames the desk screen; Ctrl/Cmd-click stays a link click.
-                if(hit==='terminal'&&!event.ctrlKey&&!event.metaKey&&this.attachRequest?.())return;
-                if(hit==='terminal'){this.focusTerminal();return;}
+                if(hit==='terminal'&&!event.ctrlKey&&!event.metaKey&&this.attachRequest?.()){this.sendHeldKeys(canvas.dataset.clickHit??'');return;}
+                if(hit==='terminal'){this.focusTerminal();this.sendHeldKeys(canvas.dataset.clickHit??'');return;}
+                if(holds===this.holds){if(!hit&&this.waiting&&this.walkGoesOn?.())return;this.dropHeldKeys();} // this click ended the walk to the desk
                 // Pointer look on: a click on open space captures the mouse (Esc releases it).
                 if(!hit&&!locked&&this.lookEnabled&&!this.typing&&this.focusState.phase==='walk')this.look?.request();
             }
@@ -189,6 +191,7 @@ export class FirstPersonControls {
         on('keydown', event => {
             if (!this.enabled) return;
             event.stopImmediatePropagation();
+            if (this.keepKey(event)) return;
             if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'c') {
                 event.preventDefault(); if (!this.copyOverride?.()) this.selection?.copy(); return;
             }
@@ -269,6 +272,7 @@ export class FirstPersonControls {
                 this.selection?.clear();
                 const special:Record<string,string>={Enter:'\r',Backspace:'\x7f',Tab:'\t',ArrowUp:'\x1b[A',ArrowDown:'\x1b[B',ArrowRight:'\x1b[C',ArrowLeft:'\x1b[D',Home:'\x1b[H',End:'\x1b[F',Delete:'\x1b[3~',PageUp:'\x1b[5~',PageDown:'\x1b[6~'}; // omo webscroll lane: PageUp/PageDown
                 if(event.ctrlKey&&event.key.length===1){const c=event.key.toLowerCase().charCodeAt(0);if(c>=97&&c<=122)this.input(String.fromCharCode(c-96));else if(CTRL_PUNCT[event.key])this.input(CTRL_PUNCT[event.key]);} // r3: Ctrl+[ is ESC
+                else if(event.key==='Tab'&&event.shiftKey)this.input('\x1b[Z'); // look7 K109: Claude Code changes its permission mode with Shift+Tab
                 else if(special[event.key])this.input(special[event.key]);
                 else if(event.key.length===1&&!event.metaKey&&!event.altKey)this.input(event.key);
                 return;
@@ -294,14 +298,20 @@ export class FirstPersonControls {
             if(event.key==='ArrowDown'){event.preventDefault();this.pose.pitch=Math.max(-1.2,this.pose.pitch-0.05);}
         });
         on('keyup',event=>{if(this.enabled)event.stopImmediatePropagation();this.keys.delete(event.key.toLowerCase());this.sprint=event.shiftKey;});
-        on('paste',event=>{if(this.enabled&&this.typing){
+        on('paste',event=>{
+            if(this.enabled&&this.waiting&&!this.typing){ // on the way to a desk
+                event.preventDefault();event.stopImmediatePropagation();const text=event.clipboardData?.getData('text/plain')??'';
+                if(/[\u0000-\u001f\u007f]/.test(text))this.waiting.lost=true;else if(text)this.keepText(text);
+                return;
+            }
+            if(this.enabled&&this.typing){
             event.preventDefault();event.stopImmediatePropagation();const text=event.clipboardData?.getData('text/plain');
             if (!text) return;
             if (this.pasteText) { this.pasteText(text); return; }
             if (new TextEncoder().encode(text).length > 262144 || /[\u0000-\u001f\u007f]/.test(text)) { this.message('Paste one line at a time, without control characters (maximum 256 KiB). Press Enter yourself to run it.'); return; }
             this.input(text);
         }});
-        const release=()=>{this.keys.clear();this.pointer=undefined;this.selecting=false;this.selection?.clear();this.look?.exit();};
+        const release=()=>{this.dropHeldKeys();this.keys.clear();this.pointer=undefined;this.selecting=false;this.selection?.clear();this.look?.exit();};
         on('pointercancel', release);
         window.addEventListener('blur',release);canvas.addEventListener('blur',release);
         this.listeners.push(()=>{window.removeEventListener('blur',release);canvas.removeEventListener('blur',release);});
@@ -323,7 +333,7 @@ export class FirstPersonControls {
     }
     releaseTyping():void{this.selecting=false;this.selection?.clear();if(!this.typing)return;this.typing=false;this.keys.clear();this.apply();}
     focusTerminal():void {this.look?.exit();this.typing=true;this.keys.clear();this.velocity.stop();this.canvas.focus({preventScroll:true});this.apply();this.message(this.attached?'Attached · Typing on this screen · Esc goes to the program · Ctrl+Shift+L to walk away.':'Typing on the in-world monitor · Esc goes to the program · Ctrl+Shift+L to walk away.');}
-    setEnabled(enabled:boolean):void{this.cancelFull();this.enabled=enabled;this.keys.clear();this.velocity.stop();this.typing=false;this.selecting=false;this.selection?.clear();this.look?.exit();this.dropFocus();if(enabled)this.apply();}
+    setEnabled(enabled:boolean):void{this.dropHeldKeys();this.cancelFull();this.enabled=enabled;this.keys.clear();this.velocity.stop();this.typing=false;this.selecting=false;this.selection?.clear();this.look?.exit();this.dropFocus();if(enabled)this.apply();}
     /** Pointer-lock mouse look option. On: click open space to capture the mouse; Esc releases it. */
     get pointerLook(): boolean { return this.lookEnabled; }
     setPointerLook(on: boolean): void {
@@ -363,6 +373,60 @@ export class FirstPersonControls {
     }
     get focus(): FocusState { return this.focusState; }
     get element(): HTMLCanvasElement { return this.canvas; }
+    /**
+     * look7 K153: text typed while you walk to a desk you clicked waits for that desk. Review 23: a line arrives whole at
+     * the desk you chose, or not at all and Omo says so. A cut line must never run.
+     */
+    private waiting?: { desk: string; text: string; lost: boolean };
+    private holds = 0;
+    /** Set by the scene: the walk to the clicked desk still runs (the last click hit nothing). */
+    walkGoesOn?: () => boolean;
+    private skipSince = 0;
+    holdKeys(desk: string): void {
+        this.holds++;
+        if (this.waiting?.desk === desk) return; // clicked the same desk again: keep what was typed
+        this.dropHeldKeys(); this.waiting = { desk, text: '', lost: false }; this.skipSince = 0;
+    }
+    /** The walk ended somewhere else. */
+    dropHeldKeys(): void {
+        const held = this.waiting; this.waiting = undefined;
+        if (held && (held.text || held.lost)) this.sayNotSent();
+    }
+    /** The desk has the keys now. */
+    sendHeldKeys(desk: string): void {
+        const held = this.waiting; if (!held) return;
+        if (held.desk !== desk || !this.typing) { this.dropHeldKeys(); return; }
+        this.waiting = undefined;
+        if (held.lost) { this.sayNotSent(); return; }
+        if (held.text) this.input(held.text);
+    }
+    private sayNotSent(): void { this.skipSince = Date.now(); this.message('What you typed on the way to the desk was not sent. Please type it again.'); }
+    /** The rest of a line whose start was not sent: dropped up to Enter, Ctrl+C or a pause of a second. */
+    private skipKey(event: KeyboardEvent): boolean {
+        if (!this.skipSince) return false;
+        if (Date.now() - this.skipSince > 1000 || event.ctrlKey || event.metaKey || event.altKey) { if (event.key !== 'Control' && event.key !== 'Alt' && event.key !== 'Meta') this.skipSince = 0; return false; }
+        if (event.key.length !== 1 && !['Enter', 'Backspace', 'Tab'].includes(event.key)) return false;
+        event.preventDefault(); this.skipSince = event.key === 'Enter' ? 0 : Date.now(); return true;
+    }
+    private keepKey(event: KeyboardEvent): boolean {
+        const held = this.waiting;
+        if (!held) return this.skipKey(event);
+        if (this.typing) { this.dropHeldKeys(); return this.skipKey(event); } // another desk took the keys
+        const key = event.key, plain = !event.ctrlKey && !event.metaKey && !event.altKey || !!event.getModifierState?.('AltGraph');
+        if (!plain) {
+            if (event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey && /^[cu]$/i.test(key)) { // start this line again
+                event.preventDefault(); held.text = held.text.slice(0, held.text.lastIndexOf('\r') + 1); held.lost = false; return true;
+            }
+            if (isLeaveKey(event)) { this.waiting = undefined; return false; }
+            if (!event.shiftKey && !event.metaKey && /^[a-z]$/i.test(key) && !/^[kv]$/i.test(key)) { event.preventDefault(); held.lost = true; return true; }
+            return false; // Ctrl+K, Ctrl+V (the paste event follows) and other app keys
+        }
+        if (key === 'Escape' || key.startsWith('Arrow') || event.repeat && ['w', 'a', 's', 'd'].includes(key.toLowerCase())) { this.dropHeldKeys(); return false; } // walking away
+        const text = key === 'Enter' ? '\r' : key === 'Backspace' ? '\x7f' : key === 'Tab' ? '\t' : key.length === 1 ? key : '';
+        if (!text) { if (['Home', 'End', 'Delete', 'Insert', 'Dead', 'Process'].includes(key)) held.lost = true; return false; }
+        event.preventDefault(); this.keepText(text); return true;
+    }
+    private keepText(text: string): void { const held = this.waiting!; if (held.text.length + text.length > 4096) held.lost = true; else held.text += text; }
     /** True while focus mode owns the camera (flying to, attached to, or returning from a screen). */
     get cameraOwned(): boolean { return !!this.flight || this.focusState.phase !== 'walk'; }
     /** True while WASD velocity is non-zero (keys held, or easing to a stop), so the loop keeps ticking. */
@@ -507,6 +571,6 @@ export class FirstPersonControls {
         const typing = this.typing ? 'true' : 'false';
         if (typing !== w.typing) { w.typing = typing; d.typing = typing; }
     }
-    reset():void{this.selection?.clear();this.selecting=false;this.dropFocus();this.pose={...(this.home??PLAYER_HOME)}; /* w2:render */this.typing=false;this.keys.clear();this.velocity.stop();this.apply();}
+    reset():void{this.dropHeldKeys();this.selection?.clear();this.selecting=false;this.dropFocus();this.pose={...(this.home??PLAYER_HOME)}; /* w2:render */this.typing=false;this.keys.clear();this.velocity.stop();this.apply();}
     dispose():void{this.cancelFull();this.listeners.forEach(dispose=>dispose());this.keys.clear();this.focusListeners.clear();}
 }

@@ -1,3 +1,4 @@
+import { plainError, plainSentence } from '../common/plain-error'; // look7
 import { OmoPresenceService, PresenceJoin, RoomSnapshot, presenceJoin } from '../common/presence-protocol';
 import { PlayerPose } from '../common/player-state';
 export interface PresenceState { phase: 'solo'|'joining'|'joined'; join?: PresenceJoin; snapshot?: RoomSnapshot; error: string }
@@ -16,12 +17,12 @@ export class PresenceController {
     async join(raw:PresenceJoin):Promise<void> {
         if(this.disposed)throw new Error('Presence controller is disposed.');
         if(this.state.phase==='joining')throw new Error('This tab is already joining a room. Wait for that request or leave it first.');
-        let input:PresenceJoin;try{input=presenceJoin(raw);}catch(error){this.emit({...this.state,error:String(error)});return;}
+        let input:PresenceJoin;try{input=presenceJoin(raw);}catch(error){this.emit({...this.state,error: plainSentence(error)});return;}
         const epoch=++this.epoch, previous=this.state;this.stop();this.emit({...previous,phase:'joining',error:''});
         await this.queue(async()=>{
             if(epoch!==this.epoch)return;
             try{const snapshot=await this.options.service.join(input);if(epoch===this.epoch){this.emit({phase:'joined',join:input,snapshot,error:''});this.schedule(epoch);}}
-            catch(error){if(epoch===this.epoch){this.emit({...previous,phase:previous.snapshot?'joined':'solo',error:String(error)});if(previous.snapshot)this.schedule(epoch);}}
+            catch(error){if(epoch===this.epoch){this.emit({...previous,phase:previous.snapshot?'joined':'solo',error: plainSentence(error)});if(previous.snapshot)this.schedule(epoch);}}
         });
     }
     private schedule(epoch:number):void {
@@ -36,7 +37,7 @@ export class PresenceController {
                 const raw=this.options.pose(),pose={...raw,yaw:Math.atan2(Math.sin(raw.yaw),Math.cos(raw.yaw))};
                 const snapshot=await this.options.service.update(pose);
                 if(epoch===this.epoch){this.emit({...this.state,snapshot,error:''});this.schedule(epoch);}
-            }catch(error){if(epoch===this.epoch){this.emit({phase:'solo',error:`Presence lost. Join again: ${String(error)}`});}}
+            }catch(error){if(epoch===this.epoch){this.emit({phase:'solo',error:`Presence lost. Join again: ${plainError(error)}`});}}
         });
     }
     async leave():Promise<void> {++this.epoch;this.stop();this.emit({phase:'solo',error:''});await this.queue(()=>this.options.service.leave());}

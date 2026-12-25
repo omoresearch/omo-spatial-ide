@@ -131,7 +131,8 @@ export interface WorldSpec {
 
 /** Patch operations. The ONLY way any lane changes a world. */
 export type WorldOp =
-    | { op: 'add'; entity: WorldEntity }
+    /** look7: `before` = put it in front of this entity, so an undone removal gets its old place (desk numbers follow the order). */
+    | { op: 'add'; entity: WorldEntity; before?: string }
     | { op: 'remove'; id: string }
     | { op: 'move'; id: string; transform: Transform }
     | { op: 'update-station'; id: string; station: Partial<StationConfig> }
@@ -274,7 +275,7 @@ export function applyWorldOps(world: WorldSpec, ops: readonly WorldOp[]): WorldR
     const locked = (e: WorldEntity | undefined): boolean => e?.kind === 'station' && e.station.locked;
     for (const o of ops) {
         switch (o.op) {
-            case 'add': if (find(o.entity.id)) return { ok: false, error: `${o.entity.id} already exists.` }; next.entities.push(JSON.parse(JSON.stringify(o.entity))); break;
+            case 'add': if (find(o.entity.id)) return { ok: false, error: `${o.entity.id} already exists.` }; { const at = typeof o.before === 'string' ? next.entities.findIndex(e => e.id === o.before) : -1; next.entities.splice(at < 0 ? next.entities.length : at, 0, JSON.parse(JSON.stringify(o.entity))); } break;
             case 'remove': {
                 const e = find(o.id); if (!e) return { ok: false, error: `${o.id} does not exist.` };
                 if (locked(e)) return { ok: false, error: `${o.id} is locked.` };

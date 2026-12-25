@@ -33,15 +33,28 @@ test('the panel terminal re-attaches on a page reload (not transient, kind not "
     assert.match(src, /export const CLAUDE_TERMINAL_KIND = 'omo-claude';/);
     assert.match(src, /destroyTermOnClose: true, useServerTitle: false, kind: CLAUDE_TERMINAL_KIND,/);
     assert.doesNotMatch(src, /isTransient: true/);
-    assert.match(src, /if \(typeof restored\.terminalId === 'number' && restored\.terminalId < 0\) \{ failed\(\); return; \}/);
-    assert.match(src, /restored\.onDidOpenFailure\(failed\);/);
+    assert.match(src, /if \(this\.attachFailed\.has\(restored\) \|\| !await reattached\(restored\)\) \{ if \(!restored\.isDisposed\) restored\.dispose\(\); return; \}/);
+});
+
+// look7 K120: the id is -1 while the terminal re-attaches; that was taken for a failure and a live Claude was dropped
+test('a restored panel terminal is kept while it re-attaches, and dropped only on a failure or no answer', async () => {
+    const lib = fs.readFileSync(path.join(__dirname, '../lib/browser/claude-panel.js'), 'utf8'), i = lib.indexOf('function reattached('); assert.ok(i >= 0);
+    let d = 0, j = lib.indexOf('{', i); for (; j < lib.length; j++) { if (lib[j] === '{') d++; else if (lib[j] === '}' && --d === 0) break; }
+    // eslint-disable-next-line no-new-func
+    const reattached = new Function(`${lib.slice(i, j + 1)} return reattached;`)();
+    const term = id => { const on = {}, t = { terminalId: id, on }; for (const k of ['onDidOpen', 'onDidOpenFailure', 'onDidDispose']) t[k] = f => { on[k] = f; return { dispose() { delete on[k]; } }; }; return t; };
+    assert.equal(await reattached(term(4)), true);
+    let t = term(-1), p = reattached(t, 500); t.terminalId = 4; t.on.onDidOpen(); assert.equal(await p, true); assert.deepEqual(t.on, {}, 'listeners removed');
+    t = term(-1); p = reattached(t, 500); t.on.onDidOpenFailure(); assert.equal(await p, false);
+    t = term(-1); p = reattached(t, 500); t.on.onDidDispose(); assert.equal(await p, false);
+    assert.equal(await reattached(term(-1), 20), false);
 });
 
 test('the launcher offers "Continue it" only on a click; the panel marks the project when Claude starts', () => {
     assert.match(src, /data-testid="claude-continue" disabled=\{this\.starting\} onClick=\{\(\) => this\.onContinue\(\)\}/);
     assert.match(src, /this\.launcher\.onContinue = \(\) => \{ void this\.start\('', true\); \}/);
     const start = src.slice(src.indexOf('async start('));
-    assert.match(start, /await widget\.start\(\);\n\s+markLastConversation\(root\.toString\(\), session\.id\);/);
+    assert.match(start, /await widget\.start\(\); \} catch \(error\) \{ widget\.dispose\(\); throw error; \}\n\s+markLastConversation\(root\.toString\(\), session\.id\);/);
     const reveal = src.slice(src.indexOf('async reveal('), src.indexOf('async start('));
     assert.doesNotMatch(reveal, /newTerminal|start\(/, 'revealing still starts nothing');
 });

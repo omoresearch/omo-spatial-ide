@@ -220,9 +220,33 @@ const anyFreePort = () => new Promise((resolve, reject) => {
     s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); });
 });
 
-async function choosePort(settings, env = process.env) {
-    const candidates = [env.OMO_SPATIAL_PORT, settings.port, DEFAULT_PORT].map(Number).filter(p => Number.isInteger(p) && p > 0 && p < 65536);
-    for (const p of [...new Set(candidates)]) if (await portFree(p)) return p;
+/**
+ * look7: after a crash or force quit the old server can still hold the usual port. The window's own settings (World
+ * look, name, tips) belong to the address, so moving to another port looked like a reset. First let the leftover check
+ * (runtime/host_takeover.py: only a provably unused Omo server is stopped) free the port, then wait briefly.
+ */
+function clearLeftover(env, log, port) {
+    const script = path.join(APP_ROOT, 'runtime', 'host_takeover.py');
+    const python = env.OMO_SPATIAL_PYTHON || which('python3', env.PATH);
+    const data = path.resolve(env.OMO_SPATIAL_DATA || path.join(env.HOME || os.homedir(), '.local', 'share', 'omo-spatial-ide'));
+    if (!python || !fs.existsSync(script) || !fs.existsSync(data)) return;
+    const r = spawnSync(python, ['-I', '-B', script, data], { encoding: 'utf8', timeout: 25000 });
+    log(`leftover check: ${(r.stdout || '').trim() || `exit ${r.status}`}`);
+    if (/"stopped"/.test(r.stdout || '')) return true;
+    if (!port || !/"free"/.test(r.stdout || '')) return false;
+    // The desks are free but the port is not: the old server let go of its desks and still listens (seen on macOS).
+    const p = spawnSync(python, ['-I', '-B', script, data, 'port', String(port), path.join(fs.realpathSync(APP_ROOT), 'browser-app', 'lib', 'backend', 'main.js')], { encoding: 'utf8', timeout: 25000 });
+    log(`leftover port check: ${(p.stdout || '').trim() || `exit ${p.status}`}`);
+    return /"stopped"/.test(p.stdout || '');
+}
+const FALLBACK_PORTS = 9; // DEFAULT_PORT + 1 .. + 9, in order, so a busy usual port gives the same second choice every time
+async function choosePort(settings, env = process.env, { free = portFree, leftover = clearLeftover, log = () => undefined, waitMs = 8000 } = {}) {
+    const wanted = [...new Set([env.OMO_SPATIAL_PORT, settings.port, DEFAULT_PORT].map(Number).filter(p => Number.isInteger(p) && p > 0 && p < 65536))];
+    if (await free(wanted[0])) return wanted[0];
+    log(`port ${wanted[0]} is busy`);
+    const stopped = leftover(env, log, wanted[0]) === true;
+    for (const end = Date.now() + (stopped ? waitMs : Math.min(waitMs, 2000)); Date.now() < end; await new Promise(r => setTimeout(r, 250))) if (await free(wanted[0])) return wanted[0];
+    for (const p of [...wanted.slice(1), ...Array.from({ length: FALLBACK_PORTS }, (_, i) => DEFAULT_PORT + 1 + i)]) if (await free(p)) return p;
     return anyFreePort();
 }
 
@@ -297,9 +321,9 @@ async function main(argv = process.argv.slice(2), env = process.env) {
     if (!explainPrerequisites(check, log, launchEnv)) { log('stopped: missing prerequisites'); return 3; }
 
     const workspace = ensureWorkspace(path.resolve(args.workspace || env.OMO_APP_WORKSPACE || settings.workspace || path.join(os.homedir(), 'Omo')));
-    const port = args.port !== undefined ? Number(args.port) : await choosePort(settings, env);
+    const port = args.port !== undefined ? Number(args.port) : await choosePort(settings, launchEnv, { log });
     const url = `http://127.0.0.1:${port}/`;
-    if (args.port === undefined) writeJson(settingsFile, { ...settings, port, workspace: args.workspace ? settings.workspace : workspace });
+    if (args.port === undefined) writeJson(settingsFile, { ...settings, port: settings.port || port, /* look7: a one-off second choice is not remembered */ workspace: args.workspace ? settings.workspace : workspace });
     log(`server: workspace ${workspace}, ${url}, log ${logFile}`);
 
     // background (macOS .app default): the server runs in its own process group and this launcher exits
@@ -309,7 +333,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
     const serverArgs = [path.join(APP_ROOT, 'scripts', 'start.cjs'), '--workspace', workspace, '--port', String(port)];
     const child = background
         ? spawn(process.execPath, serverArgs, { env: launchEnv, stdio: ['ignore', fd, fd], detached: true })
-        : spawn(process.execPath, serverArgs, { env: launchEnv, stdio: ['ignore', 'pipe', 'pipe'] });
+        : spawn(process.execPath, serverArgs, { env: { ...launchEnv, OMO_APP_WINDOW_SERVER: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
     if (!background) for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { fs.writeSync(fd, chunk); if (env.OMO_APP_LOG_TEE === '1') process.stdout.write(chunk); });
     const exited = new Promise(resolve => child.on('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0))));
     // pid = the process to signal to stop Omo (start.cjs forwards SIGTERM to the server and cleans up).

@@ -1,3 +1,4 @@
+import { useTyped } from './typed-draft';
 import * as React from 'react';
 import type { WorldOp } from '../common/world-model';
 import { ADMIN_EXAMPLES, ADMIN_PROMPT_PLACEHOLDER } from '../common/world-admin-rules';
@@ -49,7 +50,7 @@ function Entry(props: { entry: AdminEntry; active: boolean; busy: boolean; contr
 
 export function AdminPanel(props: { controller: AdminController; state: AdminState; worldName?: string; previewSupported: boolean }): React.ReactElement | null {
     const { controller, state } = props;
-    const [text, setText] = React.useState('');
+    const [text, setText] = useTyped('world-admin');
     const input = React.useRef<HTMLTextAreaElement>(null);
     const log = React.useRef<HTMLOListElement>(null);
     React.useEffect(() => { if (state.open) input.current?.focus({ preventScroll: true }); }, [state.open]);

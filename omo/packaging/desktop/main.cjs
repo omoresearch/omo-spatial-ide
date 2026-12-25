@@ -19,7 +19,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { buildMenuTemplate, bindMenu } = require('./menu.cjs');
-const { readyUrl, isAllowedUrl, projectName, newProjectFiles } = require('./main-logic.cjs');
+const { loginShellPath, mergePath, readyUrl, isAllowedUrl, projectName, newProjectFiles } = require('./main-logic.cjs');
 const { CHANNELS } = require('./channels.cjs');
 
 const APP_NAME = 'Omo Spatial IDE';
@@ -59,11 +59,12 @@ function nodeBinary() {
 }
 
 /** Start the unchanged desktop launcher in the foreground; resolve with the server URL from its "ready" line. */
-function startServer() {
+async function startServer() {
+    const shellPath = IS_MAC ? await loginShellPath(process.env.SHELL || os.userInfo().shell, process.env) : ''; // look7: the person's own PATH
     return new Promise((resolve, reject) => {
         if (!launcherScript) { reject(new Error(`The IDE server is missing from this app (${payload}).`)); return; }
         const env = { ...process.env, OMO_APP_BROWSER: 'none', OMO_APP_LOG_TEE: '1', OMO_APP_LOG_DIR: logDir, OMO_APP_NONINTERACTIVE: process.env.OMO_APP_NONINTERACTIVE || '' };
-        if (IS_MAC) env.PATH = `/opt/homebrew/bin:/usr/local/bin:${env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin'}:/Library/Frameworks/Python.framework/Versions/Current/bin`;
+        if (IS_MAC) env.PATH = mergePath(shellPath, '/opt/homebrew/bin:/usr/local/bin', env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin', '/Library/Frameworks/Python.framework/Versions/Current/bin');
         const bundledTmux = path.join(payload, 'vendor', 'tmux', 'tmux');
         if (fs.existsSync(bundledTmux)) env.OMO_APP_BUNDLED_TMUX = bundledTmux;
         const bundledPython = path.join(payload, 'vendor', 'python', 'bin', 'python3');   // look2: no Homebrew needed

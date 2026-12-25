@@ -71,6 +71,12 @@ export function floorDesks(room: RoomEntity, module: RoomModuleId, count: number
     });
 }
 
+/** look7 K127: true when a desk stands at one of the room's built-in seats (the table is part of the room there). */
+export function onModuleSeat(room: RoomEntity, module: RoomModuleId, t: Transform): boolean {
+    const core = moduleCore(room);
+    return MODULES[module].desks.some(d => { const a = toWorld(core, d); return Math.hypot(a.x - t.x, a.z - t.z) < 0.15 && Math.cos(a.rotation - t.rotation) > 0.98; });
+}
+
 /** The first floor slot no floor stands on (a deleted floor's slot is reused), or -1 when the HQ is full. */
 export function nextFloorSlot(world: Pick<WorldSpec, 'entities'>): number {
     const floors = floorRooms(world);

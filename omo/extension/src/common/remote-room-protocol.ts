@@ -14,7 +14,7 @@ import type { DeskStateWord } from './desk-watch'; // presence v1
 import type { DeskShareInfo } from './room-wire-protocol'; // presence v1
 
 /** presence v1 — one of MY shared desks: its state word and who watches it right now. */
-export interface MyDeskShare { desk: string; state: DeskStateWord; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number }
+export interface MyDeskShare { desk: string; state: DeskStateWord; watchers: Array<{ id: string; name: string }>; sentFrames: number; sentBytes: number; /** look7: goes up when a new watcher needs the whole screen. */ wants?: number }
 /** presence v1 — a desk I am watching (read-only screen copy). `ended` = the watch stopped and why. */
 export interface WatchedDesk { member: string; memberName: string; desk: string; cols: number; rows: number; lines: string[]; frames: number; lastAt: number; ended?: 'unshared' | 'removed' | 'left' | 'role' }
 /** presence v1 — everything the UI needs about desk watching. `shares` lists OTHER members' shared desks (state word only). */

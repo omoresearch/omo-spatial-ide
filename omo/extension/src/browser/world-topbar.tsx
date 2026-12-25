@@ -24,7 +24,7 @@ export type WorldView = 'world' | 'tasks' | 'code';
  * Every control is an explicit click. Nothing here starts an agent, sends input or presses Enter.
  */
 export function WorldTopBar(props: {
-    roomName: string; view: WorldView; presence: PresenceState; hud?: HudHub; voice?: VoiceHub; error?: string;
+    roomName: string; view: WorldView; presence: PresenceState; hud?: HudHub; voice?: VoiceHub; error?: string; /** look7 */ link?: 'reconnecting'; sharing?: { desks: number; watchers: number };
     onView(view: WorldView): void; onShare(): void; onPalette(): void; onSettings(): void;
     /** r4 (persona n1, 3 min lost): the visible way back to the IDE layout (the person's code). Absent when no project is open. */
     onSit?(): void;
@@ -40,7 +40,8 @@ export function WorldTopBar(props: {
     const snapshot = props.presence.phase === 'joined' ? props.presence.snapshot : undefined;
     const members = snapshot?.members ?? [];
     const shown = members.slice(0, 3);
-    const peopleTitle = snapshot ? `${members.length} in ${snapshot.roomId} · Share and join` : 'Just you · Share this room';
+    const sharing = props.sharing?.desks ? props.sharing : undefined;
+    const peopleTitle = props.link ? 'Connection lost. Trying to get back into the room · open Share' : snapshot ? `${members.length} in ${snapshot.roomId} · Share and join` : 'Just you · Share this room';
     const views: { id: WorldView; label: string; testid: string }[] = [
         { id: 'world', label: 'World', testid: 'topbar-view-world' },
         { id: 'tasks', label: 'Tasks', testid: 'topbar-view-tasks' },
@@ -54,8 +55,10 @@ export function WorldTopBar(props: {
                 {shown.length ? shown.map(m => <span key={m.id} className="omo-topbar-avatar" style={{ background: colourHex(m.colour) }} aria-hidden="true">{(m.name || '?').slice(0, 1).toUpperCase()}</span>)
                     : <Icon name="users" size={16} />}
                 {members.length > 3 && <span className="omo-topbar-more">+{members.length - 3}</span>}
-                {!snapshot && <span className="omo-topbar-people-label">Just you</span>}
+                {props.link ? <span className="omo-topbar-people-label is-warn" role="status" data-testid="topbar-link">Reconnecting…</span> : !snapshot && <span className="omo-topbar-people-label">Just you</span>}
             </button>
+            {sharing && <button type="button" className="omo-topbar-people" data-testid="topbar-sharing" onMouseDown={keepKeys} onClick={props.onShare} title="People in the room can read this desk. Open Share to stop.">
+                <span className="omo-topbar-people-label is-warn">{props.link ? `Sharing ${sharing.desks} desk${sharing.desks === 1 ? '' : 's'} · paused` : sharing.watchers ? `${sharing.watchers} watching your desk` : `Sharing ${sharing.desks} desk${sharing.desks === 1 ? '' : 's'}`}</span></button>}
         </div>
         <div className="omo-topbar-views" role="tablist" aria-label="View">
             {props.onSit && <button type="button" className="omo-topbar-sit" data-testid="topbar-sit" onMouseDown={keepKeys} onClick={props.onSit}

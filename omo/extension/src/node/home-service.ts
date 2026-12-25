@@ -217,6 +217,7 @@ export class HomeBackend implements OmoHomeService {
         fs.writeFileSync(path.join(dir, 'README.md'), `# ${title.replace(/[\r\n]/g, ' ')}\n`, { flag: 'wx' });
         fs.writeFileSync(path.join(dir, NEW_PROJECT_MARKER), 'Made by Omo (New project). Delete this file to be asked about trust like any other folder.\n', { flag: 'wx' });
         await this.run(['init', '-q'], dir).catch(() => undefined);
+        if (fs.existsSync(path.join(dir, '.git'))) try { fs.mkdirSync(path.join(dir, '.git', 'info'), { recursive: true }); fs.appendFileSync(path.join(dir, '.git', 'info', 'exclude'), `\n${NEW_PROJECT_MARKER}\n`); } catch { /* no git: nothing to hide */ } // look7
         return { path: fs.realpathSync(dir) };
     }
 
@@ -234,7 +235,7 @@ export class HomeBackend implements OmoHomeService {
             fs.rmSync(dir, { recursive: true, force: true });
             const text = String(error instanceof Error ? error.message : error);
             throw new Error(/could not read Username|Authentication failed|Permission denied|terminal prompts disabled/i.test(text)
-                ? 'Git needs a login for this repository. Clone it once in a terminal, then use Open folder.'
+                ? 'That repository was not found, or it is private. Check the address for a typing mistake. If it is private, clone it once in a terminal (Git asks you to sign in there), then use Open folder.'
                 : /not found|does not exist/i.test(text) ? 'That repository was not found. Check the address.'
                     : `Clone failed: ${text.split('\n').filter(Boolean).slice(-1)[0] ?? 'unknown error'}`);
         }

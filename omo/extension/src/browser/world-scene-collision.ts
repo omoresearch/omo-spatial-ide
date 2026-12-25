@@ -7,7 +7,7 @@
  * Movement slides along each axis separately, so walking into a desk at an angle glides along it.
  */
 import type { PlayerPose } from '../common/player-state';
-import type { WorldEntity, WorldShell, WorldSpec, DecorKind, Rect } from '../common/world-model';
+import type { WorldEntity, WorldShell, WorldSpec, DecorKind, Rect, RoomEntity } from '../common/world-model';
 import { roomRect, rooms } from '../common/world-model';
 import { roomWallRects } from './world-scene-rooms'; // w3:render
 import { kitGroupOf, kitGroupRect } from '../common/world-style-kits'; // arrange-kit-furniture
@@ -87,7 +87,12 @@ export function walkBounds(shell: WorldShell): { minX: number; maxX: number; min
  * worldHome. worldHome itself stays the origin auto-arrange and the space metrics measure from.
  */
 export function worldArrival(shell: WorldShell, entities: readonly WorldEntity[] = []): PlayerPose {
-    return deskRoomHome(shell, entities, p => freeSpawn(shell, entities, p)) ?? worldHome(shell, entities);
+    // look7: HQ floors stand 200 m away. The floor with the most desks became "home", so after an arrange you landed there
+    // and "Go to HQ" put you back there.
+    const floors = entities.filter((e): e is RoomEntity => e.kind === 'room' && e.floor === true);
+    const on = (e: WorldEntity): boolean => floors.some(f => f.id === e.id || (Math.abs(e.transform.x - f.transform.x) <= f.width / 2 && Math.abs(e.transform.z - f.transform.z) <= f.depth / 2));
+    const ground = floors.length ? entities.filter(e => !on(e)) : entities;
+    return deskRoomHome(shell, ground, p => freeSpawn(shell, ground, p)) ?? worldHome(shell, ground);
 }
 export function worldHome(shell: WorldShell, entities: readonly WorldEntity[] = []): PlayerPose {
     const plaza = shell.open ? openPlazaHome(shell, entities) : undefined; // w3:look (6)

@@ -14,6 +14,7 @@
  * Everything goes through BuildMode / WorldStore / AdminController: nothing here edits the world directly.
  * The panel stays in the right column, clear of the screen centre and the bottom-centre monitor click area.
  */
+import { useTyped } from './typed-draft';
 import * as React from 'react';
 import type { BuildMode } from './build-mode';
 import type { AdminController, AdminEntry, AdminState } from './admin-controller';
@@ -191,7 +192,7 @@ function statusText(s: AdminEntry['status']): string {
 
 function TalkTab(props: { build: BuildMode; admin?: AdminController; state?: AdminState; world: WorldSpec }): React.ReactElement {
     const { build, admin, state, world } = props;
-    const [text, setText] = React.useState('');
+    const [text, setText] = useTyped('world-builder');
     const input = React.useRef<HTMLTextAreaElement>(null);
     const log = React.useRef<HTMLOListElement>(null);
     React.useEffect(() => { input.current?.focus({ preventScroll: true }); }, []);

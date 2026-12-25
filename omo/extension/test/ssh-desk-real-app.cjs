@@ -60,6 +60,10 @@ const panelOpen = async p => {
         ok('the opt-in autostart is offered and off by default', await p.$eval('[data-testid="your-machine-autostart"]', e => e.checked === false && !e.disabled));
         await shotIfLive(p, 'your-machines');
         await p.click('[data-testid="runtime-machine-toggle"]');
+        // Closing the machine panel resizes the world. Click only when the desk's place on the page has settled, or the
+        // click lands where the screen was before (look7: that failed the suite three times).
+        const place = () => p.$eval(CANVAS, c => { const r = c.getBoundingClientRect(), t = JSON.parse(c.dataset.stationTargets || '{}').terminal; return JSON.stringify([r.left, r.top, r.width, r.height, t?.x, t?.y].map(Math.round)); });
+        for (let n = 0, same = 0, was = ''; same < 5 && n < 100; n++) { const now = await place(); same = now === was ? same + 1 : 0; was = now; await pause(120); }
         // Type on the physical monitor: output comes from the other machine.
         await clickStation(p, 'terminal');
         await p.waitForSelector('[data-testid="in-world-terminal-output"][data-ready="true"]', { timeout: 30000 });

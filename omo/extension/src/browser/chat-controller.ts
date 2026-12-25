@@ -19,6 +19,8 @@ export interface ChatHost {
     emote(memberId: string, emote: ChatEmote): void;
     command(name: 'follow' | 'tp' | 'unfollow', arg: string): string;
     onChange(): void;
+    /** look7 K147: true when Enter opens the chat right now (walking, keys in the World). */
+    enterOpensChat?(): boolean;
 }
 
 export const EMOTE_TEXT: Record<ChatEmote, { glyph: string; verb: string }> = {
@@ -45,6 +47,8 @@ export class ChatController {
         const lines = [...this.state.lines, line];
         if (lines.length > LOG_MAX) lines.splice(0, lines.length - LOG_MAX);
         this.set({ lines, unread: this.state.open || line.self || (line.kind !== 'text' && line.kind !== 'emote') ? this.state.unread : this.state.unread + 1 });
+        // look7: with the chat panel closed nothing showed a new message (immersive hides the Chat button and its count)
+        if (!this.state.open && !line.self && !line.mentionsMe && line.kind === 'text') this.host.toast('info', `${line.fromName ?? 'Someone'}: ${line.text.slice(0, 90)}${line.text.length > 90 ? '…' : ''}${this.host.enterOpensChat?.() ? ' · Enter to reply' : ''}`); // look7 K147: at a desk Enter ran the half-typed command
     }
     system(text: string): void { this.push({ id: localId(), kind: 'system', at: Date.now(), text }); }
     setOpen(open: boolean): void { this.set({ open, unread: open ? 0 : this.state.unread, error: open ? this.state.error : '' }); }

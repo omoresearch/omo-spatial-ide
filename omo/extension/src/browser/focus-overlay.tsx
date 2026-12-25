@@ -15,6 +15,8 @@ export interface FocusOverlayProps {
     focus: FocusMode;
     frames: Record<TerminalWorkstation, MonitorFrame>;
     desk: (station: TerminalWorkstation) => { state: RuntimeConsoleState; controller?: RuntimeConsoleController };
+    /** look7: how many people watch this desk; undefined = not shared. */
+    sharedWith?: (station: TerminalWorkstation) => number | undefined;
 }
 
 // w2:runtime — labels for any world station (falls back to the legacy names).
@@ -91,7 +93,7 @@ function TerminalMenu(props: { at: { x: number; y: number }; screen: HTMLElement
         props.close();
         let text = '';
         try { text = await navigator.clipboard.readText(); } catch { /* Permission refused: Ctrl+V still works. */ }
-        if (text) await controller?.paste(text);
+        if (text) await controller?.pasteTyped(text); // review 26 H1: the same rules as Ctrl+V
         props.refocus();
     };
     const selectAll = (): void => {
@@ -130,6 +132,8 @@ function FocusPane(props: { station: TerminalWorkstation; frame: MonitorFrame; d
     const [menu, setMenu] = React.useState<{ x: number; y: number }>();
     const closeMenu = React.useCallback(() => setMenu(undefined), []);
     const idle = desk.state.phase === 'idle' && !props.frame.lines.length;
+    const stopped = desk.state.phase === 'interrupted' && !props.frame.lines.some(l => l.trim()); // look7 K126: the pane shrank to the one word "interrupted"
+    const stoppedTab = stopped ? desk.state.workspace?.tabs.find(t => t.id === desk.state.activeTabId) : undefined;
     const back = (): void => active ? props.refocus() : props.activate();
     const wheel = (event: React.WheelEvent): void => { void desk.controller?.wheel(-Math.sign(event.deltaY) * 3); };
     const contextMenu = (event: React.MouseEvent): void => {
@@ -152,6 +156,12 @@ function FocusPane(props: { station: TerminalWorkstation; frame: MonitorFrame; d
                     <strong>{DESK_LABEL[station]} is not open yet</strong>
                     <span className="omo-focus-pane-idle-action" role="button" aria-label={`Open ${DESK_LABEL[station]} here`}><Icon name="keyboard" size={14} />Open {DESK_LABEL[station]} here</span>
                     <small>The keys move here too. Same as clicking its monitor in the room. No agent starts.</small>
+                </div>
+                : stopped ? <div className="omo-focus-pane-idle is-stopped" data-testid={`focus-pane-stopped-${station}`}>
+                    <Icon name="refresh" size={28} />
+                    <strong role="status">{desk.state.statusText}</strong>
+                    {stoppedTab && <button type="button" className="omo-focus-pane-idle-action" data-testid={`focus-pane-revive-${station}`} onPointerUp={event => event.stopPropagation()}
+                        onClick={() => desk.controller?.requestRevive(stoppedTab.id)}><Icon name="refresh" size={14} />{stoppedTab.kind === 'shell' ? 'Start' : 'Resume'} {stoppedTab.name}</button>}
                 </div>
                 : <FocusTerminalView frame={props.frame} fontSize={fontSize} cols={desk.state.cols} rows={desk.state.rows} />}
             {menu && <TerminalMenu at={menu} screen={screen.current} controller={desk.controller} close={closeMenu} refocus={props.refocus} />}
@@ -221,12 +231,13 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
     const controls = focus.controls;
     const station = state.screen?.id as TerminalWorkstation | undefined;
     const attached = state.phase === 'attaching' || state.phase === 'attached';
-    const shown = attached && !!station;
+    const exists = !!station && (focus.stationIds() as readonly string[]).includes(station); // look7 K114: the desk in view was removed; drawing it blanked the whole world
+    const shown = attached && exists;
     const box = React.useRef<HTMLDivElement>(null);
 
     // Another desk took the keys (station switch, mirror, task panel): leave this screen.
     React.useEffect(() => {
-        if (shown && station && focus.activeStation() !== station) focus.exit();
+        if (attached && station && (!exists || focus.activeStation() !== station)) focus.exit();
     });
 
     // Full screen copies its own DOM selection with Ctrl+Shift+C.
@@ -300,7 +311,7 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
     // One bar says it all: project, desk, tabs, live state and bell. Text only when not plainly live.
     const live = desk.state.phase === 'live';
     const status = live ? '' : desk.state.statusText;
-    const bells = props.frames[station].unreadBells ?? 0;
+    const bells = props.frames[station]?.unreadBells ?? 0;
     // A click on the layer's own margin must not take focus away from the terminal.
     const keepFocus = (event: React.MouseEvent): void => { if (event.target === event.currentTarget) event.preventDefault(); };
     const layer = <div ref={box} className={`omo-focus-layer ${state.full ? 'is-full' : 'is-screen'} ${settled ? 'is-settled' : ''} ${split ? 'is-split' : ''}`}
@@ -309,12 +320,13 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
         <div className="omo-focus-bar" role="toolbar" aria-label="Attached screen" onMouseDown={keepFocus}>
             <span className={`omo-focus-dot ${live ? 'is-live' : ''}`} title={live ? 'Live' : status} aria-hidden="true" />
             <strong className="omo-focus-project" data-testid="focus-project">{desk.state.workspace?.name ?? 'Omo'}</strong>
-            <span className="omo-focus-desks" role="group" aria-label="Switch desk">
+            <span className="omo-focus-desks" role="group" aria-label="Switch desk" style={{ minWidth: Math.min(focus.stationIds().length * 30, 360) }}>
                 {focus.stationIds().map((s, i) => <button key={s} type="button" data-testid={`focus-desk-${s}`} aria-pressed={s === station}
                     title={i < 9 ? `${DESK_LABEL[s]} (Ctrl+${i + 1})` : DESK_LABEL[s]} aria-label={DESK_LABEL[s]} onClick={() => focus.switchTo(s)}><span className="omo-focus-desk-name">{DESK_LABEL[s]}</span><span className="omo-focus-desk-short" aria-hidden="true">{i + 1}</span><kbd>⌃{i + 1}</kbd></button>)}
             </span>
             {!split && <><span className="omo-focus-sep" aria-hidden="true" /><FocusTabs state={desk.state} controller={desk.controller} onPicked={refocus} /></>}
             <span className="omo-focus-fill" />
+            {props.sharedWith?.(station) !== undefined && <span className="omo-topbar-people-label is-warn" role="status" data-testid="focus-sharing" title="People in the room can read this screen">{props.sharedWith(station) ? `${props.sharedWith(station)} watching` : 'Shared'}</span>}
             {bells > 0 && <span className="omo-focus-bell" data-testid="focus-bell" title={`This desk rang its bell ${bells} time${bells === 1 ? '' : 's'}`}><Icon name="bell" size={14} />{bells}</span>}
             {status && <span className="omo-focus-status" role="status" data-testid="focus-status">{status}</span>}
             <span className={`omo-focus-keys ${controls.typing ? 'is-on' : ''}`} data-testid="focus-keys" data-typing={String(controls.typing)}
@@ -327,7 +339,7 @@ export function FocusOverlay(props: FocusOverlayProps): React.ReactElement | nul
             <span className="omo-focus-sep is-end" aria-hidden="true" />
         </div>
         <div className="omo-focus-panes" onMouseDown={keepFocus}>
-            {panes.map(s => <FocusPane key={s} station={s} frame={props.frames[s]} desk={props.desk(s)} active={s === station} split={split}
+            {panes.map(s => <FocusPane key={s} station={s} frame={props.frames[s] ?? { lines: [] }} desk={props.desk(s)} active={s === station} split={split}
                 comfort={focus.comfort} typing={controls.typing} refocus={refocus} activate={() => focus.switchTo(s)} />)}
         </div>
     </div>;

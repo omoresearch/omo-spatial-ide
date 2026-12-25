@@ -1,3 +1,4 @@
+import { plainError } from '../common/plain-error'; // look7
 import type { AgentCheckObservation, AgentCheckReport, AgentSignalsService, AgentTabRef } from '../common/agent-signals-protocol';
 import { mergeStatus } from '../common/agent-status-signals';
 import type { AgentStatusReading } from '../common/agent-status-signals';
@@ -60,7 +61,7 @@ export class AgentCheckController {
         const ws = this.o.workspace();
         if (!ws) { this.set({ phase: 'error', message: 'Click a desk monitor first, so the check has a workspace to open tabs in. Nothing was started.' }); return; }
         let host: HostStatus | undefined;
-        try { host = await this.o.runtime.status(); } catch (e) { this.set({ phase: 'error', message: `The runtime is not available: ${e instanceof Error ? e.message : String(e)}` }); return; }
+        try { host = await this.o.runtime.status(); } catch (e) { this.set({ phase: 'error', message: `The runtime is not available: ${plainError(e)}` }); return; }
         const kinds = installedCheckKinds(host);
         if (!kinds.length) { this.set({ phase: 'error', kinds, message: 'No agent is installed on this computer. Nothing was started.' }); return; }
         this.set({ phase: 'confirm', kinds, observations: [], file: undefined, message: '' });
@@ -110,7 +111,7 @@ export class AgentCheckController {
             const { file } = await this.o.signals.recordAgentCheck({ report });
             this.set({ phase: 'done', file, message: `Saved to ${file}. The check tabs keep running; close them from the desk when you are done.` });
         } catch (e) {
-            this.set({ phase: 'error', message: `The report was not saved: ${e instanceof Error ? e.message : String(e)}` });
+            this.set({ phase: 'error', message: `The report was not saved: ${plainError(e)}` });
         }
     }
 

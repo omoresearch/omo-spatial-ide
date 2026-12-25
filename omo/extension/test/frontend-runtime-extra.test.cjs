@@ -111,7 +111,7 @@ test('manual resume: shells, busy and non-running tabs are refused; idle agents 
   controller.requestResume('th');
   assert.match(controller.state.error, /process active/i); assert.equal(controller.state.pending, undefined);
   controller.requestResume('tx');
-  assert.match(controller.state.error, /revive/i); assert.equal(controller.state.pending, undefined);
+  assert.match(controller.state.error, /Press Resume/); assert.equal(controller.state.pending, undefined);
   controller.requestResume('tc');
   assert.equal(controller.state.pending.type, 'resume');
   assert.match(controller.state.pending.message, /fresh/i, 'the confirmation says Codex starts fresh');

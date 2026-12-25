@@ -22,12 +22,13 @@
  *           - the answer must be JSON {summary, explanation, ops}; ops are checked with
  *             applyWorldOps against the sent world plus a no-secrets / no-host-paths scan.
  */
+import { planRequest } from '../common/casual-admin'; // look7
 import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { applyWorldOps, readWorld, validateWorld, ROOM_MAX, ROOM_MIN, SHELL_MAX, SHELL_MIN, WORLD_MAX_ENTITIES, WORLD_MAX_STATIONS } from '../common/world-model';
-import type { WorldOp, WorldProposal, WorldSpec } from '../common/world-model';
+import type { WorldEntity, WorldOp, WorldProposal, WorldSpec } from '../common/world-model';
 import {
     WORLD_ADMIN_PROFILE_RE, WORLD_ADMIN_PROMPT_MAX
 } from '../common/world-admin-protocol';
@@ -40,8 +41,12 @@ import { WORLD_TEMPLATES } from '../common/world-templates'; // sky:merge M7
 import { assertHermesProfileTurnLeaseFree, inspectHermesProfileTurnLeases } from './hermes-profile-lease';
 import type { LocalAgentId, WorldAdminConsent } from '../common/world-admin-protocol';
 import { LOCAL_AGENT_IDS, LOCAL_AGENT_TITLE } from '../common/world-admin-protocol';
+import { activeKit } from '../common/world-style-kits';
+import { LARGE_FLOOR, nextFloorSlot } from '../common/floor-size';
+import { FLOOR_PITCH, floorSpot, isRoomModule, MODULE_DEPTH, pickModule } from '../common/room-modules';
 import type { Layout, LayoutPlan, ProjectFacts } from '../common/project-arrange';
-import { buildLayoutPrompt, checkLayout, closerRequest, isSmartArrangeRequest, isUndoRequest, layoutFromFacts, planCloser, planLayout, scrubText, scrubWorld } from '../common/project-arrange'; // smart-arrange
+import { roomRect, type RoomEntity } from '../common/world-model'; // look7
+import { buildLayoutPrompt, checkLayout, closerRequest, isSmartArrangeRequest, isUndoRequest, redoRequest, layoutFromFacts, planCloser, planLayout, scrubText, scrubWorld } from '../common/project-arrange'; // smart-arrange
 import { readProjectFacts } from './project-facts'; // smart-arrange
 import { AGENT_PLAN_TIMEOUT_MS, agentArgv, agentFailure, findLocalAgent, installedAgents, spawnAgent, tempCwd, unknownCodexFeature } from './local-agents'; // smart-arrange
 import type { AgentRunner, AgentRunResult } from './local-agents';
@@ -181,8 +186,23 @@ ${kits}
 - "Make me a <description> world": remove every entity, set the shell (theme, width, depth, open) of the nearest template, then add its entities; the skyline kit world puts its desks on the desk anchors and the web wall on the web wall anchor. Templates: ${tpl}.`;
 }
 
-export function buildHermesPrompt(world: WorldSpec, request: string): string {
-    return `${HERMES_ADMIN_SYSTEM}\n\nCURRENT WORLD (JSON):\n${JSON.stringify(world)}\n\nUSER REQUEST:\n${request}\n\nYOUR ANSWER (one JSON object only):`;
+/** The next free floor centres, first one first. */
+function nextSpots(world: WorldSpec, count: number): Array<{ x: number; z: number }> {
+    const entities = [...world.entities], out: Array<{ x: number; z: number }> = [];
+    for (let i = 0; i < count; i++) {
+        const slot = nextFloorSlot({ entities }); if (slot < 0) break;
+        const at = floorSpot(slot); out.push(at);
+        entities.push({ id: `next-${i}`, kind: 'room', transform: at, width: LARGE_FLOOR.width, depth: LARGE_FLOOR.depth, floor: true });
+    }
+    return out;
+}
+export function buildHermesPrompt(world: WorldSpec, request: string, at?: { x: number; z: number }): string {
+    // look7: without this "a table here" always went to HQ
+    const ok = at && Number.isFinite(at.x) && Number.isFinite(at.z), room = ok ? world.entities.filter((e): e is RoomEntity => e.kind === 'room').filter(e => { const b = roomRect(e); return at.x >= b.minX && at.x <= b.maxX && at.z >= b.minZ && at.z <= b.maxZ; }).sort((a, b) => a.width * a.depth - b.width * b.depth)[0] : undefined;
+    const where = ok ? `\n\nTHE USER STANDS AT x ${at.x.toFixed(1)}, z ${at.z.toFixed(1)}, in ${room ? `the room ${JSON.stringify(room.label ?? room.id)} (id ${room.id})` : 'the main place (HQ)'}. "here" and "this room" mean that place; put new things there unless the request names another place.` : '';
+    const slot = world.shell.open ? -1 : nextFloorSlot(world), spot = slot < 0 ? undefined : floorSpot(slot); // look7 K149
+    const floor = spot && (activeKit(world) || world.entities.some(e => e.kind === 'room' && e.floor)) ? `\n\nNEW ROOMS IN THIS WORLD: a new room is its own floor, far from the others. Do not change the shell. Use exactly {"kind":"room","floor":true,"theme":"skyline","module":"studio"|"lounge"|"library","doors":["front"],"width":${LARGE_FLOOR.width},"depth":${LARGE_FLOOR.depth},"transform":${JSON.stringify(spot)}} plus id and label. Its back half is already furnished: put your things in the front half (x ${spot.x - 7}..${spot.x + 7}, z ${spot.z + 1}..${spot.z + 5}). For more than one new room use a different centre for each, in this order: ${nextSpots(world, 4).map(p => `x ${p.x}, z ${p.z}`).join('; ')}; list each room, then its things. If the catalogue has no exact furniture for the room, make it with the nearest things and say so.` : '';
+    return `${HERMES_ADMIN_SYSTEM}\n\nCURRENT WORLD (JSON):\n${JSON.stringify(world)}${where}${floor}\n\nUSER REQUEST:\n${request}\n\nYOUR ANSWER (one JSON object only):`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -230,6 +250,43 @@ export function extractJsonObject(text: string): unknown {
 
 export interface CheckedHermesAnswer { ops: WorldOp[]; summary: string; explanation: string; steps: string[] }
 
+/**
+ * look7 K149: beside a finished room every other room is its own floor, far away from it. An agent put a new room next to
+ * such a floor, outside the world, and the whole plan was refused. The room gets the next free floor, with what the plan puts in it.
+ */
+function roomsOnFloors(world: WorldSpec, ops: WorldOp[]): void {
+    const shell = ops.reduce((s, o) => o.op === 'shell' ? { ...s, ...o.shell } : s, world.shell);
+    if (shell.open) return;
+    let placed: WorldEntity[] = [...world.entities];
+    for (const [index, op] of ops.entries()) {
+        if (op.op === 'remove') { placed = placed.filter(e => e.id !== op.id); continue; }
+        if (op.op !== 'add' || op.entity?.kind !== 'room') continue;
+        const room = op.entity, t = room.transform;
+        if (!t || ![t.x, t.z, t.rotation, room.width, room.depth].every(Number.isFinite)) continue;
+        const was = roomRect(room), outside = was.minX < -shell.width / 2 || was.maxX > shell.width / 2 || was.minZ < -shell.depth / 2 || was.maxZ > shell.depth / 2;
+        const crowded = placed.some(e => e.kind === 'room' && e.floor === true && Math.abs(e.transform.x - t.x) < FLOOR_PITCH / 2 && Math.abs(e.transform.z - t.z) < FLOOR_PITCH / 2);
+        if (room.floor ? crowded : outside) {
+            const slot = nextFloorSlot({ entities: placed });
+            if (slot < 0) throw new Error('This place already has the most floors it can hold.');
+            // The furnished part stands at the back; the hall in front of it is as big as the room the agent drew.
+            const w = Math.min(24, was.maxX - was.minX), d = Math.min(24, was.maxZ - was.minZ), at = floorSpot(slot);
+            const dx = at.x - (was.minX + was.maxX) / 2, dz = at.z + MODULE_DEPTH / 2 - (was.minZ + was.maxZ) / 2;
+            // Only what the plan says after this room and before the next one, and never a spot in HQ or in a room that is there.
+            const inHq = (p: { x: number; z: number }): boolean => Math.abs(p.x) <= shell.width / 2 && Math.abs(p.z) <= shell.depth / 2;
+            const inRoom = (p: { x: number; z: number }): boolean => world.entities.some(e => { if (e.kind !== 'room') return false; const b = roomRect(e); return p.x >= b.minX && p.x <= b.maxX && p.z >= b.minZ && p.z <= b.maxZ; });
+            for (const o of ops.slice(index + 1)) {
+                if (o.op === 'add' && o.entity?.kind === 'room') break;
+                const p = o.op === 'add' ? o.entity?.transform : o.op === 'move' ? o.transform : undefined;
+                if (p && p.x >= was.minX && p.x <= was.maxX && p.z >= was.minZ && p.z <= was.maxZ && !inHq(p) && !inRoom(p)) { p.x += dx; p.z += dz; }
+            }
+            room.transform = at; room.width = Math.max(LARGE_FLOOR.width, w); room.depth = Math.max(LARGE_FLOOR.depth, d + MODULE_DEPTH);
+            room.floor = true; room.doors = ['front'];
+        }
+        if (room.floor) { room.theme = 'skyline'; if (!isRoomModule(room.module)) room.module = pickModule(room.label); }
+        placed.push(room);
+    }
+}
+
 /** Strictly check a Hermes answer against the world. Throws a readable Error when invalid. */
 export function checkHermesAnswer(world: WorldSpec, answer: unknown): CheckedHermesAnswer {
     if (!answer || typeof answer !== 'object' || Array.isArray(answer)) throw new Error('Hermes did not answer with a JSON object.');
@@ -253,12 +310,29 @@ export function checkHermesAnswer(world: WorldSpec, answer: unknown): CheckedHer
         const prop = op.op === 'add' && op.entity && op.entity.kind === 'decor' ? (op.entity as { prop?: unknown }).prop : undefined;
         if (prop !== undefined && !kitProp(String(prop))) throw new Error(`Change ${index + 1} uses “${String(prop).slice(0, 48)}”, which is not in the style-kit catalogue.`);
     }
+    // look7 K104: a desk has a label (the plate) and a station name (Ctrl+K, desk bar). An agent often changes only one.
+    for (let i = ops.length - 1; i >= 0; i--) {
+        const op = ops[i]; if (op.op !== 'rename' && op.op !== 'update-station') continue;
+        const desk = world.entities.find(e => e.id === op.id) ?? ops.flatMap(o => o.op === 'add' ? [o.entity] : []).find(e => e.id === op.id);
+        if (desk?.kind !== 'station') continue;
+        if (op.op === 'rename' && !ops.some(o => o.op === 'update-station' && o.id === op.id && o.station?.name !== undefined)) ops.splice(i + 1, 0, { op: 'update-station', id: op.id, station: { name: op.label } });
+        else if (op.op === 'update-station' && typeof op.station?.name === 'string' && !ops.some(o => o.op === 'rename' && o.id === op.id)) { if (op.station.name !== desk.station.name || desk.label === undefined) ops.splice(i, 0, { op: 'rename', id: op.id, label: op.station.name }); } // before it: the same change may lock the desk
+    }
+    // look7 K149: a room turns in quarters. An agent writes 1.5708 (as it is told to), and the exact check refused the room.
+    const isRoom = (id: string): boolean => world.entities.some(e => e.id === id && e.kind === 'room') || ops.some(o => o.op === 'add' && o.entity?.id === id && o.entity.kind === 'room');
+    for (const op of ops) {
+        const t = op.op === 'add' && op.entity?.kind === 'room' ? op.entity.transform : op.op === 'move' && isRoom(op.id) ? op.transform : undefined;
+        if (!t || typeof t.rotation !== 'number') continue;
+        const exact = Math.round(t.rotation / (Math.PI / 2)) * (Math.PI / 2);
+        if (Math.abs(exact - t.rotation) < 0.02) t.rotation = exact + 0;
+    }
+    roomsOnFloors(world, ops);
     // Validate op by op for a precise error, then the whole list atomically.
     let draft = world;
     const steps: string[] = [];
     for (const [index, op] of ops.entries()) {
         const step = applyWorldOps(draft, [op]);
-        if (!step.ok) throw new Error(`Change ${index + 1} (${safeDescribe(draft, op)}) is not valid here: ${step.error}`);
+        if (!step.ok) throw new Error(`Change ${index + 1} (${safeDescribe(draft, op)}) is not valid here: ${step.error.replace(/^Entity .+ is invalid\.$|^Room .+ does not fit inside the world\.$/, 'it would not fit there.')}`);
         steps.push(safeDescribe(draft, op));
         draft = step.world;
     }
@@ -318,7 +392,7 @@ export class WorldAdminBackend implements WorldAdminService {
             // smart-arrange — "undo that", "move the tests closer", "arrange it based on the code base" come first.
             const smart = await this.smartPlan(world, prompt, input);
             if (smart) return smart;
-            const result = planWithRules(world, prompt, input.wallSpot ? { wallSpot: input.wallSpot } : {});
+            const result = planRequest(world, prompt, { ...(input.wallSpot ? { wallSpot: input.wallSpot } : {}), ...(input.at ? { at: input.at } : {}) }); // look7: also how people really type
             // smart-arrange — the rules did not understand: the user's own agent may plan it (asked once), never a bare "did not understand".
             if (!result.proposal && /did not understand|could not tell what/.test(`${result.explanation} ${result.notes.join(' ')}`)) {
                 const free = await this.freeFormPlan(world, prompt, input);
@@ -337,7 +411,7 @@ export class WorldAdminBackend implements WorldAdminService {
         try { assertHermesProfileTurnLeaseFree(profile, this.leaseEnv()); }
         catch { return refuse(`Profile “${profile}” is busy with another Hermes turn (or its state could not be read). Hermes was not started.`); }
 
-        const text = buildHermesPrompt(world, prompt);
+        const text = buildHermesPrompt(world, prompt, input.at);
         if (Buffer.byteLength(text, 'utf8') > HERMES_PROMPT_MAX) return refuse('This world is too large to send to Hermes. Use the built-in planner.');
         this.hermesBusy = true;
         let cwd: string | undefined;
@@ -350,7 +424,7 @@ export class WorldAdminBackend implements WorldAdminService {
             if (run.code !== 0) return refuse(`Hermes stopped with an error${run.code === null ? '' : ` (exit ${run.code})`}. Nothing was changed.${firstLine(run.stderr)}`);
             let checked: CheckedHermesAnswer;
             try { checked = checkHermesAnswer(world, extractJsonObject(run.stdout)); }
-            catch (error) { return refuse(`Hermes answered, but the plan was rejected: ${error instanceof Error ? error.message : String(error)} Nothing was changed.`); }
+            catch (error) { return refuse(`Hermes answered, but the plan was rejected: it does not fit this world. Nothing was changed. Ask for a smaller change, for example “add a room called Lab”, or press Ctrl+K and type “starter world” for a ready one. (Detail: ${error instanceof Error ? error.message : String(error)})`); }
             if (!checked.ops.length) {
                 return { proposal: null, explanation: checked.explanation || 'Hermes did not propose any change.', planner, steps: [], notes: [] };
             }
@@ -377,6 +451,7 @@ export class WorldAdminBackend implements WorldAdminService {
     private async smartPlan(world: WorldSpec, prompt: string, input: WorldAdminRequest): Promise<WorldAdminPlan | undefined> {
         const t0 = Date.now();
         const pinned = new Set((Array.isArray(input.pinned) ? input.pinned : []).filter((id): id is string => typeof id === 'string').slice(0, 512));
+        const redo = redoRequest(prompt); if (redo) return { proposal: null, undo: true, redo, explanation: redo === 'redo' ? 'Redo the last undone change.' : 'Put it back.', planner: 'rules', steps: [], notes: [] }; // look7 K112
         if (isUndoRequest(prompt)) return { proposal: null, undo: true, explanation: 'Undo the last change.', planner: 'rules', steps: [], notes: [] };
         const closer = closerRequest(prompt);
         if (closer) {
@@ -424,16 +499,16 @@ export class WorldAdminBackend implements WorldAdminService {
         if (!consent.agents.length || input.agent === 'none') return undefined;
         if (input.agentForThis !== true) {
             return { proposal: null, consent: { ...consent, freeForm: true }, planner: 'rules', steps: [], notes: [],
-                explanation: `The built-in planner only knows fixed phrases, and this is not one of them. Your own agent can plan it instead (${consent.agents.map(a => a.title).join(', ')}): it gets the world and these words only, with no tools, and you still press Apply.` };
+                explanation: `The built-in planner only knows fixed phrases, and this is not one of them. Your own agent can plan it instead (${consent.agents.map(a => a.title).join(', ')}): it gets the world, where you stand and these words only, with no tools, and you still press Apply. I ask each time, because your words go to the agent.` };
         }
         if (input.confirmedAgent !== true || !input.agent || !LOCAL_AGENT_IDS.includes(input.agent)) return undefined;
         const id = input.agent;
         const t0 = Date.now();
-        const run = await this.runAgent(id, buildHermesPrompt(scrubWorld(world), scrubText(prompt)), input);
+        const run = await this.runAgent(id, buildHermesPrompt(scrubWorld(world), scrubText(prompt), input.at), input);
         if ('error' in run) return { proposal: null, explanation: `${run.error}. Try one of the example requests, or say “arrange it based on the code base”.`, planner: 'agent', agent: id, steps: [], notes: [] };
         let checked: CheckedHermesAnswer;
         try { checked = checkHermesAnswer(world, extractJsonObject(run.text)); }
-        catch (error) { return { proposal: null, explanation: `${LOCAL_AGENT_TITLE[id]} answered, but the plan was rejected: ${error instanceof Error ? error.message : String(error)} Nothing was changed.`, planner: 'agent', agent: id, steps: [], notes: [] }; }
+        catch (error) { return { proposal: null, explanation: `${LOCAL_AGENT_TITLE[id]} answered, but the plan was rejected: it does not fit this world. Nothing was changed. Ask for a smaller change, for example “add a room called Lab”, or press Ctrl+K and type “starter world” for a ready one. (Detail: ${error instanceof Error ? error.message : String(error)})`, planner: 'agent', agent: id, steps: [], notes: [] }; }
         if (!checked.ops.length) return { proposal: null, explanation: checked.explanation || `${LOCAL_AGENT_TITLE[id]} did not propose any change.`, planner: 'agent', agent: id, steps: [], notes: [] };
         const proposal: WorldProposal = { id: newProposalId('agent'), source: 'admin', summary: checked.summary || summarize(checked.steps), ops: checked.ops, baseRevision: world.revision };
         return { proposal, explanation: `${checked.explanation || `Here is the plan from ${LOCAL_AGENT_TITLE[id]}.`} Nothing changes until you press Apply.`, planner: 'agent', agent: id, steps: checked.steps, notes: [], ms: Date.now() - t0 };

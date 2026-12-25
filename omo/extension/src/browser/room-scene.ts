@@ -54,12 +54,13 @@ import { fitLargeFloor, moduleRoomFootprints } from './world-scene-floor-hall'; 
 import { MODULES, pickModule } from '../common/room-modules'; // room modules
 import { arrivalPose, fadeGlide, floorAt, floorMover, FloorRail, floorVisibility, railEntries } from './world-scene-floors'; // HQ floors
 import { floorRooms } from '../common/world-model'; // HQ floors
+import { onModuleSeat } from '../common/floor-size'; // look7
 import { HQ_ID } from '../common/hq-floors'; // HQ floors
 import { LIGHT_RIG } from './world-look'; // beauty:foundation
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'; // beauty:foundation
 import type { StyleKit } from '../common/world-style-kits'; // sky:merge M1
 import { watchContextLoss } from './context-loss'; // agent-devs fix 1
-import { paintLoopSign, repaintSign } from './world-scene-loops'; // open loops v1
+import { buildBeacon, paintLoopSign, repaintSign, wantsBeacon } from './world-scene-loops'; // open loops v1
 import { viewKey, type AreaView } from '../common/open-loops'; // open loops v1
 import { installGpuKeepAwake, keepAwakeEnabled } from './gpu-keep-awake'; // look2b
 export type { CodeReviewFrame } from '../common/code-review-preview';
@@ -328,6 +329,7 @@ export class RoomScene {
     private packLoaders = new Map<string, DirectorPackLoader>(); private packs = new Map<string, LoadedPack>(); private packMissing = new Set<string>(); // World Director — generated world packs
     private moduleErrors: string[] = [];
     private rail?: FloorRail; // HQ floors — the left room rail
+    private walkerFloor: string | undefined; private hadFloors = false; // look7
     private floorId = HQ_ID; // HQ floors — where the camera is
     /** beauty:foundation — loads CC0 kit props for decor in EVERY world (not only kit worlds); never builds a shell. */
     private propLoader?: SkylineKitLoader;
@@ -612,6 +614,8 @@ export class RoomScene {
         }
         if (this.skyFx) this.skyFx.useEnvironment(pack?.env ?? kitShell?.env); /* World Director: the pack's probe */ // sky:merge M1 — the kit's baked reflection probe replaces the generic room environment
         this.applyKitView(); // world-ui (1, 3)
+        { const show = kitShell?.root.userData.showDesks as ((used: ReadonlySet<number>) => number) | undefined; // look7: a removed desk left its baked desk and a dead screen
+            this.renderer.domElement.dataset.kitDesksHidden = String(show ? show(new Set(stations.map(e => kitDeskIndex(kit!, e.transform)))) : 0); }
         { const place = kitShell?.root.userData.placeGroups as ((p: Map<string, { x: number; z: number; rotation: number }>) => number) | undefined; // arrange-kit-furniture: the kit's furniture where the world puts it
             const n = place ? place(kitGroupPlaces(kit!, world)) : 0; this.renderer.domElement.dataset.kitGroupsMoved = String(n); if (place) this.renderer.shadowMap.needsUpdate = true;
             // Test hook: where each group's holder REALLY is in the scene (its world matrix, world metres), not where it was asked to be.
@@ -632,7 +636,7 @@ export class RoomScene {
             const onKit = !!kitShell && this.onKitAnchor(kit!, entity); // sky:merge M1 — kit desks draw only the live screen
             const lines = entity.kind === 'decor' && entity.id.startsWith('sign-') ? topicBoardLines(world, entity.id) : undefined; // promise:onboarding (4)
             const dress = entity.kind === 'room' ? roomDressing(entity, world).pieces.map(p => [p.key, p.x, p.z, p.rotY]) : undefined; // beauty r2 (5): contents move -> re-dress
-            const key = JSON.stringify([{ ...entity, transform: undefined }, world.shell.theme, standing, onKit, kitShell && entity.kind === 'decor' ? kit!.id : '', lines, dress]);
+            const key = JSON.stringify([{ ...entity, transform: undefined }, world.shell.theme, standing, onKit, this.onModuleDesk(entity), kitShell && entity.kind === 'decor' ? kit!.id : '', lines, dress]);
             const item = this.entities.get(entity.id);
             if (item && item.key === key) {
                 if (JSON.stringify(item.entity.transform) !== JSON.stringify(entity.transform)) { placeRoot(item.built.root, entity); refreeze(item.built.root); }
@@ -641,7 +645,7 @@ export class RoomScene {
             }
             if (item) { this.worldRoot.remove(item.built.root); disposeTree(item.built.root); this.screens.delete(entity.id); this.lamps.delete(entity.id); }
             const built = this.buildEntity(entity, jungle, standing, onKit ? kit : undefined, kitShell ? kit : undefined, lines);
-            if (world.shell.theme === 'skyline' && !onKit && !(entity.kind === 'station' && floorAt(world, entity.transform))) restyleForSkyline(built.root); // sky:render (HQ floors: module desks keep the kit screen)
+            if (world.shell.theme === 'skyline' && !onKit && !this.onModuleDesk(entity)) restyleForSkyline(built.root); // sky:render (HQ floors: module desks keep the kit screen)
             this.worldRoot.add(built.root); freezeTree(built.root);
             this.entities.set(entity.id, { entity, key, built, label: item?.label });
             if (built.screen) { built.screen.userData.screenOf = entity.id; built.screen.userData.screenKind = entity.kind; this.screens.set(entity.id, built.screen); }
@@ -657,19 +661,22 @@ export class RoomScene {
         this.paintLinked();
         // Walking: footprint collision, bounds and reset spot of this world.
         if (this.walker) {
+            if (previous && previous.name !== world.name && JSON.stringify(previous.entities) === JSON.stringify(world.entities)) { // look7 K99: only the name changed, so stay where you are
+                if (this.homeKey === `kit:${previous.name}`) this.homeKey = `kit:${world.name}`; else if (this.homeKey === previous.name) this.homeKey = world.name;
+            }
             const firstOpen = world.shell.open && (!previous || !previous.shell.open || this.homeKey !== world.name); // w3:look (6): a newly loaded open world starts in its plaza
             this.walker.mover = worldMover(world, [...(kitShell ? kitBlocksFor(kit!, world).map((b, i) => ({ id: `kit-${i}`, x: b.x, z: b.z, rotation: 0, rect: { left: -b.hx, right: b.hx, front: -b.hz, back: b.hz } })) : []), ...dressingBlocks({ ...world, entities: world.entities.filter(e => !(e.kind === 'room' && roomModule(e))) }), ...moduleRoomBlocks(world)]); // sky:merge M1 — baked furniture collides; room modules: the module's baked furniture
             if (pack) this.walker.mover = worldMover(world, pack.blocks); /* World Director: pack walls (door gaps open) + big props collide */
             this.walker.eye = kitShell ? kit!.render.eye : undefined; // world-ui r4/2: the kit's eye height
             this.walker.home = kitShell ? kitArrival(kit!) : worldArrival(world.shell, world.entities); /* r3: open worlds arrive in the desk room */ // r2: the kit's arrival (all desks in view, clear floor ahead)
             if (pack) this.walker.home = { x: pack.spawn.x, z: pack.spawn.z, yaw: pack.spawn.yaw, pitch: pack.spawn.pitch }; /* World Director */
-            const firstPack = !!pack && this.homeKey !== `pack:${packId}`; if (firstPack) { this.homeKey = `pack:${packId}`; this.walker.pose = { ...this.walker.home }; this.walker.reset(); } /* World Director: arrive at the pack's entrance once */
+            const firstPack = !!pack && this.homeKey !== `pack:${packId}`; if (firstPack) { this.homeKey = `pack:${packId}`; if (!this.walker.attached) { this.walker.pose = { ...this.walker.home }; this.walker.reset(); } } /* World Director: arrive at the pack's entrance once */
             const firstKit = !!kitShell && this.homeKey !== `kit:${world.name}`; // world-ui (2): a kit world starts at the kit's desk view once
             // r2: a closed world without a kit also starts at ITS spawn once (worldHome + freeSpawn). Before, only open, kit and
             // pack worlds did, so a closed world opened at the v1 spot (0, 4.1): inside the sofa in Research library and Review
             // studio (W did nothing) and right behind a lamp / crystal in Agent lab and Jungle.
             const firstClosed = !pack && !kitShell && !world.shell.open && this.homeKey !== world.name;
-            if (firstOpen || firstKit || firstClosed) { this.homeKey = firstKit ? `kit:${world.name}` : world.name; this.walker.pose = { ...this.walker.home }; this.walker.reset(); }
+            if (firstOpen || firstKit || firstClosed) { this.homeKey = firstKit ? `kit:${world.name}` : world.name; if (!this.walker.attached) { this.walker.pose = { ...this.walker.home }; this.walker.reset(); } } // look7 K139: never throw a person out of a desk
             if (floorRooms(world).length) { const base = this.walker.mover, home = this.walker.home; const floorBase = worldMover({ ...world, shell: { ...world.shell, open: true, width: 1000, depth: 1000 } }, [...dressingBlocks({ ...world, entities: world.entities.filter(e => !(e.kind === 'room' && roomModule(e))) }), ...moduleRoomBlocks(world)]); this.walker.mover = floorMover(world, base, floorBase, () => ({ ...home }), () => queueMicrotask(() => this.floorChanged())); } // HQ floors
         }
         this.roomScale = worldScale(world.shell);
@@ -813,10 +820,13 @@ export class RoomScene {
             const name = String(sign.userData.roomName ?? item.entity.label ?? ''), view = views.get(name.toLowerCase());
             const key = view ? viewKey(view) : '';
             if (view) shown[id] = { state: view.state, sign: view.sign, grey: view.grey };
+            const root = item.built.root, beacon = root.getObjectByName('loop-beacon') as THREE.Mesh | undefined; // look7
+            if (wantsBeacon(view) && !beacon) { const b = buildBeacon(item.entity.width, item.entity.depth); b.visible = this.navigation === 'overview'; root.add(b); this.invalidate(); }
+            else if (!wantsBeacon(view) && beacon) { root.remove(beacon); beacon.geometry.dispose(); (beacon.material as THREE.Material).dispose(); this.invalidate(); }
             if (this.loopKeys.get(id) === key && sign.userData.loopKey === key) continue;
             if (repaintSign(sign, paintLoopSign(name, view))) { this.loopKeys.set(id, key); sign.userData.loopKey = key; this.loopRepaints++; this.invalidate(); }
         }
-        this.setData('roomLoops', JSON.stringify(shown)); this.setData('loopRepaints', String(this.loopRepaints));
+        this.setData('roomBeacons', JSON.stringify([...this.entities].filter(([, i]) => i.built.root.getObjectByName('loop-beacon')).map(([id]) => id))); this.setData('roomLoops', JSON.stringify(shown)); this.setData('loopRepaints', String(this.loopRepaints));
     }
     /** open loops v1: glide to just outside a room's main door, facing its sign. */
     goToRoomDoor(id: string): void {
@@ -890,6 +900,13 @@ export class RoomScene {
     /** Test hook: stand the walker at a pose (walk mode) and draw it at once. */
     /** look2: the world this scene draws (read-only), for code that must stand at a world desk (bell "Go to desk"). */
     currentWorld(): WorldSpec | undefined { return this.world; }
+    /** look7: stand in front of a desk that is on another floor than you. On the same floor nothing moves. */
+    standNearDesk(id: string): void {
+        const world = this.world, desk = world?.entities.find(e => e.id === id && e.kind === 'station'); if (!world || !desk || !this.walker) return;
+        const at = this.walker.pose, t = desk.transform; if (this.navigation === 'walk' && floorAt(world, at)?.id === floorAt(world, t)?.id) return; // from the overview: always go there, or the screen never opens
+        if (this.navigation !== 'walk') { (this.host.ownerDocument.querySelector('[data-testid="walk-mode"]') as HTMLElement | null)?.click(); if ((this.navigation as string) !== 'walk') this.setNavigation('walk'); } // as goFloor
+        this.standAt({ ...at, x: t.x + Math.sin(t.rotation) * 1.3, z: t.z + Math.cos(t.rotation) * 1.3, yaw: t.rotation, pitch: -0.1 }); this.floorChanged();
+    }
     standAt(pose: PlayerPose): void {
         if (!this.walker) return;
         this.walker.pose = { ...pose }; this.smoother.snap(this.walker.pose);
@@ -996,6 +1013,8 @@ export class RoomScene {
         this.worldLook = id; this.setData('worldLookWanted', id);
         if (this.world && !this.disposed) this.applyWorld(this.world);
     }
+    /** look7: false when the world on screen is not the bright hall (looks A/B/C only restyle that hall). */
+    worldLookApplies(): boolean { return this.hallActive; }
     getWorldLook(): { wanted: WorldLookId; shown: WorldLookId; light: boolean; failed: boolean } {
         const shown = (this.hallShownKey?.split('#')[1] ?? 'C') as WorldLookId; // review nit 3: what is drawn, not what is loading
         return { wanted: this.worldLook, shown, light: !!this.renderer && this.quality().tier === 'low', failed: this.kitMissing.has(`office-hall#${this.worldLook}`) };
@@ -1075,6 +1094,11 @@ export class RoomScene {
         return this.propLoader ??= this.kitLoaders.get(kit.id) ?? new SkylineKitLoader(this.renderer, kit);
     }
     /** sky:merge M1 — a station on a kit desk anchor (the baked desk + monitor body are in the shell). */
+    /** look7 K127: only a desk at a built-in seat is drawn as a screen; anywhere else it brings its own table. */
+    private onModuleDesk(entity: WorldEntity): boolean {
+        const floor = entity.kind === 'station' && this.world ? floorAt(this.world, entity.transform) : undefined;
+        return !!floor && roomModule(floor) === 'studio' && onModuleSeat(floor, 'studio', entity.transform);
+    }
     private onKitAnchor(kit: StyleKit, entity: WorldEntity): boolean {
         return entity.kind === 'station' && kitDeskIndex(kit, entity.transform) >= 0;
     }
@@ -1086,7 +1110,7 @@ export class RoomScene {
                 const card = { name: (entity.label ?? entity.station.name).slice(0, 26), tabs: entity.station.tabs.map(t => t.name).join(' · ').slice(0, 40), start: (entity.station.tabs[0]?.name ?? 'Shell').slice(0, 24) }; /* world-ui (g) */ const renamed = !!surface.card && (surface.card.name !== card.name || surface.card.tabs !== card.tabs || surface.card.start !== card.start);
                 if (surface.card?.name !== card.name || surface.card?.tabs !== card.tabs || surface.card?.start !== card.start) { surface.card = card; surface.layout = undefined; }
                 const floor = this.world ? floorAt(this.world, entity.transform) : undefined; // HQ floors: a studio desk is the baked bench seat; draw only its live screen
-                const moduleDesk = floor && roomModule(floor) === 'studio' ? { deskScreen: { y: 1.1, z: -0.236, width: 0.69, height: 0.4 } } : undefined;
+                const moduleDesk = floor && this.onModuleDesk(entity) ? { deskScreen: { y: 1.1, z: -0.236, width: 0.69, height: 0.4 } } : undefined;
                 const built = deskKit ? buildKitStation(entity, deskKit, surface.texture) : moduleDesk ? buildKitStation(entity, moduleDesk, surface.texture) : buildStation(entity, jungle, surface.texture); // sky:merge M1
                 // world-ui r4/3: a renamed desk (the starter world replacing the default one) repaints its card at once: one name, from the world model.
                 if (renamed) surface.frame = undefined;
@@ -1411,10 +1435,31 @@ export class RoomScene {
     private floorChanged(pose?: PlayerPose): void {
         const world = this.world; if (!world) return;
         const floors = floorRooms(world);
-        const p = pose ?? (this.navigation === 'walk' && this.walker ? this.walker.pose : { x: this.camera.position.x, z: this.camera.position.z });
+        // look7: the floor you stood on was removed (or undone): go back to HQ, not into the air above the city
+        if (this.walker) {
+            const w = this.walker.pose, on = floorAt(world, w)?.id;
+            if (!on && this.walkerFloor && !floors.some(f => f.id === this.walkerFloor) && (Math.abs(w.x) > world.shell.width / 2 || Math.abs(w.z) > world.shell.depth / 2)) {
+                const home = { ...(this.walker.home ?? PLAYER_HOME) };
+                if (this.navigation === 'walk') this.standAt(home); else { this.walker.pose = home; this.smoother.snap(home); } // the overview camera stays
+                pose = undefined;
+            }
+            this.walkerFloor = on;
+        }
+        const p = pose ?? (this.walker ? this.walker.pose : { x: this.camera.position.x, z: this.camera.position.z }); // look7 K123: the overview is of the room you are in
         const here = floors.length ? floorAt(world, p) : undefined, id = here?.id ?? HQ_ID;
         this.rail?.render(railEntries(world), id);
-        if (!floors.length) { this.floorId = HQ_ID; return; }
+        if (!floors.length) {
+            if (this.hadFloors) { // look7: HQ stayed hidden after its only extra floor was removed
+                this.hadFloors = false;
+                for (const v of this.entities.values()) { v.built.root.visible = true; if (v.label) v.label.style.visibility = ''; }
+                this.setData('floor', HQ_ID); this.renderer.shadowMap.needsUpdate = true; this.invalidate();
+            }
+            const kit = activeKit(world), root = kit ? this.loadedShell(kit)?.root : undefined, baked = root?.getObjectByName('omo-kit-baked');
+            if (baked && !baked.visible) { baked.visible = true; this.renderer.shadowMap.needsUpdate = true; this.invalidate(); } // also a look that was kept in memory
+            root?.userData.setPanoShift?.(0, 0);
+            this.floorId = HQ_ID; return;
+        }
+        this.hadFloors = true;
         const roots = new Map([...this.entities].map(([k, v]) => [k, v.built.root] as const));
         floorVisibility(world, here, roots);
         for (const [k, v] of this.entities) if (v.label) v.label.style.visibility = roots.get(k)?.visible === false ? 'hidden' : '';
@@ -1440,7 +1485,9 @@ export class RoomScene {
         for (const item of this.entities.values()) if (item.entity.kind === 'room' && setRoomCutaway(item.built.root, this.navigation !== 'walk')) changed = true;
         if (changed && this.renderer) this.renderer.shadowMap.needsUpdate = true;
     }
+    get mode(): 'walk' | 'overview' { return this.navigation; }
     setNavigation(mode: 'walk' | 'overview'): void {
+        for (const item of this.entities.values()) { const b = item.built.root.getObjectByName('loop-beacon'); if (b) b.visible = mode === 'overview'; } // look7
         this.navigation = mode; this.camera.fov = mode === 'walk' ? (this.hallActive ? CALM_FOV : 65) : 38; this.camera.updateProjectionMatrix(); // look-dev: calmer FOV in the hall
         this.walker?.setEnabled(mode === 'walk' && !this.contextLost); // agent-devs: no keys to a lost view
         this.cutRooms(); this.applyKitView(); // w3:render — rooms: full walls when walking, low cutaway walls in the overview; world-ui (3) kit cut-away + bloom
@@ -1448,6 +1495,7 @@ export class RoomScene {
         if (this.walker) this.smoother.snap(this.walker.pose);
         if (this.renderer) { this.renderer.domElement.dataset.navigation = mode; }
         this.labels.forEach(label => { label.classList.toggle('is-walk', mode === 'walk'); this.labelSize.delete(label); this.labelPos.delete(label); this.showLabelText(label); }); // t3:polish2: re-measure; w3:look chips
+        if (this.world && floorRooms(this.world).length) this.floorChanged(); // look7 K123
         this.positionCamera(); this.invalidate();
     }
     setTerminalLines(lines: string[]): void { this.setTerminalFrame({ ...this.terminalFrames.terminal, lines, cells: undefined, foreground: undefined, background: undefined, cursor: undefined }); }
@@ -1693,8 +1741,8 @@ export class RoomScene {
         return false;
     }
     private canvasCentre(): { x: number; y: number } { const r = this.renderer.domElement.getBoundingClientRect(); return { x: r.left + r.width/2, y: r.top + r.height/2 }; }
+    private walkingTicket = -1;
     private interactAt(x: number, y: number, modifiers?: { ctrlKey: boolean; metaKey: boolean }): 'terminal' | 'code' | undefined {
-        this.clickWalkTicket++; // review r3: any new click cancels a pending walk-then-open
         const rect=this.renderer.domElement.getBoundingClientRect();
         const ray=new THREE.Raycaster();ray.setFromCamera(new THREE.Vector2((x-rect.left)/rect.width*2-1,-(y-rect.top)/rect.height*2+1),this.camera);
         for(const hit of ray.intersectObjects(this.roots,true)){
@@ -1702,6 +1750,9 @@ export class RoomScene {
             const id=node?.userData.workstation as string|undefined;
             if(!id)continue;
             const screen = this.screens.get(id); if (!screen) continue;
+            // review r3: a new click cancels a pending walk-then-open. look7: only a click on something. The view moves while you
+            // walk, so an impatient second click often misses the desk; it stopped the walk and the text went nowhere.
+            this.clickWalkTicket++;
             const kind = this.entities.get(id)?.entity.kind, action = this.selectId(id);
             const center = screen.getWorldPosition(new THREE.Vector3());
             this.renderer.domElement.dataset.clickHit = id; // r3: inspection data (which screen a click reached)
@@ -1721,9 +1772,10 @@ export class RoomScene {
                     const k = flat > maxFlat ? maxFlat / flat : 1, to = { ...p0, x: center.x + (p0.x - center.x) * k, z: center.z + (p0.z - center.z) * k };
                     if (walker.canWalkTo(to) && walker.walkTo(to, 1100)) {
                         this.renderer.domElement.dataset.clickWalk = id; this.options.onMessage(`Walking to ${this.deskTitle(id)}…`);
-                        const ticket = ++this.clickWalkTicket;
-                        setTimeout(() => { if (this.disposed || ticket !== this.clickWalkTicket || walker.focus.phase !== 'walk' || Math.hypot(walker.pose.x - to.x, walker.pose.z - to.z) > 0.05) return;
-                            this.options.onSelect(action); if (!walker.attachRequest?.()) walker.focusTerminal(); }, 1150);
+                        const ticket = ++this.clickWalkTicket; walker.holdKeys(id); this.walkingTicket = ticket; walker.walkGoesOn = () => this.walkingTicket === this.clickWalkTicket;
+                        setTimeout(() => { if (this.walkingTicket === ticket) this.walkingTicket = -1;
+                            if (this.disposed || ticket !== this.clickWalkTicket || walker.focus.phase !== 'walk' || Math.hypot(walker.pose.x - to.x, walker.pose.z - to.z) > 0.05) { if (ticket === this.clickWalkTicket) walker.dropHeldKeys(); return; }
+                            this.options.onSelect(action); if (!walker.attachRequest?.()) walker.focusTerminal(); walker.sendHeldKeys(id); }, 1150);
                         return; // not 'terminal': the pointer-up must not attach before the walk ends
                     }
                     // blocked walk: attach from here (the camera flies to the screen). The classic dock (clickAttach off) says why.
@@ -1761,13 +1813,14 @@ export class RoomScene {
         // world-ui r4/5 — a baked kit floor: a lower camera (elevation x KIT_OVERVIEW_TILT) that fits the floor plate to the view.
         const kit = this.world ? activeKit(this.world) : undefined, kitOn = !!kit && !!this.loadedShell(kit);
         if (kitOn) {
-            const el = Math.max(0.15, e * KIT_OVERVIEW_TILT), frame = kitOverviewFrame(kit!.shell, 1.6, { azimuth: a, elevation: el, aspect: this.camera.aspect, fov: this.camera.fov });
-            const k = frame.distance * d / 24, t = frame.target;
+            const on = this.world && this.walker ? floorAt(this.world, this.walker.pose) : undefined, plate = on ? { width: on.width, depth: on.depth } : kit!.shell, ox = on?.transform.x ?? 0, oz = on?.transform.z ?? 0; // look7 K123: it always framed HQ
+            const el = Math.max(0.15, e * KIT_OVERVIEW_TILT), frame = kitOverviewFrame(plate, 1.6, { azimuth: a, elevation: el, aspect: this.camera.aspect, fov: this.camera.fov });
+            const k = frame.distance * d / 24, t = { x: frame.target.x + ox, y: frame.target.y, z: frame.target.z + oz };
             this.camera.position.set(t.x+Math.sin(a)*Math.cos(el)*k,t.y+Math.sin(el)*k,t.z+Math.cos(a)*Math.cos(el)*k);
             this.camera.lookAt(t.x,t.y,t.z); this.applyFocus(t);
             // The city backdrop fades above the floor plate: the highest view ray to a floor corner is its horizon.
-            const c = this.camera.position, hw = kit!.shell.width/2, hd = kit!.shell.depth/2; let horizon = -1;
-            for (const x of [-hw, hw]) for (const z of [-hd, hd]) { const dx = x-c.x, dy = -c.y, dz = z-c.z; horizon = Math.max(horizon, dy/Math.hypot(dx,dy,dz)); }
+            const c = this.camera.position, hw = plate.width/2, hd = plate.depth/2; let horizon = -1;
+            for (const x of [-hw, hw]) for (const z of [-hd, hd]) { const dx = x+ox-c.x, dy = -c.y, dz = z+oz-c.z; horizon = Math.max(horizon, dy/Math.hypot(dx,dy,dz)); }
             this.loadedShell(kit!)?.root.userData.setHorizon?.(horizon);
             return;
         }

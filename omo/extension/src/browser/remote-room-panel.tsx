@@ -43,12 +43,12 @@ export function RemoteRoomChip(props: { view: RemoteRoomView; open: boolean; onT
 export function RemoteRoomPopover(props: { anchor: HTMLElement | null; children: React.ReactNode }): React.ReactElement | null {
     const [pos, setPos] = React.useState<{ top: number; left: number }>();
     React.useLayoutEffect(() => {
-        const place = (): void => { const r = props.anchor?.getBoundingClientRect(); if (r) setPos({ top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - 436)) }); };
+        const place = (): void => { const r = props.anchor?.getBoundingClientRect(); if (r) setPos({ top: Math.max(8, Math.min(r.bottom + 6, window.innerHeight - 540)) /* look7: its lower half was below the window */, left: Math.max(8, Math.min(r.left, window.innerWidth - 436)) }); };
         place(); window.addEventListener('resize', place); const t = window.setInterval(place, 500);
         return () => { window.removeEventListener('resize', place); window.clearInterval(t); };
     }, [props.anchor]);
     if (!pos || typeof document === 'undefined') return null;
-    return createPortal(<div className="omo-world-widget omo-remote-layer" style={{ top: pos.top, left: pos.left }}>{props.children}</div>, document.body);
+    return createPortal(<div className="omo-remote-layer" style={{ top: pos.top, left: pos.left, ['--omo-remote-max' as string]: `calc(100vh - ${Math.round(pos.top) + 12}px)` }}>{props.children}</div>, document.body);
 }
 
 export function RemoteRoomPanel(props: { controller: RemoteRoomController; view: RemoteRoomView; onClose(): void; world?: WorldShareActions; /** presence v1 */ desks?: React.ReactNode }): React.ReactElement {
@@ -67,9 +67,12 @@ export function RemoteRoomPanel(props: { controller: RemoteRoomController; view:
     const live = s.phase === 'joined' || s.phase === 'reconnecting' || s.phase === 'connecting';
     const ROLE_TEXT: Record<string, string> = { viewer: 'viewer · looks only', member: 'member · chat, voice, agent status', builder: 'builder · also edits the room', owner: 'owner' };
     const busy = view.busy || s.phase === 'connecting';
+    const problem = view.error || (s.phase === 'failed' ? s.error : undefined), problemRef = React.useRef<HTMLParagraphElement>(null);
+    React.useEffect(() => { if (problem) problemRef.current?.scrollIntoView({ block: 'nearest' }); }, [problem, busy]);
 
     return <section className="omo-remote-panel" data-testid="remote-room-panel" aria-label="Remote room">
         <header><strong>Remote room</strong><button type="button" aria-label="Close" onClick={props.onClose}>×</button></header>
+        {problem && <p ref={problemRef} role="alert" className="omo-error" data-testid="remote-room-error">{problem}</p>}{/* look7 K130: it lay on top of the saved rooms */}
         {live ? <div className="omo-remote-live">
             <p data-testid="remote-room-status" role="status">
                 {s.phase === 'joined' ? <>Connected to <b>{s.roomName ?? s.roomId}</b> on {s.server}{s.role === 'owner' ? ' · you host this room' : <> · your role: <b data-testid="remote-room-role">{s.role}</b></>}.</>
@@ -94,7 +97,7 @@ export function RemoteRoomPanel(props: { controller: RemoteRoomController; view:
             {view.invite?.code && <p className="omo-room-code" data-testid="remote-room-code-out">Room code <b data-testid="remote-room-code-value">{view.invite.code}</b> · works once · same expiry as the link. Others type it under “Join with a code” with this server: <code>{s.server}</code></p>}
             {view.invite && <label className="omo-field">Invite link{view.invite.role ? ` for a ${view.invite.role}` : ''} · works once · valid until {new Date(view.invite.expiresAt).toLocaleString()}
                 <input readOnly data-testid="remote-room-invite-link" value={view.invite.link} onFocus={e => e.currentTarget.select()} /></label>}
-            {s.phase === 'joined' && props.desks}{/* presence v1: read-only desk watching */}
+            {(s.phase === 'joined' || s.phase === 'reconnecting') && props.desks}{/* presence v1: read-only desk watching */}
             <small>Shared: the room, avatars, chat, voice and the world layout. Your terminals and agents stay on this computer; a desk is shown to others only while you share it read-only.</small>
         </div> : <>
             <nav className="omo-remote-tabs" role="tablist">
@@ -129,6 +132,5 @@ export function RemoteRoomPanel(props: { controller: RemoteRoomController; view:
             </div>}
         </>}
         <WorldShareRow actions={props.world} />{/* promise:share */}
-        {(view.error || (s.phase === 'failed' && s.error)) && <p role="alert" className="omo-error" data-testid="remote-room-error">{view.error || s.error}</p>}
     </section>;
 }

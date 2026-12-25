@@ -67,6 +67,9 @@ class Procs:
     def parent(self, pid):
         return self.ident.parent_pid(pid)
 
+    def children(self, pid):
+        return _identity().children(pid)
+
     def token(self, pid):
         return self.ident.start_time(pid)
 
@@ -270,7 +273,106 @@ def reap(pid, token, procs=None, grace=REAP_GRACE):
     return "killed" if procs.kill(pid, token) else "left"
 
 
+def port_owner(port):
+    """The one pid of this user listening on 127.0.0.1:port, or None (nobody, several, or unknown)."""
+    lsof = shutil.which("lsof", path="/usr/sbin:/usr/bin:/sbin:/bin")
+    if not lsof:
+        return None
+    try:
+        r = subprocess.run([lsof, "-nP", "-a", "-u", str(os.getuid()), "-iTCP:%d" % int(port), "-sTCP:LISTEN", "-Fp"],
+                           capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL,
+                           env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    pids = {line[1:] for line in r.stdout.splitlines() if line.startswith("p") and line[1:].isdigit()}
+    return pids.pop() if len(pids) == 1 else None
+
+
+def age_seconds(pid):
+    """Seconds since pid started, or None when unknown."""
+    try:
+        r = subprocess.run(["/bin/ps", "-o", "etime=", "-p", str(int(pid))], capture_output=True, text=True, timeout=5,
+                           stdin=subprocess.DEVNULL, env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"})
+        days, _, clock = r.stdout.strip().rpartition("-")
+        total = 0
+        for part in clock.split(":"):
+            total = total * 60 + int(part)
+        return total + int(days or 0) * 86400
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def recorded_server(data, pid, port, age):
+    """True only when the app window's own server on this data folder wrote this pid, port and start time (scripts/start.cjs)."""
+    try:
+        with open(os.path.join(data, "app-server-%d.json" % port), "r", encoding="utf-8") as stream:
+            rec = json.loads(stream.read(4096))
+        return str(rec["pid"]) == str(pid) and rec["port"] == port and abs(time.time() - age - rec["started"] / 1000) <= 5
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def runs_no_host(procs, pid):
+    """True only when every child of the server is provably its own helper, a desk viewer (tmux keeps the desk) or an
+    idle terminal. A desk host, a terminal with a running job, or anything unknown means: leave this server alone."""
+    kids = procs.children(pid)
+    if kids is None:
+        return False
+    for kid in kids:
+        argv = procs.argv(kid)
+        if not argv:
+            return False
+        line, name = " ".join(argv), os.path.basename(argv[0]).lstrip("-")
+        if "/lib/backend/ipc-bootstrap" in line or "/lib/backend/plugin-host" in line or name == "tmux" or "/vendor/tmux/tmux " in line:
+            continue
+        shell = name in ("sh", "bash", "zsh", "fish", "dash") and all(a in ("-l", "-i", "-il", "-li", "--login") for a in argv[1:])
+        if not shell or procs.children(kid) != []:
+            return False
+    return True
+
+
+def free_port(data, port, backend, procs=None, owner=port_owner, age=age_seconds, settle=1.5, grace=REAP_GRACE, min_age=20):
+    """look7: after a hard kill of the app window the old server can release the desks and still hold the usual port, so
+    Omo moved to another port and the window's saved choices looked reset. Stop that server only when ALL are proven:
+    nobody holds the desk lock, the listener is the server an app window started on THIS data folder, it runs no desk
+    host, it runs THIS app's backend file, its launcher chain is orphaned, it has no
+    window (checked twice) and it is not just starting. SIGTERM first; SIGKILL only after the same checks again."""
+    procs = procs or Procs()
+    if lock_state(data)[0] != "free":
+        return {"result": "busy", "why": "the desks are in use"}
+    pid = owner(port)
+    token = procs.token(pid) if pid else ""
+    if not token:
+        return {"result": "unknown", "why": "port owner not provable"}
+
+    def unused():
+        argv = procs.argv(pid)
+        if not argv or backend not in " ".join(argv) or not runs_no_host(procs, pid) or not procs.alive(pid, token):  # joined: macOS splits a path with spaces
+            return False
+        orphan = _reparented(procs, pid)
+        if orphan is False:
+            parent = procs.parent(pid)
+            orphan = _has(procs.argv(parent), "scripts/start.cjs") and _reparented(procs, parent)
+        return orphan is True and procs.connections(pid) == 0
+
+    old = age(pid)
+    if old is None or old < min_age or not recorded_server(data, pid, port, old) or not unused():
+        return {"result": "busy", "why": "the port is used by something that is not a leftover"}
+    time.sleep(settle)
+    if not unused() or lock_state(data)[0] != "free" or not procs.signal(pid, token):
+        return {"result": "busy", "why": "the port owner is in use"}
+    end = time.time() + grace
+    while time.time() < end and procs.alive(pid, token):
+        time.sleep(0.1)
+    if procs.alive(pid, token) and not (unused() and procs.kill(pid, token)):
+        return {"result": "unknown", "why": "the leftover did not stop"}
+    return {"result": "stopped", "what": "port"}
+
+
 def main(argv):
+    if len(argv) == 5 and argv[2] == "port" and argv[3].isdigit() and os.path.isabs(argv[1]) and os.path.isabs(argv[4]):
+        print(json.dumps(free_port(argv[1], int(argv[3]), argv[4])))
+        return 0
     if len(argv) == 5 and argv[2] == "reap" and argv[3].isdigit():
         print(json.dumps({"reap": reap(argv[3], argv[4])}))
         return 0

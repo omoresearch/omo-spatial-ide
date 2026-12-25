@@ -98,3 +98,6 @@
 .omo-arrange-reasons ul { margin: 2px 0 0; padding-left: 16px; display: flex; flex-direction: column; gap: 2px; }
 .omo-arrange-reasons b { color: var(--omo-text); font-weight: 600; }
 .omo-arrange-by { color: var(--omo-text-3); font-size: var(--omo-fs-2xs); text-transform: uppercase; letter-spacing: .04em; }
+
+/* look7: immersive, the top bar lies over the stage; the panel header (title, Clear, close) was under it. */
+.omo-root[data-immersive="true"] .omo-admin-panel { top: calc(var(--omo-w-bar-h, 44px) + 2 * var(--omo-w-gap, 8px) + 8px); }

@@ -12,6 +12,7 @@
  * - Emits a change event for every state change. It never starts an agent and never stores
  *   secrets: WorldSpec validation is the shared contract's.
  */
+import { plainError } from '../common/plain-error'; // look7
 import {
     WorldSpec, WorldOp, WorldProposal, WorldResult, WorldEntity, StationConfig, WorldShell,
     applyWorldOps, readWorld, validateWorld, worldFromRoomV1, worldStorageKey
@@ -165,10 +166,12 @@ export class WorldStore {
                 } else { this.undoStack = []; this.redoStack = []; this.fail('Someone changed the room first, so undo history was cleared. You see the latest room.'); }
             } else this.fail(outcome.error);
             this.remoteChanged(); // catch up with pushes that arrived while sending
-        }, error => { this.remoteBusy = false; this.fail(`The room server did not take the change: ${error instanceof Error ? error.message : String(error)}`); });
+        }, error => { this.remoteBusy = false; this.fail(`The room server did not take the change: ${plainError(error)}`); });
         return local;
     }
     get undoLabel(): string | undefined { return this.undoStack[this.undoStack.length - 1]?.label; }
+    /** look7: the undone change takes something away, or swaps the whole world. */
+    get redoRemoves(): boolean { const e = this.redoStack[this.redoStack.length - 1]; if (!e) return false; const after = new Set(e.after.entities.map(x => x.id)); return e.before.entities.some(x => !after.has(x.id)); }
     get redoLabel(): string | undefined { return this.redoStack[this.redoStack.length - 1]?.label; }
 
     onChange(listener: (change: WorldStoreChange) => void): () => void { this.listeners.add(listener); return () => this.listeners.delete(listener); }
@@ -181,7 +184,7 @@ export class WorldStore {
         const raw = this.read(this.key);
         if (raw) {
             const parsed = parseWorld(raw);
-            if (parsed.ok) { this.current = parsed.world; this.rebase(); this.emit('load'); return parsed.world; }
+            if (parsed.ok) { this.current = parsed.world; this.restoreUndo(); this.rebase(); this.emit('load'); return parsed.world; }
             // Keep the unreadable copy; never silently overwrite the user's data.
             this.write(`${this.key}:unreadable`, raw);
             this.loadError = `The saved world could not be read (${parsed.error}) A copy was kept; the room was rebuilt from its v1 settings.`;
@@ -245,10 +248,10 @@ export class WorldStore {
         const before = this.world;
         const result = applyWorldOps(before, pending.ops);
         if (!result.ok) { this.fail(result.error); return result; }
-        if (!this.write(this.key, JSON.stringify(result.world))) { const error = 'The world could not be saved. Check browser storage.'; this.fail(error); return { ok: false, error }; }
+        if (!this.writeWorld(JSON.stringify(result.world))) { const error = 'The world could not be saved. Check browser storage.'; this.fail(error); return { ok: false, error }; }
         this.current = result.world; this.pending = undefined; this.previewWorld = undefined;
         this.push(this.undoStack, { label: pending.summary, before, after: result.world, ops: pending.ops });
-        this.redoStack = [];
+        this.redoStack = []; this.saveUndo();
         this.lastError = '';
         this.emit('apply');
         return result;
@@ -269,8 +272,8 @@ export class WorldStore {
         if (this.remoteOn) return this.applyRemote(inverse, `Undo ${entry.label}`, 'undo', entry); // t3:mp2
         const result = applyWorldOps(this.world, inverse);
         if (!result.ok) return this.fail(`Could not undo “${entry.label}”: ${result.error}`);
-        if (!this.write(this.key, JSON.stringify(result.world))) return this.fail('The world could not be saved. Check browser storage.');
-        this.undoStack.pop(); this.redoStack.push(entry);
+        if (!this.writeWorld(JSON.stringify(result.world))) return this.fail('The world could not be saved. Check browser storage.');
+        this.undoStack.pop(); this.redoStack.push(entry); this.saveUndo();
         this.current = result.world; this.lastError = '';
         this.emit('undo');
         return result;
@@ -283,8 +286,8 @@ export class WorldStore {
         if (this.remoteOn) return this.applyRemote(entry.ops, entry.label, 'redo', entry); // t3:mp2
         const result = applyWorldOps(this.world, entry.ops);
         if (!result.ok) return this.fail(`Could not redo “${entry.label}”: ${result.error}`);
-        if (!this.write(this.key, JSON.stringify(result.world))) return this.fail('The world could not be saved. Check browser storage.');
-        this.redoStack.pop(); this.push(this.undoStack, { ...entry, before: this.world, after: result.world });
+        if (!this.writeWorld(JSON.stringify(result.world))) return this.fail('The world could not be saved. Check browser storage.');
+        this.redoStack.pop(); this.push(this.undoStack, { ...entry, before: this.world, after: result.world }); this.saveUndo();
         this.current = result.world; this.lastError = '';
         this.emit('redo');
         return result;
@@ -316,6 +319,41 @@ export class WorldStore {
         if (!this.current) return;
         const change: WorldStoreChange = { reason, world: this.current, preview: this.preview, proposal: this.pending, error };
         for (const listener of [...this.listeners]) { try { listener(change); } catch { /* a listener never breaks the store */ } }
+    }
+    /**
+     * look7: going to another room reloads the page, so the undo history was gone when you came back, while every plan
+     * promised "one Undo puts it all back". The newest steps are kept beside the world (window storage, not the rooms
+     * file) and used only when the saved world is still exactly the one the last step made.
+     */
+    private get undoKey(): string { return `omo.undo.v1:${this.options.projectUri}`; }
+    private saveUndo(): void {
+        if (this.remoteOn) return;
+        // review S1: small, and for the last three projects only, so undo never fills the storage the worlds need
+        const keys = [this.undoKey, ...this.undoKeys().filter(k => k !== this.undoKey)];
+        for (const old of keys.slice(3)) this.drop(old);
+        this.write(UNDO_INDEX, JSON.stringify(keys.slice(0, 3)));
+        for (let keep = 4; keep >= 1; keep--) {
+            const text = JSON.stringify(this.undoStack.slice(-keep).map(({ ops: _ops, ...rest }) => rest));
+            if (text.length < 150_000 && this.write(this.undoKey, text)) return;
+        }
+        this.drop(this.undoKey);
+    }
+    private undoKeys(): string[] { try { const v = JSON.parse(this.read(UNDO_INDEX) ?? '[]'); return Array.isArray(v) ? v.filter(k => typeof k === 'string' && k.startsWith('omo.undo.v1:')) : []; } catch { return []; } }
+    private drop(key: string): void { try { this.options.storage?.setItem(key, '[]'); } catch { /* full: nothing to free */ } }
+    /** The world matters more than its history: when storage is full, the history goes first. */
+    private writeWorld(text: string): boolean {
+        if (this.write(this.key, text)) return true;
+        for (const k of new Set([this.undoKey, ...this.undoKeys()])) this.drop(k);
+        return this.write(this.key, text);
+    }
+    private restoreUndo(): void {
+        if (this.remoteOn || this.undoStack.length || !this.current) return;
+        try {
+            const list = JSON.parse(this.read(this.undoKey) ?? '[]') as HistoryEntry[];
+            const last = Array.isArray(list) ? list[list.length - 1] : undefined;
+            if (!last || !list.every(e => typeof e?.label === 'string' && !!e.before?.entities && !!e.after?.entities) || !sameWorld(last.after, this.current)) return;
+            this.undoStack = list.map(e => ({ ...e, ops: diffWorlds(e.before, e.after) })); // review N2: JSON drops "cleared" values, so the steps are worked out again
+        } catch { /* no history */ }
     }
     private read(key: string): string | null { try { return this.options.storage?.getItem(key) ?? null; } catch { return null; } }
     private write(key: string, value: string): boolean { try { if (!this.options.storage) return false; this.options.storage.setItem(key, value); return true; } catch { return false; } }
@@ -364,6 +402,7 @@ function deepEqual(a: unknown, b: unknown): boolean {
     return ka.length === kb.length && ka.every(k => deepEqual((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
 }
 /** Same content (entity order and revision ignored). */
+const UNDO_INDEX = 'omo.undo.index';
 export function sameWorld(a: WorldSpec, b: WorldSpec): boolean {
     if (a.name !== b.name || !deepEqual(a.shell, b.shell) || !deepEqual(a.site, b.site) || a.entities.length !== b.entities.length) return false; // r4: + site
     const map = new Map(b.entities.map(e => [e.id, e]));
@@ -389,6 +428,12 @@ export function diffWorlds(a: WorldSpec, b: WorldSpec): WorldOp[] {
     if (!deepEqual(a.site, b.site)) { edits.push({ op: 'site', site: null }); if (b.site) edits.push({ op: 'site', site: clone(b.site) }); }
     const inB = new Map(b.entities.map(e => [e.id, e]));
     const inA = new Map(a.entities.map(e => [e.id, e]));
+    // look7 K111: the next entity in `b` that stays in place while the ops run; none = the end of the list
+    const addTo = (list: WorldOp[], eb: WorldEntity, stays: (e: WorldEntity) => boolean): void => {
+        const next = b.entities.slice(b.entities.indexOf(eb) + 1).find(stays);
+        list.push({ op: 'add', entity: clone(eb), ...(next ? { before: next.id } : {}) });
+    };
+    const kept = (e: WorldEntity): boolean => { const ea = inA.get(e.id); return !!ea && (deepEqual(ea, e) || editable(ea, e)); };
     for (const ea of a.entities) {
         const eb = inB.get(ea.id);
         if (!eb) {
@@ -398,7 +443,7 @@ export function diffWorlds(a: WorldSpec, b: WorldSpec): WorldOp[] {
         if (deepEqual(ea, eb)) continue;
         if (!editable(ea, eb)) {
             if (ea.kind === 'station' && ea.station.locked) unlocks.push({ op: 'update-station', id: ea.id, station: { locked: false } });
-            replaceRemoves.push({ op: 'remove', id: ea.id }); adds.push({ op: 'add', entity: clone(eb) }); continue;
+            replaceRemoves.push({ op: 'remove', id: ea.id }); continue;
         }
         if (ea.kind === 'station' && eb.kind === 'station') {
             if (ea.station.locked && !eb.station.locked) unlocks.push({ op: 'update-station', id: ea.id, station: { locked: false } });
@@ -421,7 +466,7 @@ export function diffWorlds(a: WorldSpec, b: WorldSpec): WorldOp[] {
             edits.push(reshape);
         }
     }
-    for (const eb of b.entities) if (!inA.has(eb.id)) adds.push({ op: 'add', entity: clone(eb) });
+    for (const eb of b.entities) if (!kept(eb)) addTo(adds, eb, kept);
     // Edits on a station that is locked in both worlds are refused by applyWorldOps — that is the lock working.
     const ops = [...unlocks, ...replaceRemoves, ...adds, ...edits, ...removes, ...stationRemoves, ...locks];
     const check = applyWorldOps(a, ops);
@@ -432,7 +477,7 @@ export function diffWorlds(a: WorldSpec, b: WorldSpec): WorldOp[] {
     if (!deepEqual(a.shell, b.shell)) rebuild.push({ op: 'shell', shell: { ...clone(b.shell), open: !!b.shell.open } }); // w3:build
     if (!deepEqual(a.site, b.site)) { rebuild.push({ op: 'site', site: null }); if (b.site) rebuild.push({ op: 'site', site: clone(b.site) }); } // r4
     for (const ea of a.entities) if (!deepEqual(ea, inB.get(ea.id)) && !(ea.kind === 'mirror' && inB.get(ea.id) === undefined && removedWithStation(ea, b))) rebuild.push({ op: 'remove', id: ea.id });
-    for (const eb of b.entities) if (!deepEqual(eb, inA.get(eb.id))) rebuild.push({ op: 'add', entity: clone(eb) });
+    for (const eb of b.entities) if (!deepEqual(eb, inA.get(eb.id))) addTo(rebuild, eb, e => deepEqual(e, inA.get(e.id)));
     return rebuild;
 }
 function removedWithStation(mirror: WorldEntity, b: WorldSpec): boolean { return mirror.kind === 'mirror' && !b.entities.some(e => e.id === mirror.link); }
