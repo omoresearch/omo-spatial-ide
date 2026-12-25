@@ -12,7 +12,11 @@ export function textMark(text: string): string {
 export function parseDraft(raw: string | null, now: number): Draft | undefined {
     try {
         const d = JSON.parse(raw ?? '') as Draft;
-        if (typeof d.root !== 'string' || typeof d.uri !== 'string' || !d.uri.startsWith('file:') || typeof d.text !== 'string' || typeof d.at !== 'number') return undefined;
+        if (typeof d.root !== 'string' || typeof d.uri !== 'string' || !/^(?:file|untitled):/.test(d.uri) || typeof d.text !== 'string' || typeof d.at !== 'number') return undefined;
         return now - d.at > DRAFT_KEEP_MS ? undefined : { ...d, base: typeof d.base === 'string' ? d.base : '' };
     } catch { return undefined; }
 }
+/** The file still holds the text the edit began with. */
+export const sameBase = (draft: Draft, disk: string | undefined): boolean => disk !== undefined && !!draft.base && textMark(disk) === draft.base;
+/** Files that hold keys: no plain-text copy of them is kept. */
+export const isSecretFile = (uri: string): boolean => /(?:^|\/)(?:\.env[^/]*|[^/]*\.(?:pem|key|p12|pfx)|id_(?:rsa|dsa|ecdsa|ed25519)|\.npmrc|\.netrc|\.pgpass|credentials)$/i.test(uri);

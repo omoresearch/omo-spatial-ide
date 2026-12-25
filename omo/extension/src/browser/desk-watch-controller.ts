@@ -62,11 +62,12 @@ export class DeskWatchController {
         else { this.running = false; this.stopPump(); if (this.view !== EMPTY) { this.view = EMPTY; this.open = undefined; this.sentSeq.clear(); this.sentWord.clear(); this.host.onChange(); } }
     }
 
-    private readonly told = new Set<string>();
+    /** Shares already announced: 0 while shared, else when it went away (a short drop is not a new share). */
+    private readonly told = new Map<string, number>();
     private tellNewShares(): void {
         const now = new Set(this.view.shares.map(s => `${s.member}:${s.desk}`));
-        for (const key of [...this.told]) if (!now.has(key)) this.told.delete(key);
-        for (const s of this.view.shares) { const key = `${s.member}:${s.desk}`; if (!this.told.has(key)) { this.told.add(key); this.host.onShared?.(s.memberName, s.desk); } }
+        for (const [key, gone] of this.told) if (!now.has(key) && !gone) this.told.set(key, Date.now());
+        for (const s of this.view.shares) { const key = `${s.member}:${s.desk}`; const gone = this.told.get(key); this.told.set(key, 0); if (gone === undefined || gone && Date.now() - gone > 60_000) this.host.onShared?.(s.memberName, s.desk); }
     }
     private async loop(): Promise<void> {
         let seq = this.view.seq;

@@ -577,3 +577,20 @@ test('K132: the notice about a shared desk names the command that exists inside 
     const src = fs.readFileSync(path.join(__dirname, '../src/browser/omo-world-widget.tsx'), 'utf8'), label = /label: joined \? '([^']+)' : 'Share or join a room'/.exec(src)[1];
     assert.ok(src.includes(`shares a desk. To watch it, press Ctrl+K and choose “${label}”.`));
 });
+test('review 19: near, HQ and “pls” in a room pick the right thing', () => {
+    const plan = (w, q, o) => lib('common/casual-admin.js').planRequest(w, q, o), grow = (w, q, o) => { const n = applyWorldOps(w, plan(w, q, o).ops); assert.ok(n.ok, q); return n.world; };
+    let w = grow(grow(grow(kitWorld(), 'add a sofa'), 'add a lamp'), 'make a meeting room'); const room = w.entities.find(e => e.kind === 'room'), at = { x: room.transform.x, z: room.transform.z }, inRoom = x => Math.abs(x - at.x) <= room.width / 2;
+    w = grow(grow(w, 'add a sofa', { at }), 'add a lamp', { at }); const pick = (k, here) => w.entities.find(e => e.kind === 'decor' && new RegExp(k).test(e.decor) && inRoom(e.transform.x) === here).id, ids = q => plan(w, q, { at }).ops.map(o => o.id);
+    for (const q of ['remove the sofa near desk 1', 'remove the sofa next to desk 1', 'rename the sofa near desk 1 to Bed']) assert.deepEqual(ids(q), [pick('sofa', true)], q);
+    assert.deepEqual(ids('remove the hq sofa'), [pick('sofa', false)]);
+    for (const q of ['remove the lamp pls', 'remove the lamp please', 'delete the lamp here pls', 'delete the lamp here now', 'remove the first lamp']) assert.deepEqual(ids(q), [pick('lamp', true)], q);
+    for (const q of ['put desk 2 near the window in this room', 'put desk 2 near the door in this room', 'bring the plan desk here by the window', 'bring the plan desk right here']) assert.ok(plan(w, q, { at }).ops.every(o => inRoom(o.transform.x)), q);
+    assert.deepEqual(ids('bring the plan desk right here'), ['terminal']);
+    for (const q of ['i want to clear the meeting room', 'i want to take out desk 1', 'i want to remove a desk']) assert.ok(!plan(w, q).ops.some(o => o.op === 'add'), q);
+});
+test('review 19 MF1: a kept copy goes into the file only when the file did not change', () => {
+    const { sameBase, textMark, isSecretFile, parseDraft } = lib('common/draft-recovery.js'), d = { root: '', uri: 'file:///p/a.js', text: 'new', base: textMark('old'), at: 1 };
+    assert.equal(sameBase(d, 'old'), true); assert.equal(sameBase(d, 'newer saved work'), false); assert.equal(sameBase(d, undefined), false); assert.equal(sameBase({ ...d, base: '' }, 'old'), false);
+    for (const f of ['file:///p/.env', 'file:///p/.env.local', 'file:///p/x.pem']) assert.equal(isSecretFile(f), true, f); assert.equal(isSecretFile('file:///p/environment.ts'), false);
+    assert.ok(parseDraft(JSON.stringify({ ...d, uri: 'untitled:/Untitled-1.js' }), 2));
+});

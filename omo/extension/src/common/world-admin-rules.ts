@@ -355,6 +355,7 @@ function candidates(world: WorldSpec, cand: WorldEntity, mode: Placement, near?:
 
 type Intent = 'add' | 'remove' | 'move' | 'rename' | 'name' | 'lock' | 'unlock' | 'arrange' | 'link' | 'unlink' | 'resize' | 'rotate' | 'theme' | 'room-size' | 'open' | 'door';
 
+const HQ_WORD = /\b(?:hq|headquarters|main (?:room|place|floor|office))\b/;
 const MAIN_PLACE = /\b(?:in|inside|into|to|at|of|from)\s+(?:the\s+|my\s+)?(?:hq|headquarters|penthouse|main (?:room|place|floor|office))\b/;
 class Planner {
     readonly ops: WorldOp[] = [];
@@ -482,6 +483,10 @@ class Planner {
     /** look7 K135: standing in a room with a lamp, “the lamp” is never one on another floor (unless a place or its own name was said). */
     private awayDecor(text: string): Set<string> {
         const out = new Set<string>(), here = this.hereFloor;
+        if (HQ_WORD.test(text)) { // “the HQ sofa”
+            for (const [kind, re] of DECOR_WORDS) if (re.test(text)) { const list = this.draft.entities.filter(e => isDecorKind(e, kind)), away = list.filter(e => floorAt(this.draft, e.transform)); if (away.length < list.length) away.forEach(e => out.add(e.id)); }
+            return out;
+        }
         if (!here || this.mainSaid || rooms(this.draft).some(r => r.id !== here && ` ${plainWords(text)} `.includes(` ${plainWords(entityName(r))} `))) return out;
         for (const [kind, re] of DECOR_WORDS) {
             if (!re.test(text)) continue;
@@ -521,6 +526,7 @@ class Planner {
     private sameNamed(refText: string, filter?: (e: WorldEntity) => boolean): WorldEntity | undefined {
         const text = ` ${plainWords(this.restore(refText))} `, near = /^(.*?) (?:near|by|beside|next to|closest to) (.+)$/.exec(text.trim());
         const list = this.lookup(near ? near[1] : refText, filter);
+        if (list.length === 1 && list[0].kind === 'decor' && (near || / (?:first|last|only) /.test(text) || HQ_WORD.test(text))) return list[0]; // “the sofa near desk 1” is the sofa, never the desk
         if (list.length < 2 || !list.every(e => e.kind === 'decor' && entityName(e) === entityName(list[0]))) return undefined;
         if (near) {
             const to = this.nearRef(` near ${near[2]} `); if (!to) return undefined;
@@ -717,9 +723,10 @@ class Planner {
     run(prompt: string): void {
         let inherited: Intent | undefined, clearing = false, keeping = false;
         for (const raw of this.clauses(prompt)) {
-            const spoken = raw.replace(/^(?:please|pls|can you|could you|would you|will you|let'?s|ok(?:ay)?|now|and|also|then|hermes,?|admin,?)\s+/i, '').replace(/^(?:please)\s+/i, ''), verbFirst = spoken.replace(/^(?:(?:i|we) (?:want|need)|(?:i|we)(?:'|’)?d like)\s+(?:(?:you|u)\s+)?(?:also\s+)?to\s+(?:also\s+)?/i, '');
+            const spoken = raw.replace(/(?<!\b(?:to|called|named|as))[\s,]+(?:please|pls|plz|thanks|thank you)[\s.!]*$/i, '').replace(/(\shere)\s+(?:right )?now[\s.!]*$/i, '$1').replace(/^(?:please|pls|can you|could you|would you|will you|let'?s|ok(?:ay)?|now|and|also|then|hermes,?|admin,?)\s+/i, '').replace(/^(?:please)\s+/i, ''), verbFirst = spoken.replace(/^(?:(?:i|we) (?:want|need)|(?:i|we)(?:'|’)?d like)\s+(?:(?:you|u)\s+)?(?:also\s+)?to\s+(?:also\s+)?/i, '');
             const changes = /^(?:remove|delete|get rid of|move|rename|lock|unlock|turn|rotate|swap)\s+(?!(?:a|an|another|some|more|\d+|two|three|four|five|six|seven|eight|nine|ten)\b)/i;
-            const clause = verbFirst !== spoken && changes.test(verbFirst) ? verbFirst : spoken; // “I want you to remove desk 1” added a desk
+            const takesAway = /^(?:(?:remove|delete|get rid of|take out|throw (?:away|out))\s|clear\s+(?!(?:a|an|some|more|space|room for)\b)|drop\s+(?:the\s+)?(?:desk|station)\s+(?:\d+|[a-z]+)\s*$)/i;
+            const clause = verbFirst !== spoken && (changes.test(verbFirst) || takesAway.test(verbFirst)) ? verbFirst : spoken; // “I want you to remove desk 1” added a desk
             let lower = ` ${clause.toLowerCase()} `;
             const call = /^\s*make\s+((?:the|my)\s+.+?)\s+(?:be\s+)?(?:called|named)\s+(.+?)\s*$/.exec(lower), callee = call ? this.lookup(call[1]) : []; // look7 K106: “make the first desk called Captain” added a desk
             if (call && callee.length === 1 && this.lastScore >= 200 && !/\b(?:in|inside|on|from|with|have|has|include|and)\b/.test(call[1]) && (callee[0].kind !== 'room' || this.exactRoom(call[1]) === callee[0])) { inherited = undefined; clearing = false;
@@ -1351,7 +1358,7 @@ class Planner {
 
     move(lower: string): void {
         // Split target from destination at the first destination keyword.
-        lower = lower.replace(/\sfrom here(?=\s+(?:to|into)\s)/, ' ');
+        lower = lower.replace(/\sfrom here(?=\s+(?:to|into)\s)/, ' ').replace(/\sright here\b/, ' here');
         const m = /^(.*?)\s(over here|here|to|towards|toward|into|in|next to|beside|near|closer to|by|left|right|forward|forwards|back|backwards|backward|up|down|\d+(?:\.\d+)?\s*(?:m|metres?|meters?))\b(.*)$/.exec(stripVerb(lower).trim() + ' ');
         const far = m && /\s(?:all the way|fully|completely)\s*$/.test(m[1]); // “all the way to the left” is the wall
         const refText = m ? m[1].replace(/\s(?:all the way|fully|completely)\s*$/, '') : stripVerb(lower);
@@ -1365,7 +1372,7 @@ class Planner {
         // w4:big — "move desk one to the lounge": a free spot inside that room
         for (const e of targets) {
             if (this.locked(e)) continue;
-            if (intoRoom && !inHere && e.kind !== 'room') {
+            if (intoRoom && !(inHere && floorAt(this.draft, e.transform)?.id === here) && e.kind !== 'room') {
                 if (this.roomAt(e.transform)?.id === intoRoom.id) { this.notes.push(`“${entityName(e)}” is already in “${entityName(intoRoom)}”.`); continue; }
                 const before = this.ops.length;
                 const spot = this.place(e, isWallThing(e) ? 'wall' : 'floor', undefined, intoRoom.id);
@@ -1390,7 +1397,12 @@ class Planner {
         const d = dist ? Number(dist[1]) : 1;
         const near = /\b(?:next to|beside|near|closer to|by)\s+(.+)$/.exec(dest);
         if (near) {
-            const found = this.lookup(near[1], x => x.id !== e.id);
+            const what = near[1].replace(/\s(?:in|of|inside)\s+(?:this|the|my|our)\s+(?:room|place|floor|office)\s*$/, '').replace(/\shere\s*$/, '');
+            if (floor && /^(?:the |a )?(?:windows?|glass|view)\s*$/.test(what)) { // the glass side of the room it stands in
+                for (const c of candidates(this.draft, e, isWallThing(e) ? 'wall' : 'floor', { x: cx, z: cz - D + 1.5 }, roomRegion(floor))) { const at = { ...c, rotation: isWallThing(e) ? c.rotation : e.transform.rotation }; if (fits(this.draft, e, at, new Set([e.id]))) return at; }
+                return undefined;
+            }
+            const found = this.lookup(what, x => x.id !== e.id && x.kind !== 'room');
             if (found.length !== 1) return undefined;
             const by = found[0].kind === 'room' ? undefined : floorAt(this.draft, found[0].transform); // the floor that thing stands on, not HQ
             for (const c of candidates(this.draft, e, isWallThing(e) ? 'wall' : 'floor', { x: found[0].transform.x, z: found[0].transform.z }, by ? roomRegion(by) : worldRegion(this.draft))) {

@@ -278,3 +278,6 @@ body:has(.omo-focus-layer) .theia-notifications-container.theia-notification-toa
     top: 124px; bottom: auto; right: 24px; width: min(420px, calc(100vw - 48px)); z-index: 1150;
     max-height: calc(100vh - 160px); overflow: hidden;
 }
+
+/* look7 K142: the room buttons lay over the first letters of the terminal. */
+body:has(.omo-focus-layer) .omo-floor-rail { visibility: hidden !important; }

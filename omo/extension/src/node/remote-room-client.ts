@@ -344,7 +344,7 @@ export class RemoteRoomClient {
         this.requireJoined('Join a room before watching a desk.');
         const key = `${member}:${desk}`;
         if (!on) {
-            this.watched.delete(key); this.bumpDesks();
+            this.forgetLost(key); this.watched.delete(key); this.bumpDesks();
             await this.request({ t: 'desk-watch', rid: this.rid(), member, desk, on: false }).catch(() => undefined);
             return this.deskView();
         }
@@ -403,17 +403,23 @@ export class RemoteRoomClient {
         // Stops first: a share the server kept through a half-open socket ends now (its watchers are told).
         for (const desk of [...this.pendingStops]) if (!this.mine.has(desk)) void this.request({ t: 'desk-share', rid: this.rid(), desk, on: false }).then(() => this.pendingStops.delete(desk)).catch(() => undefined);
         for (const [desk, m] of this.mine) { m.differ.reset(); m.watchers = []; void this.request({ t: 'desk-share', rid: this.rid(), desk, on: true, state: m.state }).catch(() => { this.mine.delete(desk); this.bumpDesks(); }); }
-        this.lostWatches.clear();
+        for (const key of [...this.lostWatches.keys()]) this.forgetLost(key);
         for (const [key, w] of this.watched) if (!w.ended) this.rewatch(key);
     }
     /** look7 K138: watches the server refused after a reconnect because the sharer is not back yet; asked again when the share returns. */
-    private readonly lostWatches = new Set<string>();
+    private readonly lostWatches = new Map<string, unknown>();
+    private forgetLost(key: string): void { if (this.lostWatches.has(key)) { this.cancel(this.lostWatches.get(key)); this.lostWatches.delete(key); } }
     private rewatch(key: string): void {
+        this.forgetLost(key);
         const w = this.watched.get(key); if (!w) return;
-        void this.request({ t: 'desk-watch', rid: this.rid(), member: w.member, desk: w.desk, on: true }).then(() => { this.lostWatches.delete(key); }).catch(() => {
-            if (this.watched.get(key) !== w || w.ended || this.phase !== 'joined' || this.lostWatches.has(key)) return;
-            this.lostWatches.add(key);
-            this.schedule(() => { if (this.lostWatches.delete(key) && this.watched.get(key) === w && !w.ended) { w.ended = 'unshared'; this.bumpDesks(); } }, 45_000);
+        const end = (why: 'removed' | 'unshared'): void => { if (this.watched.get(key) === w && !w.ended) { w.ended = why; this.bumpDesks(); } };
+        void this.request({ t: 'desk-watch', rid: this.rid(), member: w.member, desk: w.desk, on: true }).catch((error: Error & { code?: string }) => {
+            if (this.watched.get(key) !== w || w.ended || this.phase !== 'joined') return;
+            if (error.code === 'forbidden') { end('removed'); return; } // the sharer took this person off: never again by itself
+            this.forgetLost(key);
+            // Not back yet: wait for them. Back in the room without the share: only a moment, then they really stopped.
+            const wait = this.members.some(m => m.id === w.member) ? 3_000 : 45_000;
+            this.lostWatches.set(key, this.schedule(() => { this.lostWatches.delete(key); end('unshared'); }, wait));
         });
     }
 
@@ -628,7 +634,7 @@ export class RemoteRoomClient {
             case 'chat': if (frame.message.from !== this.selfId) { this.chat.push(frame.message); if (this.chat.length > CHAT_INBOX_MAX) this.chat.splice(0, this.chat.length - CHAT_INBOX_MAX); } break;
             case 'signal': if (this.voice) { if (this.signals.length >= VOICE_INBOX_MAX) this.signals.shift(); this.signals.push(frame.envelope); } break;
             // presence v1 — read-only desk watching
-            case 'desk-shares': this.deskShares = frame.shares; for (const key of [...this.lostWatches]) if (frame.shares.some(x => `${x.member}:${x.desk}` === key)) this.rewatch(key); this.bumpDesks(); break;
+            case 'desk-shares': this.deskShares = frame.shares; for (const key of [...this.lostWatches.keys()]) if (frame.shares.some(x => `${x.member}:${x.desk}` === key)) this.rewatch(key); this.bumpDesks(); break;
             case 'desk-resend': { // the server dropped a frame: resend the last screen in full, at most once a second per desk
                 const m = this.mine.get(frame.desk); if (!m) break;
                 m.differ.reset();

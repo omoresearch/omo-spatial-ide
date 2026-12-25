@@ -670,7 +670,7 @@ export class RoomScene {
             this.walker.eye = kitShell ? kit!.render.eye : undefined; // world-ui r4/2: the kit's eye height
             this.walker.home = kitShell ? kitArrival(kit!) : worldArrival(world.shell, world.entities); /* r3: open worlds arrive in the desk room */ // r2: the kit's arrival (all desks in view, clear floor ahead)
             if (pack) this.walker.home = { x: pack.spawn.x, z: pack.spawn.z, yaw: pack.spawn.yaw, pitch: pack.spawn.pitch }; /* World Director */
-            const firstPack = !!pack && this.homeKey !== `pack:${packId}`; if (firstPack) { this.homeKey = `pack:${packId}`; this.walker.pose = { ...this.walker.home }; this.walker.reset(); } /* World Director: arrive at the pack's entrance once */
+            const firstPack = !!pack && this.homeKey !== `pack:${packId}`; if (firstPack) { this.homeKey = `pack:${packId}`; if (!this.walker.attached) { this.walker.pose = { ...this.walker.home }; this.walker.reset(); } } /* World Director: arrive at the pack's entrance once */
             const firstKit = !!kitShell && this.homeKey !== `kit:${world.name}`; // world-ui (2): a kit world starts at the kit's desk view once
             // r2: a closed world without a kit also starts at ITS spawn once (worldHome + freeSpawn). Before, only open, kit and
             // pack worlds did, so a closed world opened at the v1 spot (0, 4.1): inside the sofa in Research library and Review

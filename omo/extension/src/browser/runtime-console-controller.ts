@@ -387,8 +387,12 @@ export class RuntimeConsoleController {
         if (notify) this.options.onMirrorFrame?.(undefined);
         if (viewId) this.service.detach(viewId).catch(() => undefined);
     }
-    /** Attach a second physical view to this desk's station. It never opens a workspace or tab. */
-    async attachMirror(stationId = this.binding?.stationId, cols = 120, rows = 40): Promise<boolean> {
+    /**
+     * Attach a second physical view to this desk's station. It never opens a workspace or tab.
+     * look7 K141: it takes the desk's own size. tmux gives the window the size of the latest view, so a wider mirror
+     * made every line longer than the monitor, and the right part was cut off after a reload.
+     */
+    async attachMirror(stationId = this.binding?.stationId, cols = this.size.cols, rows = this.size.rows): Promise<boolean> {
         const workspace = this.current.workspace;
         const tab = this.activeTab();
         if (this.disposed || !stationId || !workspace || !tab || !this.viewId || this.current.phase !== 'live') {
