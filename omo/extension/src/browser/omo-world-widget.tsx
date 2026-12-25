@@ -113,6 +113,7 @@ import { OmoSeatService } from './seat-service'; // ide-home
 import { CLAUDE_PANEL_DESK } from './notifications-hub'; // look7
 import { normaliseRoomCode } from '../common/room-code'; // look7
 import { OmoClaudePanel } from './claude-panel'; // ide-home
+import { ApplicationShell } from '@theia/core/lib/browser/shell/application-shell'; // look7
 import { starterWorld } from './starter-world'; // ide-home
 import { HOME_SHOW_EVENT } from './home-contribution'; // ide-home
 import { readRooms, recordVisit, roomEntries, readyDeskIds, WorkspaceActivity } from '../common/project-rooms'; /* rooms spike */
@@ -240,6 +241,7 @@ export class OmoWorldWidget extends ReactWidget {
     // --- ide-home: start in your project (home screen / seated at desk 1). See home-controller.ts. ---
     @inject(OmoHomeService) @optional() protected readonly homeService?: OmoHomeService;
     @inject(OmoSeatService) protected readonly seat!: OmoSeatService;
+    @inject(ApplicationShell) protected readonly appShell!: ApplicationShell; // look7 K131
     @inject(MessageService) protected readonly messages!: MessageService; // look7
     @inject(WindowService) protected readonly windows!: WindowService; // look7
     @inject(OmoClaudePanel) @optional() protected readonly claudePanel?: OmoClaudePanel;
@@ -384,11 +386,19 @@ export class OmoWorldWidget extends ReactWidget {
     private loopRoomId(area: string): string | undefined {
         return this.loopWorld()?.entities.find(e => e.kind === 'room' && (e.label ?? e.id).toLowerCase() === area.toLowerCase())?.id;
     }
+    /** look7 K131: bring the World to the front first, then give the keys to that desk. From the code view the editor stayed in front and took the Enter meant for an approval. */
+    private showDesk(id: string, attach: () => void = () => this.focusMode.attachTo(id as TerminalWorkstation)): void {
+        const go = (): void => { if (this.isDisposed) return; this.closeWorkspacePanels(); this.walkToStation(id); attach(); };
+        if (!this.seat.seated && this.isVisible && this.node.contains(document.activeElement)) { go(); return; }
+        (document.activeElement as HTMLElement | null)?.blur?.(); // no key may reach the open file while the view changes
+        if (this.seat.seated) this.seat.stand(false);
+        void this.appShell.activateWidget(this.id).then(go, go);
+    }
     private goToLoop(l: Loop): void {
         this.closePalette();
         if (l.id.startsWith(`desk:${CLAUDE_PANEL_DESK}:`)) { this.openClaudePanel(); return; } // look7
         const desk = l.kind === 'desk' ? this.stationList.find(i => l.id.startsWith(`desk:${i.id}:`)) : undefined; // look7: a waiting agent opens its desk, not a door
-        if (desk) { if (this.seat.seated) this.seat.stand(false); this.closeWorkspacePanels(); this.walkToStation(desk.id); this.focusMode.attachTo(desk.id as TerminalWorkstation); return; }
+        if (desk) { this.showDesk(desk.id); return; }
         if (l.state === 'done-check') this.acknowledgeLoops([l.id]);
         const room = this.loopRoomId(l.area); if (room) this.worldScene?.goToRoomDoor(room);
     }
@@ -675,7 +685,7 @@ export class OmoWorldWidget extends ReactWidget {
         { const loopTick = window.setInterval(() => void this.refreshLoops(), 3000); void this.refreshLoops(); this.toDispose.push({ dispose: () => window.clearInterval(loopTick) }); } // open loops v1
         this.hudHub=new HudHub({chatNotice:text=>{if(!this.seat.seated)return;const who=text.split(':')[0].replace(/[^\p{L}\p{N} ]/gu,'').trim().slice(0,40)||'someone';void this.messages.info(`New room message from ${who}. Press Alt+Shift+D to go to the room and read it.`,{timeout:10000});/* review M1: never the message itself, this box renders Markdown and links */}/* look7 */,presenceService:this.presenceService,presence:()=>this.presenceState,scene:()=>this.worldScene,layout:()=>this.room?.layout??'classic',signals:key=>this.agentSignalPoller?.get(key)??[],signalsReady:()=>!!this.agentSignalPoller?.ready/* t2:agents */,
             desk:desk=>({state:this.deskState(desk),controller:this.stations?.peek(desk)}),activeDesk:()=>this.activeMode,agents:()=>this.voiceHub?.state.agents??[],
-            voice:()=>this.voiceHub?.state.voice,goToDesk:desk=>{if(desk===CLAUDE_PANEL_DESK){this.openClaudePanel();return;}/* look7 */if(!this.stations.has(desk)){this.feedback='That desk is no longer in this world.';this.update();return;}this.walkToStation(desk);this.focusMode.sync();if(this.deskState(desk).phase==='live')this.focusMode.attachActive();else{this.feedback=`${this.stationName(desk)} is not connected. Click its monitor to reconnect. Nothing was started.`;this.update();}},onChange:()=>this.update()});
+            voice:()=>this.voiceHub?.state.voice,goToDesk:desk=>{if(desk===CLAUDE_PANEL_DESK){this.openClaudePanel();return;}/* look7 */if(!this.stations.has(desk)){this.feedback='That desk is no longer in this world.';this.update();return;}this.showDesk(desk,()=>{this.focusMode.sync();if(this.deskState(desk).phase==='live')this.focusMode.attachActive();else{this.feedback=`${this.stationName(desk)} is not connected. Click its monitor to reconnect. Nothing was started.`;this.update();}});},onChange:()=>this.update()});
         this.toDispose.push({dispose:()=>{this.hudHub?.dispose();this.hudHub=undefined;}});
         // --- end omo parity2 lane ---
         // --- w2:mp-client (mount hook): remote rooms reuse the same presence path; terminals stay local. Starts nothing. ---
@@ -978,7 +988,7 @@ export class OmoWorldWidget extends ReactWidget {
             { id: 'view-code', group: 'Go to', label: 'Code review', hint: 'Review project changes', icon: 'terminal', run: () => this.chooseView('code') });
         for (const info of this.stationList) out.push({ id: `desk-${info.id}`, group: 'Desks', label: info.name, hint: this.loopList.some(l => l.kind === 'desk' && l.state === 'needs-you' && l.id.startsWith(`desk:${info.id}:`)) ? 'Needs you: waiting for your approval' /* look7 */ : this.stations.locked(info.id) ? 'Locked' : 'Walk to its screen',
             keys: info.slot <= 9 && !this.worldHasFloors() ? `Ctrl+${info.slot}` : undefined, icon: 'monitor', // r3: with floors, Ctrl+n is the floor
-            run: () => { if (this.seat.seated) this.seat.stand(false); /* look7: seated, the desk took the keys behind the IDE and typing was lost */ this.closeWorkspacePanels(); this.walkToStation(info.id); this.focusMode.attachTo(info.id as TerminalWorkstation); } });
+            run: () => this.showDesk(info.id) });
         if (ROOM_KITS[this.room?.kit ?? 'hermes-desk'].webWall) out.push({ id: 'desk-web', group: 'Desks', label: 'Web wall', icon: 'window', run: () => this.chooseStation('web') });
         out.push(
             { id: 'desk-mirror', group: 'Desks', label: `Mirror · ${this.stationName(this.mirrorTarget)}`, icon: 'split', run: () => this.selectStation('mirror') },

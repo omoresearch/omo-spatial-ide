@@ -33,7 +33,7 @@ function appInvitePage() {
 <title>Join an Omo room</title><link rel="stylesheet" href="/join.css">
 <main><h1>Join this room in the Omo app</h1>
 <section id="how"><p>This link works inside the Omo app. Opening this page did not use it up.</p>
-<ol><li>Copy the invite link.</li><li>In Omo, press Ctrl+K (Cmd+K on a Mac) and choose <b>Share or join a room</b>.</li><li>Under <b>Join a remote room</b>, paste it into <b>Invite link</b> and press <b>Join room</b>.</li></ol>
+<ol><li>Copy the invite link.</li><li>In Omo, press Ctrl+K (Cmd+K on a Mac) and choose <b>Share or join a room</b>.</li><li>Press <b>Remote room</b>. Under <b>Join a remote room</b>, type your name, paste the link into <b>Invite link</b> and press <b>Join room</b>.</li></ol>
 <label>Invite link<textarea id="link" readonly rows="3"></textarea></label><button id="copy" type="button">Copy invite link</button></section>
 <p id="status" role="status"></p></main><script src="/join-app.js"></script></html>`;
 }

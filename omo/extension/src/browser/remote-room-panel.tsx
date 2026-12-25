@@ -67,9 +67,12 @@ export function RemoteRoomPanel(props: { controller: RemoteRoomController; view:
     const live = s.phase === 'joined' || s.phase === 'reconnecting' || s.phase === 'connecting';
     const ROLE_TEXT: Record<string, string> = { viewer: 'viewer · looks only', member: 'member · chat, voice, agent status', builder: 'builder · also edits the room', owner: 'owner' };
     const busy = view.busy || s.phase === 'connecting';
+    const problem = view.error || (s.phase === 'failed' ? s.error : undefined), problemRef = React.useRef<HTMLParagraphElement>(null);
+    React.useEffect(() => { if (problem) problemRef.current?.scrollIntoView({ block: 'nearest' }); }, [problem, busy]);
 
     return <section className="omo-remote-panel" data-testid="remote-room-panel" aria-label="Remote room">
         <header><strong>Remote room</strong><button type="button" aria-label="Close" onClick={props.onClose}>×</button></header>
+        {problem && <p ref={problemRef} role="alert" className="omo-error" data-testid="remote-room-error">{problem}</p>}{/* look7 K130: it lay on top of the saved rooms */}
         {live ? <div className="omo-remote-live">
             <p data-testid="remote-room-status" role="status">
                 {s.phase === 'joined' ? <>Connected to <b>{s.roomName ?? s.roomId}</b> on {s.server}{s.role === 'owner' ? ' · you host this room' : <> · your role: <b data-testid="remote-room-role">{s.role}</b></>}.</>
@@ -129,6 +132,5 @@ export function RemoteRoomPanel(props: { controller: RemoteRoomController; view:
             </div>}
         </>}
         <WorldShareRow actions={props.world} />{/* promise:share */}
-        {(view.error || (s.phase === 'failed' && s.error)) && <p role="alert" className="omo-error" data-testid="remote-room-error">{view.error || s.error}</p>}
     </section>;
 }

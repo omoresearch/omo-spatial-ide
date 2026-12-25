@@ -514,3 +514,28 @@ test('K125: an app invite opened in a browser is never redeemed by the page', ()
     const src = fs.readFileSync(path.join(__dirname, '../../server/src/server.cjs'), 'utf8'), js = /const JOIN_APP_JS = `([\s\S]*?)`;/.exec(src)[1];
     assert.doesNotMatch(js, /fetch|api\/join/); assert.match(src, /url\.pathname === '\/join' \? joinPage\(\) : appInvitePage\(\)/); assert.doesNotMatch(src, /Connect to a room server/);
 });
+test('K128: two sofas can be told apart', () => {
+    const plan = (w, q) => lib('common/casual-admin.js').planRequest(w, q); let w = kitWorld();
+    for (const q of ['add a sofa', 'add a sofa']) { const n = applyWorldOps(w, plan(w, q).ops); assert.ok(n.ok); w = n.world; }
+    const ids = w.entities.filter(e => e.kind === 'decor' && e.decor === 'sofa').map(e => e.id); assert.equal(ids.length, 2);
+    const got = q => plan(w, q).ops.map(o => o.id);
+    assert.deepEqual(got('remove the first sofa'), [ids[0]]); assert.deepEqual(got('remove the second sofa'), [ids[1]]); assert.deepEqual(got('remove the last couch'), [ids[1]]);
+    assert.deepEqual(got('remove both sofas').sort(), [...ids].sort()); assert.deepEqual(got('rename the second sofa to Red couch'), [ids[1]]); assert.equal(got('remove the sofa near desk one').length, 1);
+    assert.deepEqual(got('remove the sofa'), []); assert.match(plan(w, 'remove the sofa').explanation, /the second sofa/);
+});
+test('K129: copies of a desk are real copies', () => {
+    const w = kitWorld(), run = q => lib('common/casual-admin.js').planRequest(w, q).ops, tabs = w.entities.find(e => e.id === 'terminal').station.tabs;
+    for (const [q, n] of [['make 3 copies of the plan desk', 3], ['make a copy of desk one', 1], ['duplicate desk one', 1], ['copy the plan desk', 1]]) { const ops = run(q); assert.equal(ops.length, n, q); for (const o of ops) { assert.equal(o.op, 'add'); assert.deepEqual(o.entity.station.tabs, tabs); assert.match(o.entity.label, /copy/); } assert.ok(applyWorldOps(w, ops).ok, q); }
+});
+test('review 17: a desk from elsewhere comes to this room, and a named place wins', () => {
+    const r = applyWorldOps(kitWorld(), planWithRules(kitWorld(), 'make a meeting room').ops); assert.ok(r.ok); let w = r.world;
+    const room = w.entities.find(e => e.kind === 'room'), at = { x: room.transform.x, z: room.transform.z }, hq = w.entities.filter(e => e.kind === 'station' && Math.abs(e.transform.x - at.x) > 20).map(e => e.id), local = w.entities.filter(e => e.kind === 'station' && !hq.includes(e.id)).map(e => e.id);
+    const ids = q => lib('common/casual-admin.js').planRequest(w, q, { at }).ops.map(o => o.id);
+    for (const q of ['move desk 2 to this room', 'move desk 2 to the meeting room', 'bring desk two here']) assert.deepEqual(ids(q), [hq[1]], q);
+    assert.deepEqual(ids('remove HQ desk 2'), [hq[1]]); assert.deepEqual(ids('i want you to remove desk 1'), [local[0]]); assert.deepEqual(ids('i want to remove desk 1'), [local[0]]);
+    const n = applyWorldOps(w, [{ op: 'remove', id: local[1] }]); assert.ok(n.ok); w = n.world; assert.ok(!ids('remove desk 2').includes(local[2]), 'never desk 3');
+});
+test('“the plan desk” is found by one word of its name', () => {
+    const ids = q => lib('common/casual-admin.js').planRequest(kitWorld(), q).ops.map(o => o.id);
+    assert.deepEqual(ids('move the plan desk left'), ['terminal']); assert.equal(ids('rename the claude desk to Boss')[0], 'terminal-2'); assert.deepEqual(ids('remove the banana desk'), []); assert.deepEqual(ids('remove desk nine'), []);
+});
